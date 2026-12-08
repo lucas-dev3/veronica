@@ -352,7 +352,7 @@ func TestMCP_AgentToolsCannotGrantMCP(t *testing.T) {
 		}
 		if tl.Name() == "create_agent" {
 			ctx := agenttools.WithTurn(context.Background(), agenttools.TurnInfo{TurnID: 1, FromUser: true, Chains: []uint64{1}})
-			if _, err := tl.Run(ctx, json.RawMessage(`{"name":"novo","instructions":"x","mcp":["atlassian"]}`)); err != nil {
+			if _, err := tl.Run(ctx, json.RawMessage(`{"name":"novo","instructions":"x","model":"claude-haiku-5-5","mcp":["atlassian"]}`)); err != nil {
 				t.Fatal(err)
 			}
 			if len(cb.created) != 1 || cb.created[0].MCP != nil {

@@ -201,20 +201,19 @@ func claudeProcs(mgr *orchestrator.Manager) func() int {
 // tuiOptions builds the screen options over Deps.
 func tuiOptions(d Deps) tui.Options {
 	return tui.Options{
-		Version:       buildVersion(readBuildInfo),
-		CreateAgent:   screenCreateAgent(d),
-		Skills:        func(path string) skills.Catalog { return agentSkills(d, path) },
-		CreateSpace:   screenCreateSpace(d),
-		Order:         loadOrder(d),
-		SaveOrder:     saveOrder(d),
-		Models:        screenModels(d),
-		MCPServers:    screenMCPServers(d),
-		NoModelChoice: screenNoModelChoice(d),
-		ModelNote:     screenModelNote(d),
-		Providers:     screenProviders{d: d},
-		Usage:         screenUsage(d),
-		UsageStamp:    d.usageStore().Stamp,
-		MemoryMB:      memoryMB,
+		Version:     buildVersion(readBuildInfo),
+		CreateAgent: screenCreateAgent(d),
+		Skills:      func(path string) skills.Catalog { return agentSkills(d, path) },
+		CreateSpace: screenCreateSpace(d),
+		Order:       loadOrder(d),
+		SaveOrder:   saveOrder(d),
+		Models:      screenModels(d),
+		MCPServers:  screenMCPServers(d),
+		ModelNote:   screenModelNote(d),
+		Providers:   screenProviders{d: d},
+		Usage:       screenUsage(d),
+		UsageStamp:  d.usageStore().Stamp,
+		MemoryMB:    memoryMB,
 		// VERONICA_NO_ANIM set to anything but blanks keeps the mascot still.
 		NoAnimation: strings.TrimSpace(d.getenv()("VERONICA_NO_ANIM")) != "",
 	}
@@ -879,22 +878,4 @@ func (p screenProviders) RefreshModels(ctx context.Context, id string) (added, r
 		return 0, 0, err
 	}
 	return reg.SetCatalog(id, models, time.Now().UTC())
-}
-
-// screenNoModelChoice is the screen's Options.NoModelChoice: the default
-// account of the first kind that runs here (claude-code when the claude
-// program is found, else api), the same account the /new form starts on
-// when no model is switched off.
-func screenNoModelChoice(d Deps) func() providers.ModelChoice {
-	return func() providers.ModelChoice {
-		reg := d.registry()
-		if reg == nil {
-			reg = emptyRegistry
-		}
-		k := providers.KindAPI
-		if hasClaude(d) {
-			k = providers.KindClaudeCode
-		}
-		return providers.ModelChoice{Provider: reg.Default(k).ID, Kind: k}
-	}
 }

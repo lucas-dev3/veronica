@@ -247,7 +247,6 @@ func TestNewAgentForm_FieldsAndOrder(t *testing.T) {
 		{FieldDescription, "Descrição", fText, true},
 		{FieldResponsabilidade, "Responsabilidade", fText, true},
 		{FieldModel, "Provedor / Modelo", fSelect, true},
-		{FieldOtherModel, "Outro modelo (opcional)", fText, true},
 		{FieldTools, "Ferramentas", fChecks, true},
 		{FieldInstructions, "Instruções", fMulti, false},
 		{FieldWorkdir, "Pasta de trabalho", fText, true},
@@ -278,7 +277,7 @@ func TestNewAgentForm_FieldsAndOrder(t *testing.T) {
 		t.Errorf("space default %q, want the selected agent's space", sp.value)
 	}
 	// Ferramentas: every default tool, none checked (agent new's nil default).
-	tl := fm.fields[6]
+	tl := fm.fields[5]
 	var names []string
 	for _, o := range tl.opts {
 		names = append(names, o.value)
@@ -949,46 +948,13 @@ func TestNewAgentForm_NotesAModelThatNeedsTheMissingProgram(t *testing.T) {
 	}
 }
 
-func TestNewAgentForm_OtherModelOverridesTheSelectAndIsChecked(t *testing.T) {
-	cat := testCatalog(t)
-	cases := []struct {
-		choice, other string
-		model, err    string // saved model, or the expected Outro modelo error substring
-	}{
-		{"Claude (conta) · claude-sonnet-5-5", "opus[1m]", "opus[1m]", ""},
-		{"Claude (conta) · claude-opus-5-5", "  ", "claude-opus-5-5", ""},
-		{"Claude (conta) · claude-sonnet-5-5", "gpt 5!", "", "modelo inválido"},
-		{"Claude (chave de API) · claude-haiku-5-5", "modelo-padrao", "modelo-padrao", ""},
-		{"Claude (chave de API) · claude-haiku-5-5", strings.Repeat("m", 65), "", "64"},
-	}
-	for _, c := range cases {
-		rec := &agentRecorder{}
-		m := agentFormModel(t, newFake(), Options{CreateAgent: rec.create, Models: cat})
-		m = fillAgent(t, m, "bot")
-		m = choose(t, m, FieldModel, c.choice)
-		m = setText(t, m, FieldOtherModel, c.other)
-		m = save(t, m)
-		d := rec.calls()
-		if c.err != "" {
-			if len(d) != 0 || !strings.Contains(fieldErr(t, m, FieldOtherModel), c.err) {
-				t.Errorf("%q: saved %+v, error %q", c.other, d, fieldErr(t, m, FieldOtherModel))
-			}
-			continue
+// The form has no free-text model: the only models are the select's.
+func TestNewAgentForm_HasNoOtherModelField(t *testing.T) {
+	m := agentFormModel(t, newFake(), Options{Models: testCatalog(t), CreateAgent: (&agentRecorder{}).create})
+	for _, f := range mm(t, m).form.fields {
+		if strings.Contains(strings.ToLower(f.label), "outro modelo") || f.key == "outro_modelo" {
+			t.Fatalf("field %q still there", f.label)
 		}
-		if len(d) != 1 || d[0].Model != c.model {
-			t.Errorf("%q: saved %+v; errors %q", c.other, d, fieldErr(t, m, FieldOtherModel))
-		}
-	}
-	// An error of the create function on the model lands on Outro modelo
-	// when that field was used.
-	rec := &agentRecorder{err: FieldError{Field: FieldModel, Msg: "modelo recusado"}}
-	m := agentFormModel(t, newFake(), Options{CreateAgent: rec.create, Models: cat})
-	m = fillAgent(t, m, "bot")
-	m = choose(t, m, FieldModel, "Claude (conta) · claude-opus-5-5")
-	m = setText(t, m, FieldOtherModel, "sonnet")
-	m = save(t, m)
-	if fieldErr(t, m, FieldOtherModel) != "modelo recusado" || fieldErr(t, m, FieldModel) != "" {
-		t.Fatalf("remap: outro %q modelo %q", fieldErr(t, m, FieldOtherModel), fieldErr(t, m, FieldModel))
 	}
 }
 
@@ -1015,21 +981,16 @@ func TestNewForm_CtrlCInterruptsLikeElsewhere(t *testing.T) {
 	}
 }
 
-// An account error (FieldProvider) is shown on the Provedor / Modelo select
-// even when Outro modelo gave the model; it never lands on Outro modelo.
-func TestNewAgentForm_AccountErrorLandsOnTheSelectNotOnOtherModel(t *testing.T) {
+// An account error (FieldProvider) is shown on the Provedor / Modelo select.
+func TestNewAgentForm_AccountErrorLandsOnTheSelect(t *testing.T) {
 	cat := testCatalog(t)
 	rec := &agentRecorder{err: FieldError{Field: FieldProvider, Msg: "a conta \"x\" não existe"}}
 	m := agentFormModel(t, newFake(), Options{CreateAgent: rec.create, Models: cat})
 	m = fillAgent(t, m, "bot")
 	m = choose(t, m, FieldModel, "Claude (conta) · claude-opus-5-5")
-	m = setText(t, m, FieldOtherModel, "sonnet")
 	m = save(t, m)
 	if got := fieldErr(t, m, FieldModel); !strings.Contains(got, "não existe") {
 		t.Fatalf("select error %q", got)
-	}
-	if got := fieldErr(t, m, FieldOtherModel); got != "" {
-		t.Fatalf("Outro modelo got %q", got)
 	}
 }
 
@@ -1155,54 +1116,13 @@ func TestNewAgentForm_AccountWithAllModelsDisabledIsOmittedWithAHint(t *testing.
 		}
 		checkGeom(t, strings.Split(v, "\n"), 120, 40)
 		m = fillAgent(t, m, "sem-modelo")
-		// With Outro modelo empty nothing is saved: the error is on the select.
+		// Nothing is saved: the error is on the select.
 		m = save(t, m)
 		if len(rec.defs) != 0 {
 			t.Fatalf("agent created without a model: %+v", rec.defs)
 		}
-		if e := fieldErr(t, m, FieldModel); !strings.Contains(e, "/providers") || !strings.Contains(e, "Outro modelo") || mm(t, m).mode != modeForm {
+		if e := fieldErr(t, m, FieldModel); !strings.Contains(e, "/providers") || strings.Contains(e, "Outro modelo") || mm(t, m).mode != modeForm {
 			t.Fatalf("select error %q mode %v", e, mm(t, m).mode)
 		}
-	}
-
-	// Outro modelo still takes any id: the agent gets exactly that model,
-	// on the account Options.NoModelChoice names (the default account of
-	// the first kind that runs here), or on the built-in defaults without it.
-	for _, c := range []struct {
-		name   string
-		choice func() providers.ModelChoice
-		want   agentdef.Definition
-	}{
-		{"claude-code", func() providers.ModelChoice {
-			return providers.ModelChoice{Provider: "trabalho", Kind: providers.KindClaudeCode}
-		}, agentdef.Definition{Provider: "trabalho", Backend: agentdef.BackendClaudeCode, Model: "opus"}},
-		{"api", func() providers.ModelChoice { return providers.ModelChoice{Provider: "api", Kind: providers.KindAPI} },
-			agentdef.Definition{Provider: "api", Backend: agentdef.BackendAPI, Model: "opus"}},
-		{"no NoModelChoice", nil, agentdef.Definition{Model: "opus"}},
-	} {
-		asciiRenderer(t)
-		rec = &agentRecorder{}
-		m = openForm(t, sized(t, New(newFake(), Options{CreateAgent: rec.create, Models: r.Catalog, NoModelChoice: c.choice}), 120, 40), "/new")
-		m = fillAgent(t, m, "com-outro")
-		m = setText(t, m, FieldOtherModel, "opus")
-		m = save(t, m)
-		if len(rec.defs) != 1 {
-			t.Fatalf("%s: not saved: mode %v status %q err %q", c.name, mm(t, m).mode, mm(t, m).status, fieldErr(t, m, FieldModel))
-		}
-		d := rec.defs[0]
-		if d.Provider != c.want.Provider || d.Backend != c.want.Backend || d.Model != c.want.Model {
-			t.Fatalf("%s: provider %q backend %q model %q", c.name, d.Provider, d.Backend, d.Model)
-		}
-	}
-	// Outro modelo is checked by the backend's rule.
-	rec = &agentRecorder{}
-	m = openForm(t, sized(t, New(newFake(), Options{CreateAgent: rec.create, Models: r.Catalog, NoModelChoice: func() providers.ModelChoice {
-		return providers.ModelChoice{Provider: "claude", Kind: providers.KindClaudeCode}
-	}}), 120, 40), "/new")
-	m = fillAgent(t, m, "ruim")
-	m = setText(t, m, FieldOtherModel, "meu modelo")
-	m = save(t, m)
-	if len(rec.defs) != 0 || fieldErr(t, m, FieldOtherModel) == "" {
-		t.Fatalf("invalid Outro modelo saved: %+v", rec.defs)
 	}
 }

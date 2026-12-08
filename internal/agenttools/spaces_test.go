@@ -193,7 +193,7 @@ func TestManageTools_GerenciaSemUsuarioOpensTheGate(t *testing.T) {
 	self := managerDef
 	self.GerenciaSemUsuario = true
 	inputs := map[string]map[string]any{
-		"create_agent": {"name": "novo", "instructions": "i"},
+		"create_agent": {"name": "novo", "instructions": "i", "model": "claude-haiku-5-5"},
 		"update_agent": {"agent": "x", "description": "d"},
 		"create_space": {"path": "novo"},
 		"update_space": {"space": "a", "description": "d"},

@@ -73,7 +73,8 @@ func (*createAgent) Name() string { return "create_agent" }
 func (t *createAgent) Description() string {
 	return "Cria um agente novo da Veronica. " + manageWho(t.self) +
 		"Aceita as mesmas regras do formulário /new e recusa a chamada, sem salvar nada, se algum campo for inválido, " +
-		"se o caminho já existir ou se já houver 100 agentes. No máximo 5 agentes por turno. " +
+		"se o caminho já existir, se o modelo não estiver entre os de list_models ou se já houver 100 agentes. No máximo 5 agentes por turno. " +
+		"Antes de criar, chame list_models e escolha o modelo pela função do agente: um modelo leve e barato para tarefas simples e repetitivas, um mais capaz para raciocínio difícil, código ou decisões. " +
 		"O agente criado pode ter mais ferramentas, pasta e interruptores do que você. Devolve o caminho criado."
 }
 
@@ -84,13 +85,13 @@ func (*createAgent) Schema() json.RawMessage {
 		`"description":{"type":"string","description":"Descrição curta"},` +
 		`"responsabilidade":{"type":"string","description":"Resumo de uma linha do que o agente responde (até 120 caracteres)"},` +
 		`"instructions":{"type":"string","description":"Instruções do agente"},` +
-		`"model":{"type":"string","description":"Modelo; vazio usa o padrão"},` +
+		`"model":{"type":"string","description":"Modelo, obrigatório: um de list_models, escolhido pela função do agente"},` +
 		`"workdir":{"type":"string","description":"Pasta de trabalho"},` +
-		`"provider":{"type":"string","description":"Conta (provedor); vazio usa a padrão"},` +
+		`"provider":{"type":"string","description":"Conta (provider) do modelo, como em list_models; só preciso se o mesmo modelo existir em mais de uma conta"},` +
 		`"tools":{"type":"array","items":{"type":"string"},"description":"Ferramentas do agente"},` +
 		`"fala_com_agentes":{"type":"boolean","description":"Liga send_message e list_agents; padrão verdadeiro"},` +
 		`"gerencia_agentes":{"type":"boolean","description":"Liga create_agent, update_agent e delete_agent; padrão falso"}},` +
-		`"required":["name","instructions"]}`)
+		`"required":["name","instructions","model"]}`)
 }
 
 func (t *createAgent) Run(ctx context.Context, input json.RawMessage) (string, error) {
@@ -117,6 +118,9 @@ func (t *createAgent) Run(ctx context.Context, input json.RawMessage) (string, e
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		return "", errors.New(`create_agent: campo obrigatório "name" ausente`)
+	}
+	if strings.TrimSpace(in.Model) == "" {
+		return "", errors.New(`create_agent: campo obrigatório "model" ausente; chame list_models e escolha um modelo pela função do agente`)
 	}
 	space := strings.TrimSpace(in.Space)
 	def := agentdef.Definition{

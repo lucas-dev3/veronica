@@ -61,7 +61,7 @@ func waitState(t *testing.T, m *orchestrator.Manager, path string, st orchestrat
 // MSG-45: a valid create saves the agent and refreshes the list.
 func TestBusCreate_SavesAndRefreshes(t *testing.T) {
 	e, m, _, b := adminEnv(t)
-	in := agentdef.Definition{Name: "novo", Path: "metro/novo", Space: "metro", Instructions: "faça", Description: "d",
+	in := agentdef.Definition{Name: "novo", Path: "metro/novo", Space: "metro", Instructions: "faça", Description: "d", Model: "claude-haiku-5-5",
 		Tools: []string{"read_file"}, GerenciaAgentes: true}
 	p, err := b.Create(context.Background(), "chefe", in, agenttools.TurnInfo{FromUser: true})
 	if err != nil || p != "metro/novo" {
@@ -79,7 +79,7 @@ func TestBusCreate_SavesAndRefreshes(t *testing.T) {
 // MSG-46: invalid fields are refused, each named, and nothing is saved.
 func TestBusCreate_FieldErrorsJoinedNothingSaved(t *testing.T) {
 	e, _, _, b := adminEnv(t)
-	in := agentdef.Definition{Name: "novo", Path: "metro/novo", Space: "metro", Instructions: " ",
+	in := agentdef.Definition{Name: "novo", Path: "metro/novo", Space: "metro", Model: "claude-haiku-5-5", Instructions: " ",
 		Tools: []string{"rm_rf"}}
 	_, err := b.Create(context.Background(), "chefe", in, agenttools.TurnInfo{FromUser: true})
 	want := `campo tools: ferramenta desconhecida "rm_rf"; campo instructions: informe as instruções do agente; nada foi salvo`
@@ -90,7 +90,7 @@ func TestBusCreate_FieldErrorsJoinedNothingSaved(t *testing.T) {
 		t.Fatal("invalid agent saved")
 	}
 	// a missing space is a field error too
-	in = agentdef.Definition{Name: "x", Path: "nope/x", Space: "nope", Instructions: "i"}
+	in = agentdef.Definition{Name: "x", Path: "nope/x", Space: "nope", Model: "claude-haiku-5-5", Instructions: "i"}
 	if _, err := b.Create(context.Background(), "chefe", in, agenttools.TurnInfo{FromUser: true}); err == nil || !strings.HasPrefix(err.Error(), "campo space: ") {
 		t.Fatalf("missing space err = %v", err)
 	}
@@ -99,7 +99,7 @@ func TestBusCreate_FieldErrorsJoinedNothingSaved(t *testing.T) {
 // MSG-47: an existing path is refused.
 func TestBusCreate_ExistingPathRefused(t *testing.T) {
 	e, _, _, b := adminEnv(t)
-	in := agentdef.Definition{Name: "alfa", Path: "alfa", Instructions: "outra"}
+	in := agentdef.Definition{Name: "alfa", Path: "alfa", Model: "claude-haiku-5-5", Instructions: "outra"}
 	_, err := b.Create(context.Background(), "chefe", in, agenttools.TurnInfo{FromUser: true})
 	if err == nil || !strings.Contains(err.Error(), `campo name: o agente "alfa" já existe`) {
 		t.Fatalf("err = %v", err)
@@ -117,7 +117,7 @@ func TestBusCreate_LimitOf100Agents(t *testing.T) {
 	}
 	b := &busImpl{d: e.d, mgr: &fakeBusManager{}}
 	in := func(name string) agentdef.Definition {
-		return agentdef.Definition{Name: name, Path: name, Instructions: "i"}
+		return agentdef.Definition{Name: name, Path: name, Model: "claude-haiku-5-5", Instructions: "i"}
 	}
 	if _, err := b.Create(context.Background(), "chefe", in("n99"), agenttools.TurnInfo{FromUser: true}); err != nil {
 		t.Fatalf("99th agent refused: %v", err)

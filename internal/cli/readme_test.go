@@ -18,7 +18,7 @@ func TestReadme_ProvidersSectionExistsAndNoStaleNewFlowText(t *testing.T) {
 	_, sec, _ := strings.Cut(readme, "\n## Provedores e contas\n")
 	sec, _, _ = strings.Cut(sec, "\n## ")
 	for _, want := range []string{"providers.yaml", "0600", "providers.yaml.bad-<hora>", "NÃO guarda credencial",
-		"`claude`", "`api`", "Codex", "`/providers`", "`Outro modelo`", "`/new`", "`/new space`", "Ctrl+S", "Tab", "Esc", "Ctrl+C",
+		"`claude`", "`api`", "Codex", "`/providers`", "`/new`", "`/new space`", "Ctrl+S", "Tab", "Esc", "Ctrl+C",
 		"tecle `r`", "`R`", "sessão nova", "conta padrão do tipo", "juntá-lo", "claude-code", "segundo login real", "nenhum agente roda",
 		"Um único select `Provedor / Modelo` lista, por conta, os modelos das contas claude-code e da `api` (contas codex ainda não aparecem)",
 		"Ctrl+C interrompe o turno do agente selecionado, como no resto da tela; o formulário continua aberto (Esc cancela)."} {
@@ -58,13 +58,13 @@ func TestReadme_ModelsSection(t *testing.T) {
 		"o modelo precisa ser escolhido",
 		"`models:` que já estão no `providers.yaml` continuam valendo",
 		"editados à mão no arquivo",
-		"digita em `Outro modelo` do `/new`",
+		"não há campo para digitar outro id",
 		"tecla `m`",
 		"tecla `u`",
 		"Espaço",
 		"Ctrl+S",
 		"Desligar não bloqueia",
-		"`Outro modelo` aceita qualquer id",
+		"`<modelo> (atual)`",
 		"Modelos novos entram ligados",
 		"continua desligado",
 		"`/new`",
@@ -72,8 +72,7 @@ func TestReadme_ModelsSection(t *testing.T) {
 		"agentes Codex ainda não rodam",
 		"segundo login real",
 		"nunca exercitado com o `codex` real nem com a API real",
-		"só cria o agente com o `Outro modelo` preenchido",
-		"na conta padrão do primeiro tipo que roda nesta máquina",
+		"não cria o agente: ligue algum modelo em `/providers`",
 		"binários da Veronica anteriores a esta versão tratam um `providers.yaml` com `catalog`, `disabled` ou `builtins` como inválido e o movem para `providers.yaml.bad-<hora>`",
 	} {
 		if !strings.Contains(models, want) {

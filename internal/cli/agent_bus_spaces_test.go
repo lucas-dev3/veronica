@@ -151,7 +151,7 @@ func TestBusSpaces_List(t *testing.T) {
 func TestBusManage_GerenciaSemUsuarioChecksTheSavedDefinition(t *testing.T) {
 	e, _, _, b := adminEnv(t)
 	ctx := context.Background()
-	in := agentdef.Definition{Name: "criado", Path: "criado", Instructions: "i", Tools: []string{"read_file"}}
+	in := agentdef.Definition{Name: "criado", Path: "criado", Model: "claude-haiku-5-5", Instructions: "i", Tools: []string{"read_file"}}
 	calls := map[string]func(caller string) error{
 		"create_agent": func(c string) error { _, err := b.Create(ctx, c, in, byAgent); return err },
 		"update_agent": func(c string) error {

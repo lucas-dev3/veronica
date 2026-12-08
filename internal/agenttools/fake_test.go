@@ -30,6 +30,8 @@ type fakeBus struct {
 	deleteRes   string
 	deleteErr   error
 
+	modelsRes      []ModelInfo
+	modelsErr      error
 	spaceListRes   []SpaceInfo
 	spaceListTotal int
 	spaceCalls     []spaceCall
@@ -162,3 +164,5 @@ func (f *fakeBus) MoveSpace(_ context.Context, caller, ref, to string, t TurnInf
 func (f *fakeBus) DeleteSpace(_ context.Context, caller, ref string, t TurnInfo) (string, error) {
 	return f.spaceOp(spaceCall{Op: "delete", Caller: caller, Ref: ref, Turn: t}, ref)
 }
+
+func (f *fakeBus) ListModels() ([]ModelInfo, error) { return f.modelsRes, f.modelsErr }

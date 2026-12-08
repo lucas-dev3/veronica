@@ -25,7 +25,7 @@ func TestNewAgentForm_MCPListsTheRegisteredServers(t *testing.T) {
 	m := agentFormModel(t, newFake(), Options{CreateAgent: rec.create,
 		MCPServers: func() []MCPServer { return atlassians("atlassian", "outro") }})
 	f := mm(t, m).form
-	fl := f.fields[7]
+	fl := f.fields[6]
 	if fl.key != FieldMCP || fl.label != "Servidores MCP" || fl.kind != fChecks || !fl.optional {
 		t.Fatalf("field after Ferramentas: %+v", fl)
 	}
@@ -104,7 +104,7 @@ func TestAgentForm_MCPGroupedLabels(t *testing.T) {
 		rec := &agentRecorder{}
 		m := agentFormModel(t, newFake(), Options{CreateAgent: rec.create,
 			MCPServers: func() []MCPServer { return atlassians(tc.names...) }})
-		if got := mm(t, m).form.fields[7].opts; !reflect.DeepEqual(got, tc.want) {
+		if got := mm(t, m).form.fields[6].opts; !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%v: opts %v", tc.names, got)
 		}
 		m = fillAgent(t, m, "bot")
