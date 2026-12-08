@@ -176,7 +176,7 @@ func TestRestyle_SuggestMenuUsesTheme(t *testing.T) {
 	v = m.View()
 	for name, w := range map[string]string{
 		"rule":      th.BoxBorder.Render("── "),
-		"title":     th.Accent.Bold(true).Render("comandos (+23) "),
+		"title":     th.Accent.Bold(true).Render("comandos (+22) "),
 		"selected":  th.Selected.Render(""),
 		"usage":     th.Label.Render("/chat <agente>"),
 		"hint":      th.Muted.Render("abre a conversa com o agente"),
@@ -503,7 +503,7 @@ func TestRestyle_HelpFitsAt120x27(t *testing.T) {
 	asciiRenderer(t)
 	m, _ := typeLine(restyleModel(t, 120, 27), "/help")
 	v := m.View()
-	for _, s := range helpSpecs(commandSpecs) {
+	for _, s := range helpSpecs(specsFor(false)) {
 		if lineWith(v, s.usage) == "" || !strings.Contains(lineWith(v, s.usage), s.help) {
 			t.Errorf("command %s missing:\n%s", s.usage, v)
 		}

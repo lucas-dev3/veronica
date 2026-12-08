@@ -52,8 +52,8 @@ var commandSpecs = []commandSpec{
 	{"run", "/run <agente> <tarefa>", "envia uma tarefa ao agente", argAgentAndText},
 	{"stop", "/stop [agente]", "interrompe o turno do agente (sem nome: o da conversa ou o selecionado)", argOptionalAgent},
 	{"new", "/new", "cria um agente", argNew},
-	{"delete", "/delete [agente]", "apaga um agente, depois de confirmar (sem nome: o da conversa ou o selecionado)", argOptionalAgent},
-	{"clear", "/clear [agente]", "limpa o histórico do agente, depois de confirmar (sem nome: o da conversa ou o selecionado)", argOptionalAgent},
+	{"delete", "/delete [agente]", "apaga um agente, depois de confirmar (sem nome: o atual)", argOptionalAgent},
+	{"clear", "/clear", "limpa o histórico do agente da conversa aberta, depois de confirmar (só dentro da conversa)", argNone},
 	{"edit", "/edit [agente]", "edita um agente; também /config (sem nome: o da conversa ou o selecionado)", argOptionalAgent},
 	{"new space", "/new space", "cria um espaço", argNone},
 	{"spaces", "/spaces", "lista os espaços", argNone},
@@ -84,7 +84,7 @@ var commandSpecs = []commandSpec{
 // that agent by default.
 var chatSpecs = map[string]commandSpec{
 	"delete": {"delete", "/delete", "apaga este agente, depois de confirmar", argOptionalAgent},
-	"clear":  {"clear", "/clear", "limpa o histórico deste agente, depois de confirmar", argOptionalAgent},
+	"clear":  {"clear", "/clear", "limpa o histórico deste agente, depois de confirmar", argNone},
 	"edit":   {"edit", "/edit", "edita este agente; também /config", argOptionalAgent},
 	"stop":   {"stop", "/stop", "interrompe o turno deste agente", argOptionalAgent},
 	"move":   {"move", "/move <espaço|->", "move este agente para o espaço (- = solto)", argAgentAndSpace},
@@ -100,6 +100,11 @@ var hiddenInChat = map[string]bool{
 	"flows": true, "flow new": true, "flow run": true, "flow show": true, "flow edit": true, "flow stop": true, "flow delete": true,
 }
 
+// chatOnly are the commands that work only inside an agent's conversation, on
+// the agent of that conversation: the list page leaves them out of its menu
+// and help. Typed there, they say to open a conversation.
+var chatOnly = map[string]bool{"clear": true}
+
 // panelSpec is a command of the conversation page only. It stays out of
 // commandSpecs, which is what the list page shows.
 var panelSpec = commandSpec{"panel", "/panel", "mostra ou esconde a coluna Contexto, Memória e Custo (Ctrl+B)", argNone}
@@ -108,7 +113,13 @@ var panelSpec = commandSpec{"panel", "/panel", "mostra ou esconde a coluna Conte
 // conversation's (chat true) or the list's.
 func specsFor(chat bool) []commandSpec {
 	if !chat {
-		return commandSpecs
+		var out []commandSpec
+		for _, s := range commandSpecs {
+			if !chatOnly[s.name] {
+				out = append(out, s)
+			}
+		}
+		return out
 	}
 	var out []commandSpec
 	for _, s := range commandSpecs {

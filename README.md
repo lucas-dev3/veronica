@@ -80,7 +80,7 @@ Comandos (digite na linha de baixo e dê Enter):
     /edit [agente]           edita um agente no mesmo formulário do /new, já preenchido (Ctrl+S salva, Esc cancela); /config é outro nome do mesmo comando
     /stop [agente]           interrompe o turno do agente
     /delete [agente]         apaga um agente, depois de confirmar (s apaga, h apaga com o histórico, n cancela)
-    /clear [agente]          limpa o histórico do agente, depois de confirmar (y limpa, n cancela)
+    /clear                   (dentro da conversa) limpa o histórico do agente dela, depois de confirmar (y limpa, n cancela)
     /new space               cria um espaço num formulário na própria tela (Ctrl+S salva, Esc cancela)
     /providers               gerencia as contas de provedor (veja "Provedores e contas")
     /usage                   mostra os limites e o uso de cada conta (veja "Uso e limites")
@@ -436,9 +436,9 @@ Um único select `Provedor / Modelo` lista, por conta, os modelos das contas cla
 
 No Windows Terminal, Alt+Enter vem reservado para a tela cheia (que continua no F11). Para liberá-lo, acrescente em `keybindings` do `settings.json`: `{ "id": null, "keys": "alt+enter" }`.
 
-**`/delete [agente]`** pergunta na linha de status `Apagar o agente X? s apaga (mantém o histórico) · h apaga com o histórico · n cancela`; nada é apagado antes da resposta e qualquer outra tecla é ignorada (Esc e `n` cancelam). Sem o nome vale para o agente da conversa ou o selecionado. A recusa é a do `/edit`: agente rodando, com mensagens esperando ou aberto em outra Veronica. Apagar fecha a conversa aberta do agente. Por padrão o histórico fica em `sessions/` (com `h` ele é apagado junto).
+**`/delete [agente]`** pergunta na linha de status `Apagar o agente X? s apaga (mantém o histórico) · h apaga com o histórico · n cancela`; nada é apagado antes da resposta e qualquer outra tecla é ignorada (Esc e `n` cancelam). A recusa é a do `/edit`: agente rodando, com mensagens esperando ou aberto em outra Veronica. Apagar fecha a conversa aberta do agente. Por padrão o histórico fica em `sessions/` (com `h` ele é apagado junto).
 
-**`/clear [agente]`** pergunta na linha de status `Limpar o histórico do agente X? y limpa · n cancela` (Esc também cancela; outras teclas são ignoradas). Com `y`, o histórico e a sessão guardada do Claude Code são apagados de vez, a definição do agente fica e a conversa aberta continua, vazia. A recusa é a do `/delete`. No modo conta, a transcrição antiga continua na pasta do próprio `claude`. Sem o nome vale para o agente da conversa ou o selecionado.
+**`/clear`** só funciona dentro da conversa de um agente e não recebe nome: vale para o agente da conversa aberta. Na lista ele avisa para abrir uma conversa antes (`/chat <agente>`). Pergunta na linha de status `Limpar o histórico do agente X? y limpa · n cancela` (Esc também cancela; outras teclas são ignoradas). Com `y`, o histórico e a sessão guardada do Claude Code são apagados de vez, a definição do agente fica e a conversa aberta continua, vazia. A recusa é a do `/delete`. No modo conta, a transcrição antiga continua na pasta do próprio `claude`. Sem o nome vale para o agente da conversa ou o selecionado.
 
 **Comandos por página.** Dentro da conversa com um agente, o menu `/` e o `/help` mostram só os comandos daquele agente, com o texto adaptado: `/agents` (voltar à lista), `/stop`, `/clear`, `/edit`, `/panel`, `/delete`, `/move <espaço|->` (move este agente), `/logs` (os eventos dele), `/help` e `/quit`. `/chat`, `/run`, `/new`, `/new space`, `/spaces`, `/providers` e `/runs` não aparecem lá, mas funcionam se você os digitar. Na lista o menu e o `/help` mostram todos os comandos. O `/help` aberto de dentro da conversa leva à página de ajuda, onde a conversa fecha. Ao salvar, o formulário grava o conta/modelo escolhido de forma explícita (`provider`, `backend`, `model`) mesmo que o arquivo antes não os tivesse.
 

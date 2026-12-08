@@ -553,8 +553,7 @@ func inFlowFamily(name string) bool { return name == "flows" || strings.HasPrefi
 // helpSpecs are the rows of the help over specs: each command, but the
 // flow family folded into one row where its first member is, its usage
 // built from the subcommands of commandSpecs ("/flow new|run|…"). The /
-// menu still offers each flow command. On the list, /delete and /clear share
-// a row too ("/delete|clear [agente]"), and so do /providers, /usage, /mcp, /voice and /sound, so
+// menu still offers each flow command. On the list, /providers, /usage, /mcp, /voice and /sound, so
 // the page still fits 120x27 (and its keys 80x24).
 func helpSpecs(specs []commandSpec) []commandSpec {
 	var subs []string
@@ -566,13 +565,6 @@ func helpSpecs(specs []commandSpec) []commandSpec {
 	var out []commandSpec
 	folded, spaced := false, false
 	for _, s := range specs {
-		// The conversation's wording has no argument: it keeps both rows.
-		if s.name == "delete" && s.usage == "/delete [agente]" {
-			s.usage = "/delete|clear [agente]"
-			s.help = "apaga o agente ou limpa o histórico, depois de confirmar (sem nome: o atual)"
-		} else if s.name == "clear" && s.usage == "/clear [agente]" {
-			continue
-		}
 		if s.name == "providers" {
 			s.usage = "/providers|usage|mcp|voice|sound"
 			s.help = "contas; /usage: limites e uso; /mcp; /voice; /sound"

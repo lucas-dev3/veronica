@@ -247,8 +247,8 @@ func TestPageCommands_ChatMenuListsOnlyTheAgentsCommands(t *testing.T) {
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("chat menu %v, want %v", got, want)
 	}
-	if all := labels(commandSuggestionsIn("/", false)); len(all) != len(commandSpecs) {
-		t.Errorf("list menu has %d of %d", len(all), len(commandSpecs))
+	if all := labels(commandSuggestionsIn("/", false)); len(all) != len(specsFor(false)) {
+		t.Errorf("list menu has %d of %d", len(all), len(specsFor(false)))
 	}
 	// A hidden command still runs when typed.
 	if _, err := ParseCommand("/spaces"); err != nil {

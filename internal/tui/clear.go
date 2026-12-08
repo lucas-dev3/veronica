@@ -9,6 +9,9 @@ func clearPrompt(path string) string {
 	return "Limpar o histórico do agente " + oneLine(path) + "? y limpa · n cancela"
 }
 
+// clearOutsideChat is what /clear says when no conversation is open.
+const clearOutsideChat = "/clear só funciona dentro da conversa de um agente; abra uma com /chat <agente>"
+
 // clearedMsg carries the result of Options.ClearHistory.
 type clearedMsg struct {
 	path string
