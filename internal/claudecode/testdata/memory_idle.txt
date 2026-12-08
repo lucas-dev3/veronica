@@ -1,0 +1,17 @@
+# Idle claude memory, VmRSS/VmHWM from /proc/<pid>/status. No stdin message was sent (no model call).
+
+## Round 1: exact recommended command line (see the findings doc), raw excerpt:
+## reading 1 (t=15s) children=[0]
+VmHWM:	  295600 kB
+VmRSS:	  212200 kB
+## reading 2 (t=20s) children=[0]
+VmHWM:	  295600 kB
+VmRSS:	  211944 kB
+## reading 3 (t=25s) children=[0]
+VmHWM:	  295600 kB
+VmRSS:	  212180 kB
+
+## Round 0 runs (values copied from the spike's console output at the time; the raw /proc excerpts were not saved to files):
+default setting sources (hooks), t=12/16/20s: VmRSS 231008 / 230708 / 230700 kB; VmHWM 300896 kB; children 0
+recommended flags w/o --permission-mode, t=15/20/25s: VmRSS 243.8 / 241.8 / 233.5 MB; VmHWM 323.4 MB; 5 transient children at 15s (not identified)
+recommended flags w/o --permission-mode, t=3..30s: VmRSS 213.3 / 213.7 / 206.0 / 206.1 / 206.0 MB; VmHWM 286.2 MB; children 0

@@ -1,0 +1,98 @@
+package agenttools
+
+import (
+	"context"
+
+	"github.com/lucas-dev3/veronica/internal/agentdef"
+	"github.com/lucas-dev3/veronica/internal/ask"
+)
+
+// fakeBus records calls and returns scripted results; no real Manager.
+type fakeBus struct {
+	sendCalls []sendCall
+	sendRes   SendResult
+	sendErr   error
+
+	listCalls []string
+	listRes   []AgentInfo
+	listTotal int
+	listErr   error
+
+	createCalls []createCall
+	createRes   string
+	createErr   error
+
+	updateCalls []updateCall
+	updateRes   string
+	updateErr   error
+
+	askCalls []askCall
+	askErr   error
+}
+
+type sendCall struct {
+	From, Ref, Text string
+	Turn            TurnInfo
+	ExpectsReply    bool
+}
+
+type createCall struct {
+	Def  agentdef.Definition
+	Turn TurnInfo
+}
+
+type updateCall struct {
+	Caller, Ref string
+	Patch       Patch
+	Turn        TurnInfo
+}
+
+func (f *fakeBus) Send(_ context.Context, from, ref, text string, expectsReply bool, t TurnInfo) (SendResult, error) {
+	f.sendCalls = append(f.sendCalls, sendCall{from, ref, text, t, expectsReply})
+	if f.sendErr != nil {
+		return SendResult{}, f.sendErr
+	}
+	res := f.sendRes
+	if res.To == "" {
+		res.To = ref
+	}
+	return res, nil
+}
+
+func (f *fakeBus) List(from string) ([]AgentInfo, int, error) {
+	f.listCalls = append(f.listCalls, from)
+	return f.listRes, f.listTotal, f.listErr
+}
+
+func (f *fakeBus) Create(_ context.Context, in agentdef.Definition, t TurnInfo) (string, error) {
+	f.createCalls = append(f.createCalls, createCall{in, t})
+	if f.createErr != nil {
+		return "", f.createErr
+	}
+	if f.createRes != "" {
+		return f.createRes, nil
+	}
+	return in.Key(), nil
+}
+
+func (f *fakeBus) Update(_ context.Context, caller, ref string, p Patch, t TurnInfo) (string, error) {
+	f.updateCalls = append(f.updateCalls, updateCall{caller, ref, p, t})
+	if f.updateErr != nil {
+		return "", f.updateErr
+	}
+	if f.updateRes != "" {
+		return f.updateRes, nil
+	}
+	return ref, nil
+}
+
+type askCall struct {
+	From      string
+	Questions []ask.Question
+	Turn      TurnInfo
+}
+
+func (f *fakeBus) Ask(_ context.Context, from string, qs []ask.Question, t TurnInfo) error {
+	f.askCalls = append(f.askCalls, askCall{from, qs, t})
+	return f.askErr
+}

@@ -1,0 +1,605 @@
+package tui
+
+import (
+	"errors"
+	"slices"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/lucas-dev3/veronica/internal/agentdef"
+	"github.com/lucas-dev3/veronica/internal/providers"
+	"github.com/lucas-dev3/veronica/internal/tools"
+)
+
+// Keys of the fields of the /new and /new space forms. A FieldError names
+// one of them.
+const (
+	FieldName             = "nome"
+	FieldSpace            = "espaco"
+	FieldDescription      = "descricao"
+	FieldResponsabilidade = "responsabilidade"
+	FieldModel            = "modelo"
+	FieldOtherModel       = "outro_modelo"
+	// FieldProvider tags an error about the account (it does not exist, or is
+	// of another kind). It is shown on the Provedor / Modelo select, never on
+	// Outro modelo.
+	FieldProvider     = "provedor"
+	FieldTools        = "ferramentas"
+	FieldMCP          = "mcp"
+	FieldInstructions = "instrucoes"
+	FieldWorkdir      = "pasta"
+	// FieldAgents is the checks field of the two agent messaging switches.
+	FieldAgents = "agentes"
+	FieldPath   = "caminho"
+)
+
+// Options of the FieldAgents checks: "fala com agentes" starts checked and
+// "gerencia agentes" unchecked.
+const (
+	agentsFala     = "fala"
+	agentsGerencia = "gerencia"
+)
+
+// FieldError is a validation or save error of a form, shown next to the
+// field Field (one of the Field* keys); an empty Field means a general error,
+// shown on the status line. Options.CreateAgent and Options.CreateSpace
+// return it, alone or several joined with errors.Join.
+type FieldError struct{ Field, Msg string }
+
+func (e FieldError) Error() string { return e.Msg }
+
+// formKind is what the open form creates.
+type formKind int
+
+const (
+	formAgent    formKind = iota
+	formProvider          // a new provider account (/providers, a)
+	formRename            // a provider account's label (/providers, e)
+	formModels            // the model switches of an account (/providers, m)
+	formKey               // the API key of an account (/providers, k)
+	formEdit              // an existing agent (/edit)
+	formMCP               // a new MCP server (/mcp, a)
+)
+
+// agentForm reports whether forms of kind k hold an agent's fields.
+func agentForm(k formKind) bool { return k == formAgent || k == formEdit }
+
+// provForm reports whether forms of kind k belong to the /providers page.
+func provForm(k formKind) bool {
+	return k == formProvider || k == formRename || k == formModels || k == formKey
+}
+
+// Titles of the forms and the notices of their life cycle.
+const (
+	agentFormTitle  = "Novo agente"
+	agentEditTitle  = "Editar agente"
+	savingSuffix    = " · salvando…"
+	savingNotice    = "salvando…"
+	formStatusHint  = "preencha os campos marcados com * · Ctrl+S salva · Esc cancela"
+	formCancelled   = "cancelado; nada foi salvo"
+	formFixFields   = "nada foi salvo: corrija os campos marcados"
+	looseSpaceLabel = "(solto)"
+	defaultModel    = "(padrão)"
+	// The model select when every model of every account is switched off:
+	// one dimmed option no agent can be created with.
+	noModelValue = "-" // never a choiceValue (those hold a "/")
+	noModelLabel = "(nenhum modelo ligado)"
+	noModelHint  = "sem modelos; adicione uma conta ou ligue modelos em /providers"
+	noModelError = "sem modelos; adicione uma conta ou ligue modelos em /providers ou preencha Outro modelo"
+)
+
+// formDoneMsg is the outcome of a form save run off Update: the path
+// created, or the errors found before (local) or by the create function
+// (err). fromName says the agent's space came from a path in its name.
+type formDoneMsg struct {
+	kind     formKind
+	path     string
+	local    map[string]string
+	err      error
+	fromName bool
+	// otherModel says the model came from the Outro modelo field.
+	otherModel bool
+}
+
+// openAgentForm shows the /new form. The space defaults to the space of the
+// selected agent or header; the model to the first choice of
+// Options.Models, or a single "(padrão)" without it. When Options.Models
+// gives no choice (every model of every account switched off) the select
+// holds one dimmed option: the save is refused unless Outro modelo names
+// the model, which then runs on Options.NoModelChoice's account.
+func (m *model) openAgentForm() { m.openAgentFormFor(nil, "") }
+
+// openAgentFormFor shows the agent form: empty for a new agent (cur nil), or
+// filled with cur, the saved definition of the agent at path (/edit).
+func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
+	spaceOpts := []formOpt{{"", looseSpaceLabel}}
+	for _, s := range m.spaces {
+		spaceOpts = append(spaceOpts, formOpt{s.path, oneLine(s.path)})
+	}
+	sel := m.selectionSpace()
+	spaceVal := ""
+	for _, o := range spaceOpts {
+		if o.value == sel {
+			spaceVal = sel
+		}
+	}
+	var choices []providers.ModelChoice
+	if m.opts.Models != nil {
+		choices = m.opts.Models()
+	}
+	m.formChoices = map[string]providers.ModelChoice{}
+	m.modelNotes = map[string]string{}
+	var modelOpts []formOpt
+	for _, c := range choices {
+		v := choiceValue(c)
+		if _, dup := m.formChoices[v]; dup {
+			continue
+		}
+		m.formChoices[v] = c
+		if m.opts.ModelNote != nil {
+			if n := m.opts.ModelNote(c); n != "" {
+				m.modelNotes[v] = oneLine(n)
+			}
+		}
+		modelOpts = append(modelOpts, formOpt{v, oneLine(c.Label)})
+	}
+	noModel := m.opts.Models != nil && len(modelOpts) == 0
+	modelHint := ""
+	switch {
+	case noModel:
+		modelOpts, modelHint = []formOpt{{noModelValue, noModelLabel}}, noModelHint
+		var c providers.ModelChoice
+		if m.opts.NoModelChoice != nil {
+			c = m.opts.NoModelChoice()
+			c.Model = "" // Outro modelo gives the model
+		}
+		m.formChoices[noModelValue] = c
+	case len(modelOpts) == 0:
+		// The zero choice: no provider, backend nor model, i.e. the
+		// built-in defaults of a new agent.
+		m.formChoices[""] = providers.ModelChoice{}
+		modelOpts = []formOpt{{"", defaultModel}}
+	}
+	// The first choice that can run here, else the first one (noted).
+	modelVal := modelOpts[0].value
+	for _, o := range modelOpts {
+		if m.modelNotes[o.value] == "" {
+			modelVal = o.value
+			break
+		}
+	}
+	var toolOpts []formOpt
+	for _, n := range tools.DefaultNames() {
+		toolOpts = append(toolOpts, formOpt{n, n})
+	}
+	var mcpOpts []formOpt
+	if m.opts.MCPServers != nil {
+		list := m.opts.MCPServers()
+		grouped := mcpGrouped(list)
+		for _, s := range list {
+			label := oneLine(s.Name)
+			if grouped[s.Service] {
+				label = oneLine(s.Service) + " › " + label
+			}
+			mcpOpts = append(mcpOpts, formOpt{s.Name, label})
+		}
+	}
+	checkedMCP := map[string]bool{}
+	m.formMCP = nil
+	kind, title := formAgent, agentFormTitle
+	nameVal, otherVal, descVal, respVal, instrVal, workVal := "", "", "", "", "", ""
+	checkedTools := map[string]bool{}
+	checkedAgents := map[string]bool{agentsFala: true}
+	if cur != nil {
+		kind, title = formEdit, agentEditTitle+" · "+oneLine(path)
+		m.editPath = path
+		nameVal, descVal, respVal = cur.Name, cur.Description, cur.Responsabilidade
+		instrVal, workVal = cur.Instructions, cur.Workdir
+		for _, t := range cur.Tools {
+			checkedTools[t] = true
+		}
+		// Kept as saved when the field is not shown (no registered server);
+		// a name no longer registered stays an option, so a save keeps it.
+		m.formMCP = slices.Clone(cur.MCP)
+		for _, s := range cur.MCP {
+			checkedMCP[s] = true
+			if len(mcpOpts) > 0 && !slices.ContainsFunc(mcpOpts, func(o formOpt) bool { return o.value == s }) {
+				mcpOpts = append(mcpOpts, formOpt{s, oneLine(s) + " (não cadastrado)"})
+			}
+		}
+		checkedAgents = map[string]bool{agentsFala: cur.EffectiveFala(), agentsGerencia: cur.GerenciaAgentes}
+		hasSpace := false
+		for _, o := range spaceOpts {
+			hasSpace = hasSpace || o.value == cur.Space
+		}
+		if !hasSpace {
+			spaceOpts = append(spaceOpts, formOpt{cur.Space, oneLine(cur.Space)})
+		}
+		spaceVal = cur.Space
+		modelVal, otherVal = m.currentModelChoice(cur, modelOpts, modelVal)
+	}
+	fields := []formField{
+		{key: FieldName, label: "Nome", kind: fText, value: nameVal, hint: "minúsculas, números e -; espaço/nome cria num espaço"},
+		{key: FieldSpace, label: "Espaço", kind: fSelect, optional: true, opts: spaceOpts, value: spaceVal},
+		{key: FieldDescription, label: "Descrição", kind: fText, optional: true, value: descVal},
+		{key: FieldResponsabilidade, label: "Responsabilidade", kind: fText, optional: true, value: respVal, hint: "uma linha, até 120 caracteres"},
+		{key: FieldModel, label: "Provedor / Modelo", kind: fSelect, optional: true, opts: modelOpts, value: modelVal, hint: modelHint, dim: noModel},
+		{key: FieldOtherModel, label: "Outro modelo (opcional)", kind: fText, optional: true, value: otherVal, hint: "substitui o modelo escolhido acima"},
+		// Nothing checked: the default of a new agent.
+		{key: FieldTools, label: "Ferramentas", kind: fChecks, optional: true, opts: toolOpts, checked: checkedTools, hint: "Espaço marca ou desmarca"},
+		{key: FieldInstructions, label: "Instruções", kind: fMulti, height: 5, value: instrVal},
+		{key: FieldWorkdir, label: "Pasta de trabalho", kind: fText, optional: true, value: workVal, hint: "vazio = pasta atual ao abrir o chat"},
+		{key: FieldAgents, label: "Agentes", kind: fChecks, optional: true, opts: []formOpt{{agentsFala, "fala com agentes"}, {agentsGerencia, "gerencia agentes"}},
+			checked: checkedAgents, hint: "Espaço marca ou desmarca"},
+	}
+	if len(mcpOpts) > 0 {
+		at := slices.IndexFunc(fields, func(f formField) bool { return f.key == FieldTools }) + 1
+		fields = slices.Insert(fields, at, formField{key: FieldMCP, label: "Servidores MCP", kind: fChecks, optional: true,
+			opts: mcpOpts, checked: checkedMCP, hint: "Espaço marca ou desmarca"})
+	}
+	m.showForm(kind, newForm(title, fields))
+	m.syncModelNote()
+}
+
+// syncModelNote shows under the model select the note of the choice in it
+// (e.g. its program is missing here).
+func (m *model) syncModelNote() {
+	if m.form == nil || !agentForm(m.formKind) {
+		return
+	}
+	for i := range m.form.fields {
+		if fl := &m.form.fields[i]; fl.key == FieldModel {
+			fl.note = m.modelNotes[fl.value]
+		}
+	}
+}
+
+// showForm switches the screen to form f.
+func (m *model) showForm(kind formKind, f *form) {
+	m.leaveChat()
+	m.pane = paneAgents
+	m.clearInput()
+	m.form, m.formKind, m.saving = f, kind, false
+	m.mode = modeForm
+	m.setStatus("", false)
+}
+
+// closeForm goes back to the list, or to the /providers page from one of
+// its forms.
+func (m *model) closeForm() {
+	back := paneAgents
+	if provForm(m.formKind) {
+		back = paneProviders
+	} else if m.formKind == formMCP {
+		back = paneMCP
+	}
+	m.form, m.formChoices, m.modelNotes, m.saving = nil, nil, nil, false
+	m.provModelsWas, m.provModelsStale = nil, false
+	m.mode, m.pane = modeList, back
+}
+
+// selectionSpace is the space of the selected agent or header ("" when
+// loose or nothing is selected).
+func (m *model) selectionSpace() string {
+	if m.headerSelected() {
+		return m.selHdr
+	}
+	if m.sel >= 0 && m.sel < len(m.list) {
+		return m.list[m.sel].Space
+	}
+	return ""
+}
+
+// choiceValue is the select value of a model choice: the account id (which
+// has no "/") and the model.
+func choiceValue(c providers.ModelChoice) string { return c.Provider + "/" + c.Model }
+
+// formKey gives a key to the open form. While a save runs every key is
+// ignored, Esc and Ctrl+S included.
+func (m *model) formKey(k tea.KeyMsg) tea.Cmd {
+	if m.saving || m.form == nil {
+		return nil
+	}
+	switch m.form.key(k) {
+	case faSave:
+		return m.submitForm()
+	case faCancel:
+		m.closeForm()
+		m.setStatus(formCancelled, false)
+		m.showRefreshNote() // a refresh outcome that arrived meanwhile
+		return nil
+	}
+	m.syncModelNote()
+	return nil
+}
+
+// submitForm starts the save: the values are taken now and checked and
+// written by the returned command, off Update; the form is locked until
+// its formDoneMsg arrives.
+func (m *model) submitForm() tea.Cmd {
+	vals := m.form.values()
+	kind := m.formKind
+	m.saving = true
+	m.form.title = m.formTitle() + savingSuffix
+	m.setStatus(savingNotice, false)
+	if provForm(kind) {
+		return m.submitProviderForm(vals)
+	}
+	if kind == formMCP {
+		return m.submitMCPForm(vals)
+	}
+	create, choices, keptMCP := m.opts.CreateAgent, m.formChoices, m.formMCP
+	var savedPath string // where an /edit save left the agent
+	if kind == formEdit {
+		upd, path := m.opts.UpdateAgent, m.editPath
+		create = func(def agentdef.Definition) (err error) {
+			savedPath, err = upd(path, def)
+			return err
+		}
+	}
+	return func() tea.Msg {
+		def, errs, fromName := agentFromValues(vals, choices)
+		other := strings.TrimSpace(vals[FieldOtherModel]) != ""
+		if _, shown := vals[FieldMCP]; !shown {
+			def.MCP = keptMCP
+		}
+		if len(errs) > 0 {
+			return formDoneMsg{kind: kind, local: errs, fromName: fromName}
+		}
+		if err := create(def); err != nil {
+			return formDoneMsg{kind: kind, err: err, fromName: fromName, otherModel: other}
+		}
+		if kind == formEdit {
+			return formDoneMsg{kind: kind, path: savedPath}
+		}
+		return formDoneMsg{kind: kind, path: def.Path}
+	}
+}
+
+func (m *model) formTitle() string {
+	switch m.formKind {
+	case formMCP:
+		if m.mcpRenaming != "" {
+			return mcpRenameTitle
+		}
+		return mcpAddTitle
+	case formProvider:
+		return provAddTitle
+	case formRename:
+		return provRenameTitle + " · " + oneLine(m.provFormID)
+	case formKey:
+		return provKeyTitle + oneLine(m.provFormLabel)
+	case formModels:
+		if m.provModelsStale {
+			return provModelsTitle + oneLine(m.provFormLabel) + " · " + ModelsListChanged
+		}
+		return provModelsTitle + oneLine(m.provFormLabel)
+	}
+	if m.formKind == formEdit {
+		return agentEditTitle + " · " + oneLine(m.editPath)
+	}
+	return agentFormTitle
+}
+
+// agentFromValues builds the definition of the agent form's values and the
+// errors the screen finds by itself: required fields, a name (as typed) that
+// is not a valid agent name or path (the text of `agent new`), a name whose
+// path disagrees with the Espaço select, an Outro modelo that breaks the
+// model rule of the chosen backend. fromName says the space came from the
+// name. Everything else is checked by Options.CreateAgent.
+func agentFromValues(v map[string]string, choices map[string]providers.ModelChoice) (agentdef.Definition, map[string]string, bool) {
+	errs := map[string]string{}
+	ref := strings.TrimSpace(v[FieldName])
+	if ref == "" {
+		errs[FieldName] = "informe o nome do agente"
+	} else if err := agentdef.RefError(ref); err != nil {
+		// Checked as typed, before it is joined with the select's space.
+		errs[FieldName] = err.Error()
+	}
+	nameSpace, name := agentdef.SplitPath(ref)
+	space := v[FieldSpace]
+	if nameSpace != "" {
+		if space != "" && space != nameSpace && errs[FieldName] == "" {
+			errs[FieldSpace] = "o nome já indica o espaço " + nameSpace + "; escolha " + looseSpaceLabel + " ou " + nameSpace
+		}
+		space = nameSpace
+	}
+	if strings.TrimSpace(v[FieldInstructions]) == "" {
+		errs[FieldInstructions] = "informe as instruções do agente"
+	}
+	if v[FieldModel] == noModelValue && strings.TrimSpace(v[FieldOtherModel]) == "" {
+		// No model is switched on: only Outro modelo can give one.
+		errs[FieldModel] = noModelError
+	}
+	c := choices[v[FieldModel]]
+	var ts []string
+	if t := v[FieldTools]; t != "" {
+		ts = strings.Split(t, ",")
+	}
+	var mcp []string
+	if s := v[FieldMCP]; s != "" {
+		mcp = strings.Split(s, ",")
+	}
+	def := agentdef.Definition{
+		Name:             name,
+		Path:             agentdef.JoinPath(space, name),
+		Space:            space,
+		Description:      strings.TrimSpace(v[FieldDescription]),
+		Responsabilidade: strings.TrimSpace(v[FieldResponsabilidade]),
+		Instructions:     v[FieldInstructions],
+		Provider:         c.Provider,
+		Backend:          string(c.Kind), // kinds are spelled like the backends
+		Model:            c.Model,
+		Tools:            ts,
+		MCP:              mcp,
+		Workdir:          strings.TrimSpace(v[FieldWorkdir]),
+	}
+	// Only a change from the default is written: the file of an agent that
+	// keeps both defaults gets no new key.
+	if raw, ok := v[FieldAgents]; ok { // absent: both defaults
+		on := strings.Split(raw, ",")
+		if !slices.Contains(on, agentsFala) {
+			off := false
+			def.FalaComAgentes = &off
+		}
+		def.GerenciaAgentes = slices.Contains(on, agentsGerencia)
+	}
+	if other := strings.TrimSpace(v[FieldOtherModel]); other != "" {
+		if err := agentdef.CheckModel(def.Backend, other); err != nil {
+			errs[FieldOtherModel] = err.Error()
+		}
+		def.Model = other
+	}
+	return def, errs, nameSpace != ""
+}
+
+// splitFieldErrors sorts the FieldErrors in err (joined or wrapped) by field;
+// any other error, or a FieldError without a field, is general.
+func splitFieldErrors(err error) (map[string]string, []string) {
+	fields := map[string]string{}
+	var general []string
+	var visit func(error)
+	visit = func(e error) {
+		if e == nil {
+			return
+		}
+		if j, ok := e.(interface{ Unwrap() []error }); ok {
+			for _, x := range j.Unwrap() {
+				visit(x)
+			}
+			return
+		}
+		var fe FieldError
+		if pfe := (*FieldError)(nil); errors.As(e, &pfe) && pfe != nil {
+			fe = *pfe
+		} else if !errors.As(e, &fe) {
+			general = append(general, e.Error())
+			return
+		}
+		switch {
+		case fe.Field == "":
+			general = append(general, fe.Msg)
+		case fields[fe.Field] != "":
+			fields[fe.Field] += "; " + fe.Msg
+		default:
+			fields[fe.Field] = fe.Msg
+		}
+	}
+	visit(err)
+	return fields, general
+}
+
+// formDone shows the outcome of a save: the errors in the form (which stays
+// open), or, once created, the list reloaded with the new item selected.
+func (m *model) formDone(msg formDoneMsg) {
+	if m.mode != modeForm || m.form == nil || msg.kind != m.formKind {
+		return
+	}
+	m.saving = false
+	m.form.title = m.formTitle()
+	errs, general := msg.local, []string(nil)
+	if msg.err != nil {
+		errs, general = splitFieldErrors(msg.err)
+		// A missing space named in the agent's name is the name's error.
+		if msg.fromName && errs[FieldSpace] != "" && errs[FieldName] == "" {
+			errs[FieldName], errs[FieldSpace] = errs[FieldSpace], ""
+		}
+		// A model error is Outro modelo's when that field gave the model.
+		if msg.otherModel && errs[FieldModel] != "" && errs[FieldOtherModel] == "" {
+			errs[FieldOtherModel], errs[FieldModel] = errs[FieldModel], ""
+		}
+		// An account error belongs to the select, whichever field gave the model.
+		if e := errs[FieldProvider]; e != "" && errs[FieldModel] == "" {
+			errs[FieldModel] = e
+		}
+		delete(errs, FieldProvider)
+	}
+	if len(errs) > 0 || len(general) > 0 {
+		clean := make(map[string]string, len(errs))
+		for k, e := range errs {
+			if e != "" {
+				clean[k] = oneLine(e)
+			}
+		}
+		m.form.setErrors(clean)
+		if len(general) > 0 {
+			m.setStatus("nada foi salvo: "+oneLine(strings.Join(general, "; ")), true)
+		} else {
+			m.setStatus(formFixFields, true)
+		}
+		return
+	}
+	kind := m.formKind
+	m.closeForm()
+	what, did := "agente", "criado"
+	if kind == formEdit {
+		did = "atualizado"
+	}
+	status, isErr := what+" \""+oneLine(msg.path)+"\" "+did, false
+	if err := m.o.Refresh(); err != nil {
+		status, isErr = status+" · erro ao recarregar agentes: "+oneLine(err.Error()), true
+	} else if p := m.problemsNotice(); p != "" {
+		status, isErr = status+" · "+p, true
+	}
+	m.reload()
+	if agentForm(kind) {
+		m.selectAgent(msg.path)
+	} else {
+		m.selectHeader(msg.path)
+	}
+	m.reload()
+	m.setStatus(status, isErr)
+}
+
+// selectHeader selects the header of space path, expanded and with every
+// group around it open; nothing changes when it is not listed.
+func (m *model) selectHeader(path string) {
+	for i, r := range m.rows {
+		if r.agent < 0 && r.key() == path {
+			m.sel, m.selHdr = -1, path
+			m.reveal(i)
+			delete(m.collapsed, path)
+			m.loadSelected()
+			return
+		}
+	}
+}
+
+// formScreen is the open form over the whole screen: the header line, the
+// form box and the status line, in exactly w x h.
+func (m *model) formScreen(w, h int) string {
+	var top, bottom []string
+	if h >= 3 {
+		top = append(top, m.headerLine(w))
+	}
+	if h >= 2 {
+		bottom = append(bottom, m.statusLine(w))
+	}
+	bodyH := max(0, h-len(top)-len(bottom))
+	out := make([]string, 0, h)
+	out = append(out, top...)
+	out = append(out, padLines(m.form.view(w, bodyH, m.th), w, bodyH)...)
+	out = append(out, bottom...)
+	return strings.Join(out, "\n")
+}
+
+// currentModelChoice picks, among the select options opts, the one of the
+// provider and model cur runs on, and the Outro modelo text that keeps a
+// model the account's list does not offer. def is the select's value when
+// nothing matches.
+func (m *model) currentModelChoice(cur *agentdef.Definition, opts []formOpt, def string) (sel, other string) {
+	prov, backend := cur.EffectiveProvider(), cur.EffectiveBackend()
+	same := func(c providers.ModelChoice) bool { return c.Provider == prov && string(c.Kind) == backend }
+	for _, o := range opts {
+		if c, ok := m.formChoices[o.value]; ok && same(c) && c.Model == cur.Model {
+			return o.value, ""
+		}
+	}
+	for _, o := range opts {
+		if c, ok := m.formChoices[o.value]; ok && same(c) {
+			return o.value, cur.Model
+		}
+	}
+	return def, cur.Model
+}

@@ -1,0 +1,37 @@
+# Exit code and stderr per scenario (claude 2.1.332).
+# "measured" = recorded by the spike driver at run time (Popen.wait return code, saved in a per-run meta file),
+#              or measured again in round 1 without a model call.
+# A negative value is Python's notation for "killed by signal" (-9 = SIGKILL; a shell shows 137).
+# No value below is reported from memory.
+
+fixture                                        exit   how       stderr
+tool_then_text_same_process.jsonl (+tool_turn, text_turn)  0  measured  (empty)
+resume_turn.jsonl                              0      measured  (empty)
+mcp_401_turn.jsonl                             0      measured  (empty)
+mcp_server_down_between_turns.jsonl            0      measured  (empty)
+cancel_sigterm_during_tool.jsonl               143    measured  (empty)
+cancel_sigkill_pgroup_during_tool.jsonl        -9     measured  (empty)
+permission_denied_no_allowlist.jsonl           0      measured  (empty)
+default_setting_sources_with_hooks.jsonl       0      measured  (empty)
+resume_missing.jsonl                           1      measured (round 0 and again in round 1)  see resume_missing.stderr.txt
+resume_invalid_id.jsonl                        1      measured (round 0 and again in round 1)  see resume_invalid_id.stderr.txt
+cli_errors.txt (each case)                     1      measured  printed in the file
+control_initialize_and_mcp_status.jsonl        0      measured  (empty)   stdin EOF after the control requests
+mcp_status_*.jsonl (every variant)             0      measured  (empty)   stdin EOF; also for no-type, sse, 401, safe-mode, tools Nope
+control_initialize_default_sources_*.jsonl     0      measured  (empty)
+control_initialize_disable_telemetry.jsonl     0      measured  (empty)
+control_interrupt_idle.jsonl                   0      measured  (empty)
+idle process, SIGTERM (round 1, no fixture: stdout empty)          143  measured  (empty)
+idle process, SIGKILL to the group (round 1, no fixture: stdout empty)  -9  measured  (empty)
+idle process, stdin EOF (round 0, several runs)                   0    measured  (empty)
+--tools Nope, idle, stdin EOF (round 0 and round 1)                0    measured  (empty)
+
+# Round 2 (model calls authorized by the project owner; exit codes measured by the driver)
+tool_errors_soft_and_rpc_parallel.jsonl        0      measured  (empty)
+cancel_sigterm_persisted_session.jsonl         143    measured  (empty)
+resume_after_sigterm.jsonl                     0      measured  (empty)
+interrupt_during_tool_then_reuse.jsonl         0      measured  (empty)   the process survived the interrupt; exit 0 after stdin EOF
+parallel_tool_calls.jsonl                      0      measured  (empty)
+control_pre_turn_tools_{empty,default,nope}.jsonl  0  measured  (empty)   model-free
+mcp_status_sse_framed_replies.jsonl            0      measured  (empty)   model-free
+control_context_usage_resumed_after_*.jsonl    0      measured  (empty)   model-free, --resume without a message

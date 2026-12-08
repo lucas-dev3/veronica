@@ -1,0 +1,6 @@
+/bin
+*.jsonl
+!internal/claudecode/testdata/*.jsonl
+.superpowers/
+docs/superpowers/
+.specs/

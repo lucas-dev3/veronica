@@ -1,0 +1,210 @@
+// Package runtime runs the agent loop: it talks to the model, passes every
+// tool use through the policy gate and the audit log, and persists each new
+// message as soon as it exists.
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/lucas-dev3/veronica/internal/agentdef"
+	"github.com/lucas-dev3/veronica/internal/audit"
+	"github.com/lucas-dev3/veronica/internal/llm"
+	"github.com/lucas-dev3/veronica/internal/policy"
+	"github.com/lucas-dev3/veronica/internal/tools"
+)
+
+const defaultMaxTurns = 25
+
+// Sink receives every new message (satisfied by session.Store).
+type Sink interface {
+	Append(agent string, m llm.Message) error
+}
+
+// Hooks are optional callbacks for presentation; nil fields are ignored.
+type Hooks struct {
+	OnText      func(string)
+	OnToolStart func(name string, input json.RawMessage)
+	OnToolEnd   func(name, result string, isErr bool)
+	OnActivity  func(llm.Activity)
+	// OnUsage gets the provider's usage of every model reply that arrived,
+	// once each, including the empty one that ends a turn and a reply the
+	// Sink refused (neither is returned). Not called when the provider
+	// reported no usage.
+	OnUsage func(llm.Usage)
+	// OnNotice gets a short notice for the user about the turn (an external
+	// MCP server that is unavailable, say). The Runtime never calls it: the
+	// runner that set up the turn does.
+	OnNotice func(string)
+}
+
+// Runtime is the agent loop. Provider and Registry are required.
+type Runtime struct {
+	Provider llm.Provider
+	Registry *tools.Registry
+	Gate     policy.Gate  // nil means policy.AllowAll
+	Audit    audit.Logger // nil means audit.Discard
+	Sink     Sink         // nil means discard
+	MaxTurns int          // calls to the provider; zero means 25
+	Now      func() time.Time
+}
+
+// Run sends input to the model and keeps going until the reply has no tool
+// use. It returns the new messages (the user's, the assistant's, the tool
+// results), even when it also returns an error.
+func (r *Runtime) Run(ctx context.Context, def agentdef.Definition, history []llm.Message, input string, h Hooks) ([]llm.Message, error) {
+	specs, err := r.Registry.Specs(def.Tools)
+	if err != nil {
+		return nil, err
+	}
+	gate := r.Gate
+	if gate == nil {
+		gate = policy.AllowAll{}
+	}
+	maxTurns := r.MaxTurns
+	if maxTurns <= 0 {
+		maxTurns = defaultMaxTurns
+	}
+	exec := &Executor{Registry: r.Registry, Gate: gate, Audit: r.Audit, Now: r.Now}
+	now := r.Now
+	if now == nil {
+		now = time.Now
+	}
+
+	all := append([]llm.Message(nil), history...)
+	var produced []llm.Message
+	// emit stamps the message with the time it came to exist, then persists
+	// and records it.
+	emit := func(m llm.Message) error {
+		m.At = now()
+		if r.Sink != nil {
+			if err := r.Sink.Append(def.Key(), m); err != nil {
+				return fmt.Errorf("runtime: save message: %w", err)
+			}
+		}
+		// Only what the sink accepted is kept and returned.
+		all = append(all, m)
+		produced = append(produced, m)
+		return nil
+	}
+
+	if err := emit(llm.Message{Role: "user", Blocks: []llm.Block{{Text: input}}}); err != nil {
+		return produced, err
+	}
+
+	for turn := 0; ; turn++ {
+		if err := ctx.Err(); err != nil {
+			return produced, err
+		}
+		if turn >= maxTurns {
+			return produced, fmt.Errorf("runtime: exceeded the limit of %d model calls", maxTurns)
+		}
+		began := now()
+		if h.OnActivity != nil {
+			h.OnActivity(llm.Activity{}) // sent: from here the provider can be silent
+		}
+		reply, err := r.Provider.Stream(ctx, llm.Request{
+			Model:    def.Model,
+			System:   def.Instructions,
+			Messages: llm.Normalize(all),
+			Tools:    specs,
+
+			OnActivity: h.OnActivity,
+		}, h.OnText)
+		elapsed := now().Sub(began)
+		if err != nil {
+			if cerr := ctx.Err(); cerr != nil {
+				return produced, cerr
+			}
+			return produced, fmt.Errorf("runtime: model call: %w", err)
+		}
+		if reply.Usage != nil && h.OnUsage != nil {
+			h.OnUsage(*reply.Usage) // billed whatever happens to the reply below
+		}
+		if len(reply.Blocks) == 0 {
+			// An empty reply ends the turn. It is neither persisted nor
+			// returned: the API rejects messages with no content.
+			return produced, nil
+		}
+		reply, badInput := sanitizeReply(reply)
+		reply.Usage = withDuration(reply.Usage, elapsed)
+		if err := emit(reply); err != nil {
+			return produced, err
+		}
+		uses := reply.ToolUses()
+		if len(uses) == 0 {
+			return produced, nil
+		}
+
+		blocks := make([]llm.Block, 0, len(uses))
+		var stopErr error
+		for i, u := range uses {
+			if ctx.Err() != nil {
+				blocks = append(blocks, resultBlock(u.ID, "cancelled", true))
+				continue
+			}
+			content, isErr, err := exec.Execute(ctx, def, Call{ID: u.ID, Name: u.Name, Input: u.Input, InputInvalid: badInput[i], Cut: reply.StopReason == "max_tokens"}, h)
+			blocks = append(blocks, resultBlock(u.ID, content, isErr))
+			if err != nil {
+				stopErr = err
+				break
+			}
+		}
+		// Every tool use must end up with a result, whatever happened.
+		for _, u := range uses[len(blocks):] {
+			blocks = append(blocks, resultBlock(u.ID, "cancelled", true))
+		}
+		if err := emit(llm.Message{Role: "user", Blocks: blocks}); err != nil {
+			return produced, err
+		}
+		if stopErr != nil {
+			return produced, stopErr
+		}
+	}
+}
+
+// withDuration returns a copy of u (a new Usage when nil) carrying the wall
+// time of the model call; the provider's token counts are kept.
+func withDuration(u *llm.Usage, d time.Duration) *llm.Usage {
+	out := llm.Usage{}
+	if u != nil {
+		out = *u
+	}
+	out.DurationMS = d.Milliseconds()
+	return &out
+}
+
+func resultBlock(id, content string, isErr bool) llm.Block {
+	if strings.TrimSpace(content) == "" {
+		content = llm.EmptyResultMarker // the API rejects empty or blank results
+	}
+	return llm.Block{ToolResult: &llm.ToolResult{ToolUseID: id, Content: content, IsError: isErr}}
+}
+
+// sanitizeReply returns a copy of the reply in which every tool use with
+// invalid JSON input carries a valid placeholder (the input as a JSON
+// string), so the message can be persisted and sent back to the model. The
+// second result flags, per tool use in order, which inputs were invalid; those
+// tools are never executed. The provider's own message is not modified.
+func sanitizeReply(m llm.Message) (llm.Message, []bool) {
+	var bad []bool
+	blocks := make([]llm.Block, len(m.Blocks))
+	copy(blocks, m.Blocks)
+	for i, b := range blocks {
+		if b.ToolUse == nil {
+			continue
+		}
+		invalid := !json.Valid(b.ToolUse.Input)
+		bad = append(bad, invalid)
+		if invalid {
+			u := *b.ToolUse
+			u.Input = auditInput(u.Input)
+			blocks[i].ToolUse = &u
+		}
+	}
+	m.Blocks = blocks
+	return m, bad
+}

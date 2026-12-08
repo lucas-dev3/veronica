@@ -1,0 +1,24 @@
+[1;96mveronica 0.3.0[0m[90m │ [0m[92mtrabalhando 1[0m[90m · [0m[93maguardando vaga 1[0m[90m · [0m[94mparado 1[0m[90m · [0m[91mcom falha 1[0m     
+[96m┌[0m[96m─ [0m[1;96mAgentes (4) [0m[96m────────────────────────────────────────────────────────────────[0m[96m┐[0m
+[96m│[0m [1;4;4mn[0m[1;4;4mo[0m[1;4;4mm[0m[1;4;4me[0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[1;4;4mr[0m[1;4;4me[0m[1;4;4ms[0m[1;4;4mp[0m[1;4;4mo[0m[1;4;4mn[0m[1;4;4ms[0m[1;4;4ma[0m[1;4;4mb[0m[1;4;4mi[0m[1;4;4ml[0m[1;4;4mi[0m[1;4;4md[0m[1;4;4ma[0m[1;4;4m…[0m[4m [0m[1;4;4mm[0m[1;4;4mo[0m[1;4;4md[0m[1;4;4mo[0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[1;4;4me[0m[1;4;4ms[0m[1;4;4mt[0m[1;4;4ma[0m[1;4;4md[0m[1;4;4mo[0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[4m [0m[1;4;4mt[0m[1;4;4ma[0m[1;4;4mr[0m[1;4;4me[0m[1;4;4mf[0m[1;4;4ma[0m[4m [0m[1;4;4ma[0m[1;4;4mt[0m[1;4;4mu[0m[1;4;4ma[0m[1;4;4ml[0m[4m [0m[4m [0m[1;4;4mt[0m[1;4;4me[0m[1;4;4mm[0m[1;4;4mp[0m[1;4;4mo[0m[4m [0m[96m│[0m
+[96m│[0m [1;96m▾ metro (2)                                                                  [0m[96m│[0m
+[96m│[0m [7m    vendas      vende           claude-… … aguardando v… relatório se… 10s   [0m[96m│[0m
+[96m│[0m [1;96m  ▾ financeiro (1)                                                           [0m[96m│[0m
+[96m│[0m       contas    [90mpaga as contas[0m  api      [92m► trabalhando[0m   conciliar ex… 1m35s [96m│[0m
+[96m│[0m quebrado                        api      [91m✗ com falha[0m                         [96m│[0m
+[96m│[0m solto           [90mfaz de tudo[0m     api      [94m■ parado[0m                            [96m│[0m
+[96m├[0m[96m─ [0m[1;96mDetalhes · vendas [0m[96m──────────────────────────────────────────────────────────[0m[96m┤[0m
+[96m│[0m [37mCaminho: [0mmetro/vendas                                                        [96m│[0m
+[96m│[0m [37mEspaço: [0mmetro                                                                [96m│[0m
+[96m│[0m [37mResponsabilidade: [0m—                                                          [96m│[0m
+[96m│[0m [37mDescrição: [0mvende                                                             [96m│[0m
+[96m│[0m [37mModo: [0mclaude-code                                                            [96m│[0m
+[96m│[0m [37mModelo: [0m(padrão do Claude Code)                                              [96m│[0m
+[96m│[0m [37mEstado: [0m[93maguardando vaga[0m                                                      [96m│[0m
+[96m│[0m [37mÚltima ferramenta: [0mRead                                                      [96m│[0m
+[96m│[0m [37mÚltimos eventos:                                                             [0m[96m│[0m
+[96m│[0m [90m  · Read extrato.csv                                                         [0m[96m│[0m
+[96m│[0m                                                                              [96m│[0m
+[96m└──────────────────────────────────────────────────────────────────────────────┘[0m
+[90mTab/↑↓ seleciona · Enter abre a conversa · Esc volta · /help comandos[0m           
+[1m> [0m▏                                                                             

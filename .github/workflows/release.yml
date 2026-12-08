@@ -1,0 +1,46 @@
+name: Versão
+
+# Uma tag anotada vX.Y.Z publica a versão. O texto da tag vira as novidades
+# que a Veronica mostra antes de atualizar:
+#   git tag -a v0.1.0 -m "primeira versão" && git push origin v0.1.0
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  # Só o Linux (que vale para o WSL) segura a versão. O macOS é testado a cada
+  # envio, em ci.yml, sem bloquear: as máquinas Mac do GitHub demoram.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          check-latest: true
+      - run: go vet ./...
+      - run: go test ./... -count=1
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      # O checkout troca a tag anotada por uma simples: busca a original.
+      - run: git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+      - uses: actions/setup-go@v6
+        with:
+          # A última versão estável: traz as correções de segurança do Go.
+          go-version: stable
+          check-latest: true
+      - run: ./scripts/build-release.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/dist"
+      - run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/dist/* --verify-tag --title "$GITHUB_REF_NAME" --notes-from-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

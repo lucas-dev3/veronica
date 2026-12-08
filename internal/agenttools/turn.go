@@ -1,0 +1,83 @@
+// Package agenttools holds the tools agents use to talk to each other and to
+// manage agents (send_message, list_agents, create_agent, update_agent) and to ask the user
+// (ask_user). The
+// tools only know the small Bus interface; the cli package implements it on
+// top of the orchestrator and the disk. This package must not import
+// orchestrator or cli (the orchestrator imports it).
+package agenttools
+
+import (
+	"context"
+
+	"github.com/lucas-dev3/veronica/internal/agentdef"
+	"github.com/lucas-dev3/veronica/internal/ask"
+)
+
+// TurnInfo describes the turn a tool call runs in. The Manager puts it in
+// the context it passes to Runner.Run.
+type TurnInfo struct {
+	// TurnID identifies the turn. The Manager sets a fresh, non-zero id on
+	// every turn; tools that count per turn (create_agent) reset when it
+	// changes.
+	TurnID uint64
+	// FromUser is true when the turn was started by a message from the user.
+	FromUser bool
+	// Chains are the chains the turn belongs to.
+	Chains []uint64
+	// Hops is the hop count of the chain; a user turn is 0.
+	Hops int
+}
+
+type turnKey struct{}
+
+// WithTurn returns a context that carries t.
+func WithTurn(ctx context.Context, t TurnInfo) context.Context {
+	return context.WithValue(ctx, turnKey{}, t)
+}
+
+// TurnFrom returns the TurnInfo in ctx; ok is false when there is none.
+func TurnFrom(ctx context.Context) (TurnInfo, bool) {
+	t, ok := ctx.Value(turnKey{}).(TurnInfo)
+	return t, ok
+}
+
+// SendResult is what Bus.Send reports for an accepted message.
+type SendResult struct {
+	// To is the full path of the agent the message was queued for.
+	To string
+}
+
+// AgentInfo is one item of list_agents. All fields are plain strings and
+// come from outside, so tools sanitize them before output.
+type AgentInfo struct {
+	Path             string
+	Space            string
+	Responsabilidade string
+	State            string
+}
+
+// Patch is a partial update of an agent; nil fields are left unchanged.
+type Patch struct {
+	Name, Space, Description, Responsabilidade, Instructions *string
+	Model, Workdir, Provider                                 *string
+	Tools                                                    *[]string
+	FalaComAgentes, GerenciaAgentes                          *bool
+}
+
+// Bus is what the tools need from the rest of veronica. Errors carry text
+// meant for the agent that called the tool.
+type Bus interface {
+	// Send queues text for the agent ref on behalf of from (a full path);
+	// expectsReply tells whether from waits for an answer.
+	Send(ctx context.Context, from, ref, text string, expectsReply bool, t TurnInfo) (SendResult, error)
+	// List returns the agents other than from (at most 100) and the total.
+	List(from string) ([]AgentInfo, int, error)
+	// Create saves a new agent and returns its path.
+	Create(ctx context.Context, in agentdef.Definition, t TurnInfo) (string, error)
+	// Update applies patch to the agent ref on behalf of caller and returns
+	// the agent's (possibly new) path.
+	Update(ctx context.Context, caller, ref string, patch Patch, t TurnInfo) (string, error)
+	// Ask records the questions of from's turn; the user sees them when the
+	// turn ends.
+	Ask(ctx context.Context, from string, qs []ask.Question, t TurnInfo) error
+}

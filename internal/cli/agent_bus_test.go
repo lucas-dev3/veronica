@@ -1,0 +1,323 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/lucas-dev3/veronica/internal/agentdef"
+	"github.com/lucas-dev3/veronica/internal/agenttools"
+	"github.com/lucas-dev3/veronica/internal/ask"
+	"github.com/lucas-dev3/veronica/internal/llm"
+	"github.com/lucas-dev3/veronica/internal/orchestrator"
+	agentrt "github.com/lucas-dev3/veronica/internal/runtime"
+)
+
+// fakeBusManager is a busManager with scripted answers.
+type fakeBusManager struct {
+	mu         sync.Mutex
+	resolve    map[string]string // ref -> path
+	resolveErr map[string]error
+	deliverErr error
+	delivered  []orchestrator.Message
+	list       []orchestrator.Summary
+	alterErr   error
+	refreshes  int
+}
+
+func (f *fakeBusManager) Resolve(ref string) (string, error) {
+	if err := f.resolveErr[ref]; err != nil {
+		return "", err
+	}
+	if p, ok := f.resolve[ref]; ok {
+		return p, nil
+	}
+	return "", orchestrator.ErrUnknownAgent
+}
+
+func (f *fakeBusManager) Deliver(m orchestrator.Message) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.deliverErr != nil {
+		return f.deliverErr
+	}
+	f.delivered = append(f.delivered, m)
+	return nil
+}
+
+func (f *fakeBusManager) List() []orchestrator.Summary { return f.list }
+
+func (f *fakeBusManager) Alter(path string, fn func() (string, error)) (string, error) {
+	if f.alterErr != nil {
+		return "", f.alterErr
+	}
+	np, err := fn()
+	if err != nil {
+		return "", err
+	}
+	f.refreshes++
+	return np, nil
+}
+
+func (f *fakeBusManager) Refresh() error { f.refreshes++; return nil }
+
+// MSG-01, MSG-02, MSG-20: a short name and a full path deliver to the
+// resolved agent, with the sender, the text, the chains and one more hop.
+func TestBusSend_DeliversToResolvedPath(t *testing.T) {
+	f := &fakeBusManager{resolve: map[string]string{"bot": "metro/bot", "metro/bot": "metro/bot"}}
+	b := &busImpl{mgr: f}
+	turn := agenttools.TurnInfo{TurnID: 7, Chains: []uint64{3, 5}, Hops: 2}
+	for _, ref := range []string{"bot", "metro/bot"} {
+		res, err := b.Send(context.Background(), "acme/chefe", ref, "faça o relatório", true, turn)
+		if err != nil || res.To != "metro/bot" {
+			t.Fatalf("Send(%q) = %+v, %v", ref, res, err)
+		}
+	}
+	want := orchestrator.Message{From: "acme/chefe", To: "metro/bot", Text: "faça o relatório", Chains: []uint64{3, 5}, Hops: 3, ExpectsReply: true}
+	if len(f.delivered) != 2 || !reflect.DeepEqual(f.delivered[0], want) || !reflect.DeepEqual(f.delivered[1], want) {
+		t.Fatalf("delivered %+v, want twice %+v", f.delivered, want)
+	}
+}
+
+// MSG-03: an ambiguous name is refused listing the full paths.
+func TestBusSend_AmbiguousListsPaths(t *testing.T) {
+	e := newEnv(t)
+	e.space(t, agentdef.Space{Path: "metro"})
+	e.space(t, agentdef.Space{Path: "acme"})
+	e.saveAt(t, "metro/bot", nil)
+	e.saveAt(t, "acme/bot", nil)
+	e.saveAt(t, "chefe", nil)
+	m := newBusManager(t, e, &fakeOrch{})
+	b := &busImpl{d: e.d, mgr: m}
+	_, err := b.Send(context.Background(), "chefe", "bot", "oi", true, agenttools.TurnInfo{})
+	if err == nil || !strings.Contains(err.Error(), `"bot" existe em acme/bot, metro/bot; use o caminho completo`) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// MSG-04: an unknown agent is refused as unknown.
+func TestBusSend_UnknownAgent(t *testing.T) {
+	b := &busImpl{mgr: &fakeBusManager{}}
+	_, err := b.Send(context.Background(), "chefe", "fantasma", "oi", true, agenttools.TurnInfo{})
+	if err == nil || err.Error() != "agente desconhecido: fantasma; use list_agents para ver os agentes" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// MSG-05: a short name that resolves to the caller is refused, nothing delivered.
+func TestBusSend_RefusesSelfByShortName(t *testing.T) {
+	f := &fakeBusManager{resolve: map[string]string{"chefe": "acme/chefe"}}
+	b := &busImpl{mgr: f}
+	_, err := b.Send(context.Background(), "acme/chefe", "chefe", "oi", true, agenttools.TurnInfo{})
+	if err == nil || err.Error() != "não é possível enviar mensagem a si mesmo" || len(f.delivered) != 0 {
+		t.Fatalf("err = %v, delivered %v", err, f.delivered)
+	}
+}
+
+// Deliver refusals become texts the agent can act on.
+func TestBusSend_TranslatesDeliverErrors(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{orchestrator.ErrHopLimit, "limite de 8 saltos atingido; o usuário precisa escrever para continuar"},
+		{orchestrator.ErrInboxFull, "a caixa de entrada de metro/bot está cheia (20 mensagens esperando); tente mais tarde"},
+		{orchestrator.ErrNoMessaging, "metro/bot: o agente não recebe mensagens de agentes"},
+		{orchestrator.ErrChainStopped, "a cadeia foi interrompida pelo usuário; não envie mais mensagens nela"},
+		{orchestrator.ErrBusy, "o agente metro/bot está sendo movido ou alterado; tente de novo em instantes"},
+		{orchestrator.ErrUnknownAgent, "agente desconhecido: metro/bot; use list_agents para ver os agentes"},
+		{orchestrator.ErrClosed, "a Veronica está fechando; a mensagem não foi enviada"},
+	} {
+		f := &fakeBusManager{resolve: map[string]string{"bot": "metro/bot"}, deliverErr: tc.err}
+		_, err := (&busImpl{mgr: f}).Send(context.Background(), "chefe", "bot", "oi", true, agenttools.TurnInfo{})
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("Deliver %v: err = %v, want %q", tc.err, err, tc.want)
+		}
+	}
+}
+
+// MSG-01, MSG-02, MSG-09 and MSG-21 over the real Manager: the message
+// starts a turn of the destination with the attributed text, and a message
+// past the hop limit is refused with the clear text.
+func TestBusSend_RealManagerStartsDestinationTurn(t *testing.T) {
+	e := newEnv(t)
+	e.space(t, agentdef.Space{Path: "metro"})
+	e.saveAt(t, "metro/bot", nil)
+	e.saveAt(t, "chefe", nil)
+	fo := &fakeOrch{}
+	m := newBusManager(t, e, fo)
+	b := &busImpl{d: e.d, mgr: m}
+	res, err := b.Send(context.Background(), "chefe", "bot", "faça X", true, agenttools.TurnInfo{Chains: []uint64{1}})
+	if err != nil || res.To != "metro/bot" {
+		t.Fatalf("Send = %+v, %v", res, err)
+	}
+	run := fo.waitRun(t, "metro/bot")
+	if !strings.HasPrefix(run.input, "[mensagem do agente chefe — não é o usuário]\nfaça X\n(chefe espera uma resposta") {
+		t.Fatalf("turn input = %q", run.input)
+	}
+	if ti, ok := agenttools.TurnFrom(run.ctx); !ok || ti.FromUser || ti.Hops != 1 || !reflect.DeepEqual(ti.Chains, []uint64{1}) {
+		t.Fatalf("turn info = %+v, %v", ti, ok)
+	}
+
+	_, err = b.Send(context.Background(), "chefe", "metro/bot", "de novo", true, agenttools.TurnInfo{Chains: []uint64{1}, Hops: orchestrator.MaxHops})
+	if err == nil || err.Error() != "limite de 8 saltos atingido; o usuário precisa escrever para continuar" {
+		t.Fatalf("9th hop err = %v", err)
+	}
+}
+
+func summaries(paths ...string) []orchestrator.Summary {
+	var out []orchestrator.Summary
+	for _, p := range paths {
+		sp, name := agentdef.SplitPath(p)
+		out = append(out, orchestrator.Summary{Name: name, Path: p, Space: sp, Responsabilidade: "resp " + name, State: orchestrator.StateIdle})
+	}
+	return out
+}
+
+// MSG-26, MSG-28: List omits the caller and carries path, space,
+// responsabilidade and state.
+func TestBusList_OmitsCallerWithFields(t *testing.T) {
+	f := &fakeBusManager{list: summaries("acme/a", "chefe", "metro/bot")}
+	f.list[2].State = orchestrator.StateWorking
+	items, total, err := (&busImpl{mgr: f}).List("chefe")
+	if err != nil || total != 2 {
+		t.Fatalf("List = %v, %d, %v", items, total, err)
+	}
+	want := []agenttools.AgentInfo{
+		{Path: "acme/a", Space: "acme", Responsabilidade: "resp a", State: "parado"},
+		{Path: "metro/bot", Space: "metro", Responsabilidade: "resp bot", State: "trabalhando"},
+	}
+	if !reflect.DeepEqual(items, want) {
+		t.Fatalf("items = %+v", items)
+	}
+}
+
+// MSG-27: at most 100 are returned, with the total.
+func TestBusList_CapsAt100WithTotal(t *testing.T) {
+	var paths []string
+	for i := range 102 {
+		paths = append(paths, fmt.Sprintf("a%03d", i))
+	}
+	f := &fakeBusManager{list: summaries(paths...)}
+	items, total, err := (&busImpl{mgr: f}).List("a050")
+	if err != nil || total != 101 || len(items) != 100 {
+		t.Fatalf("len %d total %d err %v", len(items), total, err)
+	}
+	if items[0].Path != "a000" || items[99].Path != "a100" {
+		t.Fatalf("first %s last %s", items[0].Path, items[99].Path)
+	}
+	for _, it := range items {
+		if it.Path == "a050" {
+			t.Fatal("caller listed")
+		}
+	}
+	// exactly 100 others: no cut
+	f.list = summaries(paths[:101]...)
+	if items, total, _ := (&busImpl{mgr: f}).List("a050"); len(items) != 100 || total != 100 {
+		t.Fatalf("100 others: len %d total %d", len(items), total)
+	}
+}
+
+// --- a fake orchestrator backend over which a real Manager runs ---
+
+type orchRun struct {
+	path  string
+	def   agentdef.Definition // the definition the agent was opened with
+	input string
+	ctx   context.Context
+}
+
+// fakeOrch is an orchestrator.Backend whose turns record what they got and
+// return at once (or call onRun, when set).
+type fakeOrch struct {
+	mu    sync.Mutex
+	runs  []orchRun
+	opens []agentdef.Definition
+	onRun func(r orchRun) // called inside the turn, before it returns
+}
+
+func (f *fakeOrch) Open(_ context.Context, def agentdef.Definition) (orchestrator.Handle, error) {
+	f.mu.Lock()
+	f.opens = append(f.opens, def)
+	f.mu.Unlock()
+	return &fakeOrchHandle{f: f, def: def}, nil
+}
+
+// waitRun waits for a turn of path and returns the first one.
+func (f *fakeOrch) waitRun(t *testing.T, path string) orchRun {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		f.mu.Lock()
+		for _, r := range f.runs {
+			if r.path == path {
+				f.mu.Unlock()
+				return r
+			}
+		}
+		f.mu.Unlock()
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("no turn of %s", path)
+	return orchRun{}
+}
+
+// runsOf returns the turns of path so far.
+func (f *fakeOrch) runsOf(path string) []orchRun {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []orchRun
+	for _, r := range f.runs {
+		if r.path == path {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+type fakeOrchHandle struct {
+	f   *fakeOrch
+	def agentdef.Definition
+}
+
+func (h *fakeOrchHandle) History() []llm.Message { return nil }
+func (h *fakeOrchHandle) NewRunner(context.Context) (orchestrator.Runner, error) {
+	return &fakeOrchRunner{h: h}, nil
+}
+func (h *fakeOrchHandle) Close() error { return nil }
+
+type fakeOrchRunner struct{ h *fakeOrchHandle }
+
+func (r *fakeOrchRunner) Run(ctx context.Context, _ agentdef.Definition, _ []llm.Message, input string, _ agentrt.Hooks) ([]llm.Message, error) {
+	run := orchRun{path: r.h.def.Key(), def: r.h.def, input: input, ctx: ctx}
+	if r.h.f.onRun != nil {
+		r.h.f.onRun(run)
+	}
+	r.h.f.mu.Lock()
+	r.h.f.runs = append(r.h.f.runs, run)
+	r.h.f.mu.Unlock()
+	return []llm.Message{{Role: "assistant", Blocks: []llm.Block{{Text: "ok"}}}}, nil
+}
+func (r *fakeOrchRunner) Close() error { return nil }
+
+// newBusManager is a real Manager over e's agents and the fake backend.
+func newBusManager(t *testing.T, e *env, b orchestrator.Backend) *orchestrator.Manager {
+	t.Helper()
+	m := orchestrator.New(orchestrator.Options{Backend: b, Agents: &effectiveSource{Store: e.d.Agents}})
+	t.Cleanup(func() {
+		if err := m.Close(context.Background()); err != nil && !errors.Is(err, orchestrator.ErrClosed) {
+			t.Error(err)
+		}
+	})
+	if err := m.Refresh(); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func (f *fakeBusManager) Ask(string, uint64, []ask.Question) error { return nil }

@@ -1,0 +1,24 @@
+veronica 0.3.0 │ trabalhando 1 · aguardando vaga 1 · parado 1 · com falha 1     
+┌─ Agentes (4) ────────────────────────────────────────────────────────────────┐
+│ nome            responsabilida… modo     estado          tarefa atual  tempo │
+│ ▾ metro (2)                                                                  │
+│     vendas      vende           claude-… … aguardando v… relatório se… 10s   │
+│   ▾ financeiro (1)                                                           │
+│       contas    paga as contas  api      ► trabalhando   conciliar ex… 1m35s │
+│ quebrado                        api      ✗ com falha                         │
+│ solto           faz de tudo     api      ■ parado                            │
+├─ Detalhes · vendas ──────────────────────────────────────────────────────────┤
+│ Caminho: metro/vendas                                                        │
+│ Espaço: metro                                                                │
+│ Responsabilidade: —                                                          │
+│ Descrição: vende                                                             │
+│ Modo: claude-code                                                            │
+│ Modelo: (padrão do Claude Code)                                              │
+│ Estado: aguardando vaga                                                      │
+│ Última ferramenta: Read                                                      │
+│ Últimos eventos:                                                             │
+│   · Read extrato.csv                                                         │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+Tab/↑↓ seleciona · Enter abre a conversa · Esc volta · /help comandos           
+> ▏                                                                             

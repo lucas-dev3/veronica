@@ -1,0 +1,3 @@
+{"accept":"application/json, text/event-stream","auth":"bad_or_missing","header_names":["Accept","Accept-Encoding","Authorization","Connection","Content-Length","Content-Type","Mcp-Method","Mcp-Protocol-Version","User-Agent"],"http_method":"POST","mcp_protocol_version":"2026-07-28","path":"/mcp","status":401,"ts":"2026-01-01T00:01:08.308Z"}
+{"accept":"application/json, text/event-stream","auth":"bad_or_missing","header_names":["Accept","Accept-Encoding","Authorization","Connection","Content-Length","Content-Type","User-Agent"],"http_method":"POST","mcp_protocol_version":"","path":"/mcp","status":401,"ts":"2026-01-01T00:01:08.323Z"}
+{"event":"conn_closed","ts":"2026-01-01T00:01:11.757Z"}

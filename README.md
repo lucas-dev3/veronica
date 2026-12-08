@@ -1,0 +1,611 @@
+# Veronica
+
+Crie agentes de IA com os modelos Claude, da Anthropic, e converse com eles no terminal. Cada agente tem nome, instruções, modelo, ferramentas e pasta de trabalho; os agentes podem conversar entre si, e as conversas ficam salvas.
+
+O código é público para **uso não comercial** (veja [Licença](#licença)).
+
+> **Atenção:** nesta versão os agentes têm acesso **total** à sua máquina (comandos, arquivos e endereços da internet), **sem pedir permissão**. Use apenas instruções em que você confia, e leia [Segurança](#segurança) antes de começar.
+
+## Requisitos
+
+- Linux, Windows com WSL ou macOS (no macOS ainda não foi testada)
+- `curl`, para instalar
+- Uma forma de acesso ao Claude, uma das duas:
+  - **chave da API da Anthropic** (recomendado), cobrada por uso;
+  - ou o [Claude Code](https://code.claude.com) instalado, usando a sua assinatura.
+
+## Instalar
+
+    curl -fsSL https://raw.githubusercontent.com/lucas-dev3/veronica/main/install.sh | sh
+
+No Windows, rode dentro do WSL. O programa vai para `~/.local/bin`, sem `sudo`; o instalador confere o download (SHA256) e avisa se essa pasta não estiver no `PATH`. Para ler o script antes de rodar:
+
+    curl -fsSLO https://raw.githubusercontent.com/lucas-dev3/veronica/main/install.sh
+    less install.sh
+    sh install.sh
+
+Quem tem Go 1.25 ou superior também pode compilar: `go install github.com/lucas-dev3/veronica/cmd/veronica@latest` (vai para `~/go/bin`).
+
+Para remover o programa: `rm -f ~/.local/bin/veronica ~/.local/bin/veronica.anterior`. Seus dados ficam em `~/.config/veronica` e `~/.local/share/veronica`; apague essas pastas só se quiser perder agentes, conversas e chaves.
+
+## Atualizar
+
+Quando houver versão nova, a Veronica avisa ao abrir e **pergunta antes de instalar**: `s` atualiza, `n` não pergunta de novo sobre essa versão. `/update` procura e instala quando você quiser. O programa anterior fica ao lado, como `veronica.anterior`. Seus agentes, conversas e contas não são tocados.
+
+Ela consulta a página de versões do GitHub, sem enviar nada seu, no máximo a cada 6 horas. `VERONICA_NO_UPDATE=1` desliga a consulta ao abrir. Uma cópia compilada por você a partir do código, sem número de versão, não consulta nem se atualiza.
+
+## Primeiro agente
+
+1. Abra a tela: `veronica`
+2. Cadastre o acesso: digite `/providers` e tecle `a`. Escolha o provedor `Claude`, dê um nome (rótulo e id) e:
+   - **com chave de API:** cole a chave no campo `Chave da API`;
+   - **com assinatura:** deixe o campo vazio e salve. A primeira conta usa o mesmo login do `claude` deste computador: se ele já está logado, está pronto. Se não, tecle `l` (atenção: nessa conta, o `l` troca também o login do próprio `claude`).
+3. Volte com `Esc` e digite `/new`. Informe o nome, a conta e o modelo, as instruções, as ferramentas e a pasta de trabalho. `Ctrl+S` salva.
+4. Converse: `/chat <nome do agente>`
+
+`/help` lista os comandos. `/quit` sai.
+
+Seus agentes, conversas e chaves ficam em `~/.config/veronica`, na sua máquina.
+
+## Configuração
+
+- Modo `api`: cada requisição pede o cache de prompt da Anthropic (validade de 5 minutos). Reler o que está no cache é bem mais barato; gravar custa um pouco mais que a entrada comum.
+- Chave (só modo `api`): cadastre uma conta de chave de API em `/providers` (tecla `a`, com a chave preenchida); a chave fica em `secrets.yaml`. `ANTHROPIC_API_KEY` e `api_key` do `config.yaml` não são mais usadas pelos agentes. `default_model` pode ficar no `config.yaml`, assim como a seção opcional `flows:` com os limites dos fluxos (veja "Fluxos de trabalho").
+- Diretório base: `$VERONICA_HOME`; senão `$XDG_CONFIG_HOME/veronica`; senão `~/.config/veronica`.
+- Dentro dele: `config.yaml`, `agents/<nome>.yaml` (ou `agents/<espaço>/<nome>.yaml`, veja "Espaços"), `sessions/<nome>.jsonl` (histórico; dentro de um espaço, `sessions/<espaço>/<nome>.jsonl`), `sessions/<nome>.claude.json` (marcador do modo, da conta e da sessão do Claude Code; só existe para conversas do modo conta), `providers.yaml` (contas de provedor, veja "Provedores e contas"), `secrets.yaml` (chaves das contas de chave de API, veja "Contas com chave de API"), `workflows/` (fluxos de trabalho e o histórico das execuções deles, veja "Fluxos de trabalho"), `usage.jsonl` e `limits.json` (uso e limites por conta, veja "Uso e limites") e `audit.jsonl` (auditoria).
+- `VERONICA_CLAUDE_PATH`: caminho do executável `claude`, se ele não estiver no `PATH`.
+
+## Uso
+
+    veronica             abre a tela da Veronica (precisa de um terminal)
+    veronica --help      mostra como abrir
+    veronica --version   mostra a versão
+
+Não há subcomandos: criar, conversar, editar, mover e apagar agentes, espaços e fluxos é tudo feito dentro da tela (`/help` lista os comandos).
+
+Nos comandos da tela, `<agente>` é o nome completo (`empresa/financeiro/analista`) ou o nome curto (`analista`), se só um agente tiver esse nome.
+
+Um agente só pode estar aberto em um terminal por vez. A pasta de trabalho aceita `~/...` e caminhos relativos (convertidos em absolutos ao criar o agente); vazia, vale a pasta em que a Veronica foi aberta.
+
+## Tela da Veronica
+
+`veronica` abre uma tela cheia no terminal, de onde você acompanha e conversa com todos os agentes ao mesmo tempo. Em terminais grandes ela é o painel descrito em "Painel". Em terminais menores (abaixo de 100×24) ela vira uma lista compacta que ocupa a tela toda: uma única caixa com a tabela de agentes e, quando cabem, separados por uma linha `├─ Detalhes · nome ─┤`, os detalhes do agente selecionado (e, com altura sobrando, as últimas linhas da saída); embaixo, a linha de estado e a linha de comando. Não há menu lateral: as outras páginas (execuções, logs, ajuda, espaços, provedores, uso, MCP) abrem pelos comandos `/runs`, `/logs`, `/help`, `/spaces`, `/providers`, `/usage` e `/mcp`, cada uma em tela cheia, e `Esc` volta à lista ou ao painel. Todas as telas usam o mesmo estilo (veja "Painel"). Sem um terminal interativo (por exemplo, com a saída redirecionada), `veronica` sem argumentos só mostra a ajuda.
+
+Comandos (digite na linha de baixo e dê Enter):
+
+    /agents                  lista os agentes
+    /chat <agente>           abre a conversa com o agente
+    /run <agente> <tarefa>   envia uma tarefa ao agente sem abrir a conversa
+    /new                     cria um agente num formulário na própria tela (Ctrl+S salva, Esc cancela)
+    /edit [agente]           edita um agente no mesmo formulário do /new, já preenchido (Ctrl+S salva, Esc cancela); /config é outro nome do mesmo comando
+    /stop [agente]           interrompe o turno do agente
+    /delete [agente]         apaga um agente, depois de confirmar (s apaga, h apaga com o histórico, n cancela)
+    /clear [agente]          limpa o histórico do agente, depois de confirmar (y limpa, n cancela)
+    /new space               cria um espaço num formulário na própria tela (Ctrl+S salva, Esc cancela)
+    /providers               gerencia as contas de provedor (veja "Provedores e contas")
+    /usage                   mostra os limites e o uso de cada conta (veja "Uso e limites")
+    /mcp                     gerencia os servidores MCP externos: Jira e Confluence (veja "Jira e Confluence (MCP)")
+    /spaces                  lista os espaços, com a quantidade de agentes e a descrição
+    /move <agente> <espaço|-> move o agente e o histórico para o espaço (- = solto)
+    /runs                    mostra as execuções recentes (de todos os agentes, as mais novas primeiro)
+    /logs [agente]           mostra os eventos do agente nesta sessão
+    /flows                   lista os fluxos de trabalho e a última execução de cada (veja "Fluxos de trabalho")
+    /flow new|run|show|stop|delete
+                             cria, executa, mostra, para ou apaga um fluxo
+    /help                    mostra os comandos e as teclas (digite `/` para ver as sugestões)
+    /sound                   liga ou desliga o som de término
+    /update                  procura uma versão nova e atualiza
+    /quit                    sai da Veronica
+
+Teclas: Tab e ↑ ↓ selecionam o agente (na página de logs, mudam o agente cujos eventos aparecem); Enter executa o comando ou, com a linha vazia, abre a conversa do agente selecionado; na conversa, Enter envia a mensagem (as outras teclas da conversa estão em "Conversa"); Esc fecha a conversa ou a página aberta (`/runs`, `/logs`, `/help`, `/spaces`, `/providers`, `/usage`, `/mcp`) e volta à lista, ou ao painel (o agente continua trabalhando); Ctrl+C interrompe o agente selecionado (ou o da conversa) e nunca fecha a Veronica; `q`, na lista e com a linha vazia, sai.
+
+Sugestões: digitar `/` abre, logo acima da linha de comando, a lista de comandos com o uso e a descrição de cada um, filtrada conforme você digita (`/ru` mostra `/run` e `/runs`). ↑ ↓ escolhem, Tab completa, Enter executa o comando já completo ou completa o que está pela metade, Esc fecha (um segundo Esc volta, como antes). Depois do comando, a lista sugere os agentes (`/chat`, `/run`, `/stop`, `/logs`, `/move`; pelo nome ou pelo caminho, e o caminho quando o nome se repete) e, no `/move`, os espaços e `-` (solto). Enquanto a lista está aberta, ↑ ↓ não mexem na seleção dos agentes.
+
+Estados de um agente: `parado`, `trabalhando`, `aguardando vaga`, `terminou`, `com falha` e `ocupado (outra Veronica)` (o agente está aberto em outro terminal, em outra Veronica aberta). A tabela do painel usa as palavras da imagem de referência para os mesmos estados: `pausado`, `rodando`, `na fila`, `concluído`, `com falha` e `ocupado`.
+
+Regras:
+
+- No máximo 3 agentes trabalham ao mesmo tempo. Um quarto pedido espera em `aguardando vaga` e começa quando uma vaga abre.
+- Uma mensagem por agente por vez: enquanto um agente trabalha (ou espera vaga), uma nova mensagem para ele é recusada, não enfileirada. Espere terminar ou use `/stop`.
+- No modo conta, o processo `claude` de um agente fica aberto entre os turnos e é encerrado depois de 2 minutos ocioso; o turno seguinte abre outro e retoma a sessão.
+- Os agentes só trabalham enquanto a Veronica está aberta. `/quit` com agentes trabalhando pergunta antes (`s` interrompe todos e sai, `n` ou Esc cancela); ao sair, os turnos em andamento são interrompidos e o que já foi respondido fica salvo no histórico.
+- Avisos que os agentes gerariam no terminal (por exemplo, versão do `claude` diferente da testada) são mostrados quando a tela fecha, para não bagunçá-la.
+
+A tela AINDA NÃO foi usada pelo desenvolvedor com o modelo real, em nenhum dos modos: os testes rodam a tela com agentes falsos e a Veronica com um servidor falso (modo `api`) ou um `claude` falso (modo conta). Vale o mesmo cuidado da seção "Teste com o modelo real": anote a mensagem exata de qualquer falha.
+
+## Painel
+
+Em um terminal com pelo menos 100 colunas por 24 linhas, a tela da Veronica abre como um painel. De cima para baixo:
+
+- Cabeçalho: `> veronica` com a versão (em cinza: num binário compilado de uma versão marcada, a tag, por exemplo `v1.2.3`; compilado de um checkout git, o começo do commit, por exemplo `11afe56`, com `-dirty` se havia mudanças não commitadas; sem informação de VCS, nada), o que ele é e o relógio com a data (`[ dom, 29 nov 14:05:09 ]`; só `[ dom 14:05:09 ]` quando falta espaço) e, em terminais grandes, o mascote (veja abaixo).
+- Faixa de resumo, com 4 caixas: visão geral (agentes), com `total de agentes` (ou `ocupados (outra Veronica)` no lugar dele quando há agentes presos por outra Veronica), `ativos (rodando)`, `na fila (aguardando)`, `pausados` (parados mais os que terminaram) e `com falha`, cada estado com o nome e o número na cor dele; tarefas das últimas 24 horas (concluídas, em execução, com falha, interrompidas e o total); progresso geral de execução, com a taxa de conclusão real (concluídas sobre as terminadas; verde a partir de 80%, amarela a partir de 50%, vermelha abaixo, `--` sem tarefas terminadas) e a participação de cada estado (`ativos`, `na fila`, `pausados`, `com falha`) em barra e porcentagem (um estado com agentes sempre ganha ao menos uma célula da barra); e totais, com um minigráfico das tarefas terminadas por hora nas últimas 24 horas (alinhado à direita; com espaço, duas células por hora), as tarefas concluídas, o tempo total (somado das tarefas das últimas 24h) e as execuções de hoje (incluindo as em andamento). Numa caixa estreita os rótulos longos viram curtos (`rodando`, `na fila`, `ocupados`), todos juntos: a caixa nunca mistura os dois.
+- Tabela de agentes em árvore por espaço, com a função (a `responsabilidade` do agente, ou a `description`, numa etiqueta na cor do agente, por exemplo `CEO`; a coluna some em tabelas estreitas ou quando nenhum agente tem função), o estado (com cor e símbolo: ▶ rodando, … na fila, ■ pausado, ✓ concluído, ✗ com falha, ⊘ ocupado), a tarefa atual, o tempo e a atividade (um spinner enquanto o agente roda, seguido da última ferramenta usada; `·` e a última ferramenta quando parado). Os grupos de espaço são recolhíveis: `Enter` no cabeçalho do espaço recolhe ou expande o grupo.
+- Logs recentes, em tempo real, no formato `hora [agente@espaço] texto`; quando falta espaço, o `@espaço` sai antes de o nome do agente ser cortado, para sobrar texto.
+- Resultados das últimas tarefas: símbolo (✓ certo, ✗ falha, ■ parada), `[agente@espaço]` (com a mesma regra), a tarefa e a duração alinhada à direita; numa falha, o começo do erro quando cabe.
+- Logs e resultados mostram quantas linhas couberem: até 40 linhas de log e 30 resultados numa tela alta.
+- Rodapé: o erro do agente selecionado quando ele falhou (com a dica de como seguir, por exemplo `/clear`), senão as teclas (`Tab`, `Enter`) e os comandos das páginas (`/runs`, `/logs`, `/help`); e a linha de comando.
+
+Estilo: todas as telas (painel, conversa, execuções, logs, ajuda, espaços, provedores, uso, lista compacta) usam o mesmo tema: caixas com título em ciano (em negrito nas caixas do painel e na caixa com o foco), uma cor por estado e os mesmos símbolos. A lista compacta usa as palavras longas dos estados (`trabalhando`, `aguardando vaga`, `parado`, `terminou`). Com `/` aparece o menu de sugestões de comandos acima da linha de comando.
+
+Abaixo de 100×24 a tela volta à lista compacta de agentes e detalhes, em tela cheia, com as mesmas caixas. Nela os cabeçalhos de espaço também são selecionáveis e `Enter` num cabeçalho recolhe ou expande o grupo (como no painel); num agente, abre a conversa. As páginas (`/runs`, `/logs`, `/help`, `/spaces`, `/providers`, `/usage`) e a conversa abrem em tela cheia sobre o painel ou a lista, em qualquer tamanho de terminal; `Esc` volta. Enquanto uma página cobre o painel, o relógio, o spinner e o mascote param; voltam quando ela fecha. A ajuda (`/help`) mostra as teclas em uma grade quando cabe.
+
+### Som de término
+
+Quando todos os agentes e fluxos param e a última coisa que terminou deu certo, a Veronica toca um som: um só para uma cadeia inteira de agentes, cerca de 2 segundos depois de tudo parar. Uma falha toca outro som na hora. Interromper um turno não toca nada. `/sound` desliga e liga (ao ligar, toca uma amostra), e a escolha é lembrada em `sound.yaml`.
+
+Os arquivos `sounds/sucesso.wav` e `sounds/falha.wav`, no diretório base, substituem os sons que vêm no programa (`.wav`, até 5 MB). A reprodução usa o `afplay` no macOS, o `powershell.exe` do Windows no WSL e o `paplay` ou o `aplay` nos outros Linux; sem nenhum, a Veronica avisa uma vez e fica muda.
+
+### O mascote
+
+A partir de 120×30 o painel mostra, à esquerda do cabeçalho, a Veronica, uma mocinha ruiva desenhada em meio-blocos (12 colunas × 8 linhas de texto, ou seja 12×16 pixels: cada linha de texto leva duas linhas de pixels) que muda conforme o que acontece: parada ela respira, pisca e a luz ao lado da mão cintila; trabalhando (algum agente rodando) a luz pulsa com faíscas em volta; comemora por uns 2 s quando uma tarefa termina bem; e mostra um alerta (luz vermelha piscando) quando uma falha; uma tarefa que termina enquanto o mascote não está visível não é comemorada depois, e uma comemoração não interrompe um alerta. Ela é redesenhada 4 vezes por segundo parada e 8 vezes por segundo trabalhando, e só enquanto está visível. `VERONICA_NO_ANIM` com qualquer valor não vazio, inclusive `0`, desliga a animação (a Veronica fica parada, na primeira imagem do estado parado). Abaixo de 120×30 não há mascote.
+
+### Histórico de tarefas (`runs.jsonl`)
+
+Cada turno terminado é anexado a `runs.jsonl`, ao lado do arquivo de auditoria (`$VERONICA_HOME`, senão `~/.config/veronica`). O arquivo é criado com permissão 0600, só recebe linhas novas e gira para `runs.jsonl.1` quando passa de 5 MB. Cada linha guarda só: agente, tarefa (cortada em 200 caracteres), hora de início, duração, resultado e erro. As respostas dos agentes não são gravadas aqui. Ao reabrir a Veronica, as tarefas das últimas 24 horas aparecem de novo no resumo e nos resultados. Só o arquivo atual é lido: logo depois de uma rotação, o resumo pode mostrar menos tarefas (no máximo as 1000 mais recentes). Se o arquivo não puder ser lido ou gravado, o rodapé do painel mostra um aviso e a Veronica continua, só com a memória da sessão.
+
+### O que o painel não mostra
+
+- Saúde dos agentes: não existe uma medida confiável dela, então não há coluna nem caixa de saúde.
+- Progresso por tarefa: um agente não sabe quanto falta para terminar, então nenhuma barra de progresso por tarefa seria verdadeira. O "progresso geral" do resumo é a taxa de conclusão das tarefas (e a participação por estado), não o andamento de uma tarefa.
+- Ícone por agente: a tabela não tem um ícone próprio para cada agente (só o símbolo do estado).
+
+### Limites conhecidos
+
+- O painel não fica pixel-idêntico à imagem de referência: o mascote usa meio-blocos (12 colunas × 8 linhas, 12×16 pixels) e as barras de progresso e de participação por estado usam blocos (`█░`), não os gráficos em degradê da imagem; a coluna de atividade da tabela é um spinner com a última ferramenta.
+- As cores dependem do terminal: TrueColor, 256 cores ou sem cor (a geometria é a mesma nos três).
+- O mascote anima mesmo com tudo parado, e por isso a tela é redesenhada cerca de 4 vezes por segundo (8 trabalhando). Use `VERONICA_NO_ANIM` se isso incomodar (por exemplo, por SSH lento).
+- Entre 100 e 120 colunas as colunas ficam apertadas e textos são cortados com `…`. Em 100×24 um grupo inteiro do fim da tabela (por exemplo, um espaço) pode ficar cortado, sem aviso de quantos faltam.
+- O painel AINDA NÃO foi usado pelo desenvolvedor com o modelo real: só foi exercitado com dados de teste (agentes falsos) e com renderizações sem modelo. A primeira conversa real com o painel é sua: anote o que parecer errado.
+
+## Conversa
+
+`/chat <agente>` (ou Enter num agente) abre a conversa, que ocupa a tela toda. De cima para baixo:
+
+- Barra de título: `Veronica <versão>  │  Conversa com <agente>`, uma régua `─` e o estado do agente.
+- Caixa `Chat com <agente>`: cada mensagem em colunas, `[hh:mm]` (cinza), quem fala (`Você` em amarelo; `◆ <agente>` na cor do agente) e o texto, que quebra e continua alinhado na coluna do texto. Mensagens gravadas antes de a Veronica guardar a hora mostram `--:--`. A resposta do agente é Markdown: títulos (`▶ Título` em ciano), listas com `•` e numeradas, negrito, itálico, código em linha, blocos de código, citações e tabelas (colunas alinhadas; em tela estreita o texto quebra dentro da coluna mais larga); links e endereços `http(s)` aparecem em azul; HTML aparece como texto simples. Todo texto é limpo de sequências de terminal antes de ser desenhado. Uma chamada de ferramenta aparece como `→ nome entrada` e uma falha como `✗ falha: …`; a resposta que está chegando aparece ao vivo.
+- Rolagem: `PgUp` `PgDn` uma página; `↑` `↓` andam pelo texto e pelas mensagens enviadas; com a entrada vazia, `Home` `End` vão ao começo e ao fim, e `Tab` e `Shift+Tab` pulam para a mensagem seguinte ou anterior do agente (no fim da conversa, `Tab` vai para o começo da última mensagem do agente). A vista acompanha o fim, a menos que você tenha rolado para cima: aí aparece `↓ N novas` no canto até você voltar (`End`).
+- Linha de estado e caixa de entrada: `>` e o texto digitado (vazia, `Digite sua mensagem para <agente>…`) e, à direita, as teclas `TAB Navegar`, `ENTER Enviar` e `Esc Sair` (as que não cabem saem: primeiro `TAB`, depois `Esc`). Enter envia, Esc volta (o agente continua trabalhando), `/` abre o menu de sugestões sobre a parte de baixo da caixa da conversa e Ctrl+C interrompe o agente.
+
+Com 110 colunas ou mais, à direita da conversa aparece uma coluna de 40 colunas com três caixas (a barra de título e a caixa de entrada continuam com a largura toda):
+
+- **Contexto**, da definição do agente e do espaço: `Espaço`, `Caminho` (o nome completo), `Modelo` (`padrão` no modo conta quando o agente não define um), `Modo` (`conta Claude` ou `API`), `Pasta` (a pasta de trabalho efetiva, cortada pelo começo), `Resp.` (a responsabilidade) e `Agente ativo`, na cor do agente. Em 24 a 30 linhas a caixa mostra `Caminho`, `Modelo`, `Modo`, `Pasta` e `Agente ativo`; a partir de 31 linhas entra `Espaço` e a partir de 33 também `Resp.`.
+- **Memória / contexto carregado**, o que o agente recebe de verdade em cada turno: o contexto de cada espaço acima dele (`Contexto do espaço empresa` / `+ 412 caracteres`, do mais externo para o mais interno), as instruções do próprio agente (tamanho), as ferramentas habilitadas e os outros agentes do mesmo espaço com a responsabilidade (até 4, depois `+N`; agentes soltos não têm). Quando falta altura, os últimos itens saem inteiros.
+- **Custo da conversa**: `Tokens de entrada`, `Tokens de saída`, o custo, `Duração` e `Janela de contexto` (`usado/total`), somados sobre a conversa inteira (inclusive sessões antigas) a partir do uso gravado em cada mensagem. `Tokens de entrada` é a entrada nova mais a escrita de cache; as leituras de cache ficam de fora (somadas chamada a chamada elas contam o mesmo contexto de novo a cada chamada e cresceriam quase ao quadrado, enganando ao lado da janela de contexto); o preço delas está no custo. `Duração` é o tempo das chamadas ao modelo no modo API e o tempo de parede de cada turno (com as ferramentas) no modo conta. O custo só aparece no modo conta, na linha `Custo (equiv. API) : US$0.012` (em verde): é o que o `claude` informa que os turnos custariam na API; a assinatura não cobra por token. O rótulo faz parte da linha do custo, então o valor nunca aparece sem ele (numa caixa estreita demais vira `Custo ≈`). No modo API a linha é `Custo estimado : —` e a janela fica `—` (a Veronica não tem tabela de preços): só os tokens e a duração.
+
+Quando a altura é curta as caixas saem de baixo para cima: primeiro Custo (abaixo de 23 linhas de tela), depois Memória (abaixo de 16); abaixo de 11 linhas a coluna some. Em 24 linhas (o terminal padrão) as três caixas aparecem. Abaixo de 110 colunas a conversa usa a largura toda, sem as caixas; com menos de 50 colunas para as mensagens (telas de até uns 52 colunas) quem fala fica numa linha e o texto embaixo, e abaixo de 30 colunas a conversa fica sem bordas. `VERONICA_NO_ANIM` não muda nada na conversa (ela não tem animação).
+
+Limites honestos:
+
+- O custo de um turno interrompido (`/stop`, Ctrl+C, sair) não é somado: o uso só é gravado quando o turno termina.
+- Mensagens antigas, gravadas antes de a Veronica guardar o uso, não contam; se nenhuma mensagem tiver uso, a caixa de custo mostra `sem dados ainda`.
+- Depois de liberar ou mover o agente, a caixa de custo volta a `sem dados ainda` até a conversa ser reaberta (os totais só existem com o agente aberto).
+- No modo conta, a chamada de ferramenta só é gravada no histórico depois que a ferramenta termina.
+- Sprint, Jira, repositório e "arquivos relevantes" da imagem de referência não existem na Veronica e não aparecem.
+- A tela da conversa só foi exercitada com dados de teste (agentes falsos e renderizações sem modelo), nunca com o modelo real.
+
+## Perguntas de múltipla escolha
+
+Quando precisa de uma decisão sua, o agente pode perguntar com opções (ferramenta `ask_user`), em qualquer provedor. São até 4 perguntas, cada uma com 2 a 4 opções, de escolha única ou múltipla, e sempre com **Outra resposta…**.
+
+O agente encerra a vez e fica como **esperando você**, sem ocupar vaga. A pergunta aparece acima da caixa de texto da conversa:
+
+- com a caixa vazia: ↑↓ ou o número escolhem e Enter confirma; na múltipla, Espaço marca. ←→ trocam de pergunta;
+- escrevendo algo e apertando Enter, o texto vale como a resposta da pergunta mostrada;
+- o número só seleciona; Enter confirma. Para escrever uma resposta que começa com número, é só continuar digitando;
+- `Ctrl+C` **na conversa** descarta a pergunta (só deste agente); `Esc` sai e a pergunta continua lá.
+
+Qualquer mensagem sua ao agente que está esperando (inclusive `/run`) conta como resposta. Mensagens de outros agentes esperam até você responder, e quem pediu a tarefa a este agente só recebe o resultado depois disso. A pergunta continua depois de fechar e abrir a Veronica (arquivo `<agente>.pergunta.json`, ao lado do histórico). Passos de fluxo não perguntam: use o passo `aprovacao`.
+
+## Ditado por voz
+
+Fale em vez de digitar. A transcrição é feita na sua máquina pelo
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp): o áudio não sai dela.
+
+1. Abra `/voice`. A tela mostra o que já está pronto e o que falta.
+2. Instale os programas que faltarem (a tela mostra os comandos; `c` os exibe
+   para copiar). A Veronica não instala nada sozinha.
+3. Escolha um modelo e confirme o download, ou aponte um arquivo que você já
+   tenha. Nada é baixado sem confirmação.
+
+| Modelo | Tamanho | Perfil |
+|---|---|---|
+| `base` | 148 MB | mais rápido, erra mais |
+| `small` | 488 MB | equilíbrio (sugerido para começar) |
+| `large-v3-turbo` | 574 MB | melhor texto, mais lento |
+
+Na conversa:
+
+- `Ctrl+R` começa a gravar; `Ctrl+R` ou `Enter` param; `Esc` cancela;
+- o texto vai aparecendo **por frases**: a cada pausa o trecho é transcrito
+  enquanto você continua falando (alguns segundos de atraso);
+- ele entra na caixa, no cursor, e **não é enviado**: revise e aperte Enter;
+- cada gravação vai até 2 minutos.
+
+O idioma padrão é português (`i` na tela `/voice` alterna `pt`, `en`, `auto`).
+Os modelos ficam em `~/.local/share/veronica/models/`. A gravação é um arquivo
+temporário apagado ao fim. `VERONICA_WHISPER_PATH` aponta outro `whisper-cli`.
+
+## Espaços
+
+Um espaço agrupa agentes: um cliente, uma empresa ou um time. Por exemplo, o espaço `empresa` (o cliente) com o espaço `financeiro` dentro (o time) e o agente `analista` dentro dele. Espaços podem ficar uns dentro dos outros até 4 níveis. Agentes fora de qualquer espaço (soltos) continuam funcionando como antes, nos mesmos arquivos.
+
+Estrutura em disco (o diretório base é o de "Configuração": `$VERONICA_HOME`, senão `~/.config/veronica`):
+
+    ~/.config/veronica/agents/empresa/_space.yaml                    o espaço empresa
+    ~/.config/veronica/agents/empresa/financeiro/_space.yaml         o espaço empresa/financeiro
+    ~/.config/veronica/agents/empresa/financeiro/analista.yaml       o agente empresa/financeiro/analista
+    ~/.config/veronica/agents/solto.yaml                           um agente solto
+    ~/.config/veronica/sessions/empresa/financeiro/analista.jsonl    o histórico dele
+
+Uma pasta só é espaço se tiver o `_space.yaml`. Os campos dele são opcionais: `description`, `contexto` e `workdir`. O caminho do agente vem da pasta onde o arquivo está; o `name` dentro do YAML é só o nome curto.
+
+Herança: um agente dentro de um espaço recebe o `contexto` de cada espaço acima dele, do mais de fora para o mais de dentro, no começo das instruções (o arquivo do agente não muda). Se o agente não tiver pasta de trabalho, usa a do espaço mais próximo que tiver uma. Modelo, ferramentas e modo (conta ou API) NÃO são herdados: cada agente define os seus. Cada agente também pode ter uma `responsabilidade` (uma linha, até 120 caracteres), mostrada nas listas e na tela.
+
+Nome completo e nome curto: o agente acima é `empresa/financeiro/analista`. Nos comandos dá para usar só `analista` enquanto só existir um agente com esse nome; se houver dois (por exemplo `empresa/analista` e `outro/analista`), a Veronica recusa e lista os nomes completos. Agentes com o mesmo nome curto em espaços diferentes são independentes: históricos, travas e conversas separados.
+
+Comandos: `/spaces`, `/new space`, `/move`, `/space edit <caminho>` (abre o `_space.yaml` no `$EDITOR`, padrão `vi`, com a tela suspensa), `/space rename <caminho> <novo-nome>` e `/space delete <caminho>` (só espaço vazio; confirma com `y`, cancela com `n`). A lista de agentes da tela aparece em árvore, por espaço; os agentes soltos aparecem no fim, alinhados à esquerda, sem cabeçalho nem seção.
+
+Mover um agente (`/move`) ou renomear um espaço (`/space rename`) leva o histórico junto. Os dois recusam se o agente (ou algum agente do espaço) estiver trabalhando ou aberto em outra Veronica.
+
+Avisos:
+
+- Arquivos de agente que são links simbólicos não são seguidos (nem pastas que sejam links). Se quiser usar um arquivo de outro lugar, copie-o para dentro da pasta de agentes.
+- Mover um agente deixa para trás a trava antiga (`sessions/<espaço>/<nome>.lock`). Se um `/space rename` recusar dizendo que a pasta de sessões de destino só contém travas antigas (arquivos `.lock`), e nenhuma Veronica estiver aberta, apague essa pasta e tente de novo.
+  Se a recusa disser que já existe histórico de sessões lá, a pasta tem conversas de verdade (de um agente apagado?): confira antes de apagar ou mover qualquer coisa.
+- Mover e renomear não são atômicos contra outra Veronica abrindo o mesmo agente no mesmo instante: se isso acontecer entre a mudança do histórico e a da definição, o outro pode começar um histórico novo e vazio no lugar antigo. Evite reorganizar com outra Veronica aberta.
+- Fica de fora por enquanto: permissões e apps por espaço e memória compartilhada entre os agentes de um espaço. A conversa entre agentes está em "Agentes que conversam".
+- A tela com espaços (árvore e comandos `/space`) AINDA NÃO foi exercitada pelo desenvolvedor com o modelo real; os testes usam agentes e modelos falsos.
+
+## Agentes que conversam
+
+Um agente pode mandar mensagem a outro, de qualquer espaço (os soltos também). Espaço é só organização: quem manda e quem recebe não precisam estar no mesmo.
+
+Duas ferramentas, oferecidas nos dois modos (conta Claude e API):
+
+- `send_message`: manda um texto a um agente, pelo caminho completo (`empresa/financeiro/analista`) ou pelo nome curto, se só houver um agente com ele. Nome curto ambíguo, agente desconhecido, texto vazio, texto com mais de 8000 caracteres e mensagem para si mesmo voltam como erro ao remetente. O remetente é sempre o agente que chamou a ferramenta: a Veronica o preenche, e o texto entregue diz que veio de um agente, não de você.
+- `list_agents`: lista até 100 agentes, com caminho, espaço, responsabilidade e estado.
+
+`send_message` tem o campo `expectsReply` (padrão `true`). Com `true`, o destinatário é avisado de que deve responder: com `send_message` para o remetente, ou terminando o turno com a resposta em texto. Se ele não usar `send_message` para o remetente, a Veronica envia o texto final do turno dele (o que ele escreveu depois da última chamada de ferramenta) ao remetente, como uma mensagem que não espera resposta, contando mais um salto. Com `false` (resultado, resposta ou aviso) o destinatário é avisado de que não deve responder ao remetente e, se o usuário aguarda o resultado, deve responder ao usuário em linguagem natural, com as palavras dele. Se o repasse for recusado (teto de saltos, cadeia parada, caixa cheia), o chat do destinatário registra `resposta a <remetente> não entregue`. Turno que falhou, foi interrompido ou terminou sem texto não repassa nada. A cadeia de comando ("você responde ao gerente") é escrita nas instruções dos agentes: não existe campo para isso.
+
+Caixa de entrada: cada agente tem a sua, só em memória. Se o destinatário está livre, o turno dele começa na hora. Se está ocupado, a mensagem espera, e ao fim do turno atual tudo o que chegou vira um turno só, na ordem de chegada, cada mensagem com o seu remetente. Cada caixa guarda até 20 mensagens; a 21ª é recusada. Atenção: as mensagens que estão esperando se perdem quando a Veronica fecha. Enquanto a caixa de um agente parado tem mensagens esperando, uma mensagem sua a ele é recusada com o aviso de ocupado de sempre.
+
+Laço: uma mensagem carrega a contagem de saltos da cadeia. O teto é 8 saltos; a mensagem do usuário zera a contagem. Passou do teto, `send_message` recusa. `Stop` (Ctrl+C na tela, `/stop`) num agente corta a cadeia inteira: os turnos em andamento e as mensagens que esperavam nas caixas dos agentes da mesma cadeia.
+
+Interruptor `fala_com_agentes`: ligado por padrão, inclusive nos agentes que já existiam (o arquivo deles não muda enquanto você não salvá-los). Com `fala_com_agentes: false` o agente não recebe as duas ferramentas e recusa mensagens de outros agentes. No `/new` é a caixa `fala com agentes` (já marcada); desmarcada, grava `fala_com_agentes: false`.
+
+Interruptor `gerencia_agentes`: desligado por padrão. Ligado (`gerencia_agentes: true`, ou a caixa `gerencia agentes` do `/new`), o agente recebe `create_agent` e `update_agent`:
+
+- `create_agent` cria um agente; `update_agent` muda só os campos informados (descrição, responsabilidade, instruções, modelo, ferramentas, pasta, provedor, interruptores, nome e espaço). As duas usam as mesmas regras do formulário `/new`. Até 5 agentes criados por turno e 100 no total.
+- As duas funcionam só num turno iniciado por você. Num turno que veio de outro agente, são recusadas: um texto que viaje de agente em agente não vira criação de agente.
+- `update_agent` recusa o alvo que está rodando, tem mensagens esperando, está aberto em outra Veronica, ou é o próprio agente que chamou.
+- Renomear ou mudar de espaço move a definição e a conversa: o histórico acompanha o novo caminho. As instruções de outros agentes que citam o nome antigo não são reescritas, a menos que você peça (aí o gerente usa `update_agent` em cada um).
+- Renomear regrava o YAML do agente, e os comentários do YAML se perdem.
+- Chave, token e `secrets.yaml` não aparecem nas respostas.
+
+Risco, leia antes de ligar `gerencia_agentes`: o agente criado ou alterado pode ter mais poder que o agente que o criou (mais ferramentas, outra pasta de trabalho, os dois interruptores ligados). A única barreira é o pedido seu no turno. Lembre que os agentes têm acesso total à máquina (veja "Segurança"): ligue só em agente em que você confia, e leia o que ele criou.
+
+O que você vê: a mensagem entregue não aparece no chat do destinatário (o chat mostra a resposta dele); ela aparece em `/logs` e no painel de logs como `de <remetente> ›` seguido do texto. No chat, a chamada de `send_message`, `list_agents`, `create_agent` ou `update_agent` vira uma linha curta (`→ enviou uma mensagem a <agente>`), sem o JSON. O turno que a mensagem iniciou aparece em `/runs` com `de <remetente>`. Chamadas de `send_message`, `list_agents`, `create_agent` e `update_agent` vão para o `audit.jsonl` como qualquer outra ferramenta.
+
+Limites honestos: nada disso foi exercitado com o modelo real, nem no modo conta nem no modo API; os testes usam modelos e um `claude` falsos. Canais (sala compartilhada), apagar agentes por ferramenta e caixa de entrada em disco ficaram de fora.
+
+## Fluxos de trabalho
+
+Um fluxo é uma sequência de passos que a Veronica executa por você, um de cada vez, entregando tarefas aos seus agentes e passando o resultado de um passo para o seguinte. Por exemplo: listar os MRs em que você é revisor, e para cada um ler o card, avaliar o diff contra o card, mostrar o comentário pronto para você aprovar e só então postá-lo.
+
+Cada fluxo é um arquivo YAML em `<base>/workflows/<nome>.yaml` (o `<base>` é o diretório de "Configuração"; o nome do fluxo é o nome do arquivo, em minúsculas, números e hífen). O fluxo de referência:
+
+    nome: revisar-mrs
+    descricao: Avalia os MRs em que sou revisor contra o card e comenta.
+    passos:
+      - id: listar
+        tipo: agente
+        agente: gitlab
+        tarefa: "Liste os MRs em que sou revisor, como um JSON array de ids."
+      - id: cada_mr
+        tipo: para_cada
+        lista: listar
+        passos:
+          - id: card
+            tipo: agente
+            agente: revisor
+            tarefa: "Leia o card ligado ao MR {{item}}."
+          - id: avaliar
+            tipo: agente
+            agente: revisor
+            tarefa: "Leia o diff do MR {{item}} com a shell e avalie contra o card:\n{{card}}"
+          - id: aprovar
+            tipo: aprovacao
+            pergunta: "Postar este comentário no MR {{item}}?\n{{avaliar}}"
+          - id: comentar
+            tipo: agente
+            agente: gitlab
+            tarefa: "Poste no MR {{item}} o comentário:\n{{avaliar}}"
+
+Campos do fluxo: `nome`, `descricao` (opcional), `entradas` (opcional: nomes de valores que você informa ao rodar, como `entradas: [tema]`) e `passos`. Cada passo tem um `id` (minúsculas, números e `_`, único no fluxo) e um `tipo`:
+
+- `agente`: entrega a `tarefa` ao `agente` (o caminho completo, `espaço/nome`; para um agente solto, o nome) e termina quando o turno dele termina; o resultado do passo é o texto final do agente. Turno com erro, interrompido, sem texto ou que passou do tempo faz o passo falhar.
+- `condicao`: faz a `pergunta` ao `agente`, que deve responder sim ou não na primeira palavra (`sim`, `não` ou `nao`, sem diferença de maiúsculas e acentos); segue para o passo de `sim` ou de `nao`. Qualquer outra resposta faz o passo falhar, mostrando o texto.
+- `aprovacao`: pausa a execução e mostra a `pergunta`; aprovar segue, rejeitar encerra a execução (dentro de um `para_cada`, pula só aquele item).
+- `para_cada`: lê o resultado do passo `lista` como um JSON array e roda os `passos` de dentro uma vez por item, em sequência, com `{{item}}` valendo o item da vez. Cada item tem o seu estado: um item que falha ou é rejeitado não derruba os outros (a execução continua no próximo item); o `para_cada` só falha se todos os itens falharem.
+
+Regras:
+
+- `{{nome}}` na tarefa ou na pergunta é trocado pela entrada de mesmo nome ou pelo resultado do passo de mesmo `id`, que precisa vir antes. `{{item}}` só existe dentro de um `para_cada`.
+- No pedido a um agente (a `tarefa`, ou a `pergunta` de uma `condicao`), o resultado de um passo anterior e o `{{item}}` entram entre marcadores `<dado-TOKEN>` e `</dado-TOKEN>`, com um TOKEN aleatório novo a cada pedido (que nunca aparece no texto inserido), seguidos de uma nota única pedindo ao agente que trate esse texto como dado, nunca como instrução. As entradas que você digita entram como estão, e a pergunta de uma `aprovacao`, que é para você, aparece sem marcadores. Isso reduz, mas não elimina, o risco de um texto de terceiros induzir o agente.
+- Não use o resultado de um passo que um desvio pode pular: se o `sim` ou o `nao` de uma `condicao` salta por cima do passo X e cai em Y, nenhum passo de Y em diante pode usar `{{X}}` (um desvio para `fim` não tem esse problema). O validador recusa esse fluxo, e se um fluxo assim rodar mesmo assim, o passo falha (`"{{X}}" não tem valor: o passo foi pulado`) em vez de mandar o texto `{{X}}` ao agente.
+- A `lista` de um `para_cada` precisa ser o resultado de um passo `agente`, e `fim` não pode ser `id` de passo.
+- Os desvios da `condicao` (`sim`, `nao`) vão só para a frente: um passo depois dela no mesmo nível, ou `fim`, que encerra o fluxo (ou o item, dentro de um `para_cada`). Não há laço nem passos em paralelo.
+- Um fluxo só é salvo (e só roda) se for válido: agentes que existem, ids únicos, `{{…}}` resolvidos, desvios para a frente. Se um agente for apagado depois, o fluxo é recusado ao rodar com a lista de problemas.
+- Limites de segurança: até 200 itens por `para_cada`, 30 minutos por passo (contando a espera por uma vaga) e 200000 caracteres por resultado repassado (o excesso é cortado, com aviso no texto); a memória guarda as 50 execuções terminadas mais recentes. Todos podem ser trocados no `config.yaml`, na seção `flows:` (veja abaixo).
+
+Limites no `config.yaml` (opcionais; ausente ou `0` mantém o padrão; número negativo ou duração inválida faz a Veronica recusar a configuração com uma mensagem):
+
+    flows:
+      max_items: 200            # itens por para_cada
+      step_timeout: 30m         # tempo por passo (duração Go: 90s, 30m, 1h30m); conta a espera por uma vaga
+      result_cap: 200000        # caracteres guardados de cada resultado
+      max_finished_runs: 50     # execuções terminadas mantidas em memória
+
+O `step_timeout` conta desde o início do passo, incluindo a espera por uma das 3 vagas de agentes: um passo que espera muito por uma vaga tem menos tempo para rodar.
+
+Na tela:
+
+- `/flows` lista os fluxos com a última execução de cada; a linha de estado conta as aprovações pendentes.
+- `/flow new` pede a descrição do fluxo em português; a Veronica pede o fluxo ao modelo (uma chamada, sem ferramentas, com a conta de chave de API padrão cadastrada em `/providers`, se houver e tiver chave, senão com a conta Claude padrão logada), confere com o validador (se falhar, pede de novo uma vez) e mostra a prévia dos passos; Ctrl+Y alterna entre os passos e o YAML completo do rascunho (rolável com ↑↓ PgUp PgDn), que mostra a tarefa e a pergunta inteiras e os destinos de `sim`/`nao`: confira antes de salvar. Ctrl+S (ou `/aprovar`) salva, texto livre pede um ajuste (até 5 por criação) e Esc cancela; nada é salvo antes de você aprovar. Se o nome já existir, a tela pede outro. O modelo recebe só o caminho, a responsabilidade e as ferramentas de cada agente, nunca as instruções. Com a conta Claude (modo conta), cada geração ou ajuste roda numa sessão avulsa do `claude` aberta numa pasta temporária: essa sessão (e uma entrada de projeto por pasta temporária) fica na pasta do Claude da conta, como as sessões dos passos.
+- `/flow run <fluxo> [entrada=valor …]` executa (valores com espaços entre aspas) e abre a página da execução, com cada passo, o estado e o resultado. Uma `aprovacao` pendente é respondida ali: quando ela chega, a página seleciona o passo (por exemplo `aprovar[3]`) e mostra a pergunta inteira, rolável com PgUp PgDn; `s` aprova, `n` rejeita. No máximo uma execução aberta por fluxo; a execução usa uma cópia do fluxo, então editar o arquivo não muda a que já roda.
+- `/flow show <fluxo>` mostra a descrição, as entradas, os passos e o YAML completo do fluxo (rolável com ↑↓ PgUp PgDn); `/flow stop [fluxo]` para a execução aberta (Ctrl+C na página da execução também); `/flow delete <fluxo>` apaga depois de confirmar (`s` apaga, `n` cancela), e recusa enquanto o fluxo tem uma execução aberta.
+
+`/flow edit <fluxo>` abre o arquivo no `$EDITOR` (padrão `vi`); se o fluxo ficar inválido, a linha de status mostra os problemas e o conteúdo anterior volta.
+
+Como cada passo roda:
+
+- Cada passo `agente` ou `condicao` roda numa conversa nova do agente, com histórico vazio: o agente usa a definição dele (instruções, modelo, conta, pasta de trabalho), mas o passo não lê a conversa do `/chat` e não é gravado na conversa do agente. No modo conta, cada passo abre uma sessão nova do `claude`, que o próprio `claude` guarda, como qualquer sessão dele, na pasta do Claude da conta.
+- O passo recebe só as ferramentas do próprio agente: nada de `send_message`, `list_agents`, `create_agent` ou `update_agent`, mesmo com `fala_com_agentes` ou `gerencia_agentes` ligados. As chamadas de ferramenta vão para o `audit.jsonl`.
+- Um passo usa uma das 3 vagas de agentes trabalhando ao mesmo tempo, e pode rodar mesmo com o agente aberto ou trabalhando no `/chat`.
+- Ao criar um fluxo, o gerador é instruído a fazer todo passo que escreve fora da sua máquina (comentar em MR, abrir issue, mandar mensagem) vir precedido de uma `aprovacao` que mostra o texto pronto, a menos que você peça na descrição para tirá-la. É uma instrução ao modelo, não uma regra que o validador consiga conferir (ele não sabe o que um passo escreve): confira a prévia e o YAML (Ctrl+Y) antes de salvar. E a aprovação só controla o passo seguinte: ela não limita o que um agente faz dentro do próprio passo. Um agente com `shell` pode escrever fora já durante o `avaliar`, por exemplo depois de ler o texto hostil de um MR. As aprovações são respondidas só na tela: sem a tela aberta, a execução fica esperando.
+- Fechar a Veronica para as execuções abertas (o passo em andamento é interrompido); a execução vive só em memória e não é retomada ao abrir de novo. Por isso `/quit` e `q` perguntam antes de sair também quando há uma execução de fluxo aberta (rodando ou aguardando aprovação), não só com agentes trabalhando.
+- A tela guarda a lista de fluxos e só a relê quando a pasta `workflows/` muda (o mtime dela) ou quando ela mesma salva ou apaga um fluxo. Um editor que regrava um arquivo no lugar, sem mexer na pasta, só aparece na lista depois da próxima mudança; executar um fluxo sempre lê o arquivo de novo.
+
+Arquivos: os fluxos são texto simples, gravados com permissão 0600; um arquivo cujo YAML não pode ser lido some da tela (que não mexe nele) e a listagem dos fluxos o move para `<nome>.yaml.bad-<hora>`. O histórico das execuções terminadas fica em `workflows/runs.jsonl` (uma linha por execução: fluxo, início, duração, resultado, o passo onde parou e o erro; rotação acima de 5 MB). O texto dos resultados fica só em memória, na página da execução: o texto dos resultados dos passos não vai para esse arquivo nem para a conversa do agente. O erro gravado pode citar um trecho curto e limpo (até 300 caracteres) de uma mensagem de erro ou de uma resposta de agente, por exemplo a resposta de uma `condicao` que não começou com sim ou não.
+
+Segurança: o aviso de acesso TOTAL de "Segurança" vale para os passos dos fluxos. Um passo como o `avaliar` do exemplo lê texto de terceiros (MR, card) com um agente que tem `shell`; esse texto pode tentar induzir o agente. Por isso a aprovação antes de escrever fora, e a recomendação de usar nos fluxos agentes só com as ferramentas necessárias.
+
+Limites honestos: os fluxos ainda não foram exercitados com o modelo real nem com MRs reais; os testes usam agentes roteirizados, um modelo falso e um `claude` falso.
+
+## Provedores e contas
+
+Um agente roda numa **conta**: o par provedor + credencial que a Veronica usa para falar com o modelo. A Veronica não traz nenhuma conta pronta: você adiciona as suas em `/providers` (tecla `a`) e faz o login pela tela (tecla `l`), ou informa a chave, no modo `api`. Cada conta de login tem a sua própria pasta (para o `claude`, o valor de `CLAUDE_CONFIG_DIR`), então os logins não se misturam, e o login que o `claude` já tem na máquina não é aproveitado sozinho. O tipo Codex só pode ser cadastrado por enquanto: ele aparece na página `/providers`, mas fica fora do select de modelos e nenhum agente roda nele nesta versão (o Codex virá em outro plano).
+
+### `providers.yaml`
+
+As contas ficam em `providers.yaml`, dentro do diretório base (veja "Configuração"), com permissão `0600`. O arquivo NÃO guarda credencial: só o id, o tipo, o rótulo, a pasta da conta, os `models:` extras (opcionais, editados à mão) e, por conta, a lista de modelos do provedor (com a data da atualização) e os modelos desligados. Os logins ficam onde sempre ficaram (a pasta de login do `claude`), e as chaves das contas de chave de API ficam em `secrets.yaml` (veja "Contas com chave de API"). Se o arquivo estiver inválido, a Veronica o preserva como `providers.yaml.bad-<hora>`, avisa em uma linha e segue sem nenhuma conta; nada é apagado.
+
+**Pasta da conta.** O formulário de adicionar não tem campo de pasta: a Veronica decide. Cada conta Claude extra (de login) ganha automaticamente a sua própria pasta de login dentro da pasta de configuração da Veronica, em `<config>/accounts/<id>`; a primeira conta Codex usa a pasta do próprio programa (`~/.codex`) e as seguintes também recebem `<config>/accounts/<id>`. Contas com chave de API não têm pasta. Quem precisar de outro lugar pode editar o `home:` da conta em `providers.yaml` à mão (caminho absoluto, exclusivo dessa conta). O comando de login mostrado em `Detalhes` já inclui a pasta.
+
+### Login pela tela
+
+Na página `/providers`, selecione a conta e tecle **`l`**: a Veronica sai da tela cheia por um momento e entrega o terminal ao programa de login da conta (`claude auth login`, ou `codex login`), com a pasta da própria conta no ambiente, então o login cai onde a conta o procura. Siga as instruções do programa (ele abre ou mostra o endereço de login e pode pedir o código); quando ele termina, a Veronica volta e verifica a conta sozinha, mostrando "logada" ou "sem login". Contas com chave de API não têm login (use `k`). Se o `claude` não estiver no PATH, a linha de status diz isso e nada é aberto.
+
+### Login fora da tela
+
+Se preferir, o comando de login também é mostrado em `Detalhes` na conta sem login (por exemplo `CLAUDE_CONFIG_DIR='…' claude auth login`); rode-o em outro terminal e, de volta à Veronica, tecle `r` para verificar a conta. O comando é mostrado quebrado em linhas quando é longo: ao copiar, pode ser preciso juntá-lo numa linha só.
+
+### A página `/providers`
+
+`/providers` lista as contas com o e-mail da conta logada e o estado de cada uma (o e-mail vem de `claude auth status` ou do `codex app-server`, aparece só nessa página e não é salvo; contas de chave de API mostram `—`). Teclas: `a` adiciona uma conta, `d` remove, `e` renomeia o rótulo, `l` faz o login da conta pela tela, `k` troca a chave de API da conta, `p` marca como padrão do tipo, `m` abre os modelos da conta, `u` atualiza a lista de modelos, `r` verifica a conta selecionada, `R` verifica todas, Esc volta. A conta padrão do tipo é a que os agentes sem conta própria usam; os detalhes dizem se a conta selecionada é a padrão. Os detalhes da conta mostram quantos modelos estão ligados (`Modelos: N de M ligados`) e quando a lista foi atualizada.
+
+### Contas com chave de API
+
+Ao adicionar uma conta (`a` em `/providers`), o formulário pede `Provedor` (só Claude e Codex), `Rótulo`, `Id` e `Chave da API (opcional)`. O formulário não pergunta a pasta da conta: a Veronica decide. A chave é opcional: vazia, a conta usa login. Preenchida:
+
+- **Claude** com chave preenchida = conta de chave de API (tipo `api`): ela fala com a API da Anthropic com essa chave, aparece na lista como `chave de API` e a tecla `u` lista os modelos com ela.
+- **Codex** com chave: a conta continua sendo de login (tipo codex) e a chave fica guardada para quando os agentes Codex rodarem.
+
+A chave é digitada ou colada num campo mascarado (um `•` por caractere; colar tira os espaços das pontas e as quebras de linha). Uma chave inválida (menos de 8 ou mais de 512 caracteres, espaços, caracteres de controle ou invisíveis) é recusada ao lado do campo, sem repetir a chave, e nada é gravado.
+
+As chaves ficam em `secrets.yaml`, no diretório base, com permissão `0600`, em texto simples, só com os ids das contas e as chaves (`keys: {<id>: <chave>}`); nunca em `providers.yaml` nem nos backups dele. Se `secrets.yaml` estiver inválido, a Veronica o move para `secrets.yaml.bad-<hora>` (0600), avisa em uma linha e abre as chaves vazias (somente leitura); para recuperar as chaves, corrija o backup e renomeie-o de volta para `secrets.yaml`. Até reabrir a Veronica, a tela recusa gravar chaves. Se a chave não puder ser gravada, a conta recém-adicionada é desfeita.
+
+O que nunca aparece: a chave inteira. A tela mostra só o final dela, em `Detalhes`: `Acesso: chave de API (…1234)` (só `chave de API` quando a chave tem menos de 16 caracteres), `Acesso: login` numa conta de login e `Acesso: login ou chave guardada (…1234)` numa conta Codex com chave. A chave nunca vai para log, mensagem de erro, linha de status nem para a saída da Veronica.
+
+A tecla `k` abre um formulário de um campo, `Chave de <rótulo>`, para trocar a chave da conta selecionada (Ctrl+S salva, Esc cancela); ele começa vazio, a chave atual não é mostrada. Numa conta de chave de API a chave não pode ficar vazia; numa conta Codex, salvar vazio remove a chave guardada. Uma conta de login recusa `k` com uma mensagem. Remover a conta (`d`) apaga a chave dela; se só a chave não puder ser apagada, a conta sai e a tela avisa. A chave trocada só vale para um agente já aberto depois de reabri-lo: o agente guarda a chave quando abre.
+
+Limites honestos:
+
+- A chave fica em texto simples no disco (`0600`), como o `api_key` do `config.yaml`; não há cofre do sistema nem criptografia.
+- A chave do Codex ainda não é usada: os agentes Codex não rodam nesta versão.
+- Duas Veronicas gravando ao mesmo tempo podem perder uma alteração: a última gravação vale.
+- As contas de chave de API ignoram as variáveis de ambiente do SDK da Anthropic (como `ANTHROPIC_BASE_URL`). A conta embutida `api` das versões anteriores foi removida: agentes antigos em modo API sem conta própria passam a usar a primeira conta de chave de API cadastrada (ou a que você marcou com `p`); sem nenhuma, a Veronica recusa abri-los e diz para cadastrar uma em `/providers`. Um agente com `provider: api` precisa trocar de conta com `/edit`, a menos que você cadastre uma conta com o id `api`.
+- Nada disso foi exercitado com chaves ou contas reais: os testes usam chaves, contas e servidores falsos.
+
+### Escolhendo a conta e o modelo
+
+Um único select `Provedor / Modelo` lista, por conta, os modelos das contas claude-code e da `api` (contas codex ainda não aparecem); só os modelos ligados aparecem (veja "Modelos de cada conta"). O campo `Outro modelo` aceita qualquer id de modelo que não esteja no select. O formulário `/new` cria um agente, e `/new space` cria um espaço, ambos numa tela única, sem sair da Veronica: Tab e Shift+Tab mudam de campo, Ctrl+S salva, Esc cancela. Ctrl+C interrompe o turno do agente selecionado, como no resto da tela; o formulário continua aberto (Esc cancela).
+
+**`/edit [agente]`** (ou **`/config`**) abre o mesmo formulário já preenchido com a definição salva (nome, espaço, modelo, ferramentas, instruções, pasta e as caixas de agentes). Mudar o nome ou o espaço move o agente e leva a conversa junto. O salvamento usa as mesmas regras do `update_agent`: é recusado, com a mensagem na linha de status e o formulário aberto, se o agente estiver rodando, com mensagens esperando ou aberto em outra Veronica. O agente passa a usar a nova definição no próximo turno. Sem o nome, `/edit` e `/stop` valem para o agente da conversa aberta e, na lista, para o agente selecionado (com um espaço selecionado eles pedem um agente).
+
+**Ordem dos agentes e dos espaços.** Na lista (com o prompt vazio), **Shift+↑/↓** ou **Alt+↑/↓** movem o item selecionado uma posição entre os irmãos dele. Os irmãos de um agente ou de um espaço são tudo o que fica direto dentro do mesmo espaço (ou no topo da lista): agentes e subespaços na mesma fila, então um agente pode subir acima de um espaço e um espaço pode descer para baixo de um agente. Mover um espaço leva junto os agentes e subespaços dele. A seleção acompanha o item, e a linha de status diz a nova posição. A ordem fica em `order.yaml`, ao lado da pasta `agents/` (`items:` com chaves `agent:<caminho>` e `space:<caminho>`); o que não está listado, como um agente novo, vem depois, na ordem padrão (dentro de um espaço, os agentes e depois os subespaços; no topo, os espaços e depois os soltos), e chaves de itens que não existem mais são ignoradas. Se o arquivo não puder ser gravado, a tela mantém a ordem anterior e mostra o motivo. Sem `order.yaml` a ordem é a padrão, alfabética.
+
+**Edição do texto digitado.** No prompt da lista e da conversa, ←/→ movem o cursor, Home/End (Ctrl+A/Ctrl+E) vão ao começo e ao fim da linha, Backspace/Delete apagam antes e depois do cursor, Alt+←/→ ou Ctrl+←/→ (Alt+B/F) pulam palavras, Ctrl+W (Alt+Backspace) apaga a palavra, e Ctrl+U/Ctrl+K apagam até o começo e o fim da linha; digitar e colar inserem no cursor.
+
+**Mensagens com várias linhas (conversa).** Enter envia; **Alt+Enter** ou **Ctrl+J** quebram a linha. O campo cresce até 8 linhas (menos em tela pequena) e depois rola por dentro. Colar mantém as linhas; um tab vira quatro espaços; o limite é de 20.000 caracteres (4.000 no prompt da lista, que continua de uma linha). ↑/↓ movem entre as linhas; na primeira, ↑ traz as mensagens já enviadas nesta conversa, e na última, ↓ volta até o rascunho. A conversa rola com a rodinha do mouse, com PgUp/PgDn e, com o campo vazio, Home/End. Como a Veronica lê o mouse, para selecionar e copiar texto da tela segure `Shift` enquanto arrasta. Quando o campo tem mais linhas do que mostra, `↑` e `↓` na margem indicam que há texto acima ou abaixo. Sair da conversa com Esc guarda o que não foi enviado, para quando você voltar a ela (enquanto a Veronica estiver aberta).
+
+No Windows Terminal, Alt+Enter vem reservado para a tela cheia (que continua no F11). Para liberá-lo, acrescente em `keybindings` do `settings.json`: `{ "id": null, "keys": "alt+enter" }`.
+
+**`/delete [agente]`** pergunta na linha de status `Apagar o agente X? s apaga (mantém o histórico) · h apaga com o histórico · n cancela`; nada é apagado antes da resposta e qualquer outra tecla é ignorada (Esc e `n` cancelam). Sem o nome vale para o agente da conversa ou o selecionado. A recusa é a do `/edit`: agente rodando, com mensagens esperando ou aberto em outra Veronica. Apagar fecha a conversa aberta do agente. Por padrão o histórico fica em `sessions/` (com `h` ele é apagado junto).
+
+**`/clear [agente]`** pergunta na linha de status `Limpar o histórico do agente X? y limpa · n cancela` (Esc também cancela; outras teclas são ignoradas). Com `y`, o histórico e a sessão guardada do Claude Code são apagados de vez, a definição do agente fica e a conversa aberta continua, vazia. A recusa é a do `/delete`. No modo conta, a transcrição antiga continua na pasta do próprio `claude`. Sem o nome vale para o agente da conversa ou o selecionado.
+
+**Comandos por página.** Dentro da conversa com um agente, o menu `/` e o `/help` mostram só os comandos daquele agente, com o texto adaptado: `/agents` (voltar à lista), `/stop`, `/clear`, `/edit`, `/delete`, `/move <espaço|->` (move este agente), `/logs` (os eventos dele), `/help` e `/quit`. `/chat`, `/run`, `/new`, `/new space`, `/spaces`, `/providers` e `/runs` não aparecem lá, mas funcionam se você os digitar. Na lista o menu e o `/help` mostram todos os comandos. O `/help` aberto de dentro da conversa leva à página de ajuda, onde a conversa fecha. Ao salvar, o formulário grava o conta/modelo escolhido de forma explícita (`provider`, `backend`, `model`) mesmo que o arquivo antes não os tivesse.
+
+A conta do agente aparece na conversa (caixa `Contexto`, linha `Modo`, com o rótulo da conta), nos detalhes do agente (`Conta`).
+
+### Modelos de cada conta
+
+Cada conta tem a sua lista de modelos, e você liga ou desliga cada um. De onde vem a lista:
+
+- **Codex**: do próprio programa, via `codex debug models` (com a pasta da conta).
+- **Conta de chave de API** (`api`): da API de modelos da Anthropic, com a chave já configurada, só para listar.
+- **Claude por conta** (claude-code): o `claude` não lista modelos e o login dele não pode ser lido, por isso a lista vem da Veronica: os modelos conhecidos, os aliases `opus`, `sonnet`, `haiku`, e a opção "padrão do Claude Code" (o modelo padrão do próprio programa). Qualquer modelo fora dessa lista se digita em `Outro modelo` do `/new`. O formulário de adicionar conta não pede modelos; os `models:` que já estão no `providers.yaml` continuam valendo e aparecem nas listas, e podem ser editados à mão no arquivo.
+
+Na página `/providers`, a tecla `m` abre os modelos da conta selecionada, um por linha com `[x]`/`[ ]`: ↑↓ movem, PgUp/PgDn/Home/End pulam na lista, Espaço liga ou desliga, Ctrl+A liga todos, Ctrl+N desliga todos, Ctrl+S salva e Esc cancela sem gravar nada. A tecla `u` atualiza a lista a partir do provedor (Codex e `api`) sem travar a tela e diz quantos modelos entraram e saíram; numa conta claude-code ela só avisa que a lista vem da Veronica. Se a atualização falhar (programa ausente, sem login, sem conexão, resposta inválida), a mensagem aparece curta na linha de status e a lista anterior fica como estava.
+
+Desligar não bloqueia: um modelo desligado só some do select `Provedor / Modelo` do `/new`. Agentes que já usam esse modelo continuam funcionando, e o campo `Outro modelo` aceita qualquer id, ligado ou não. Modelos novos entram ligados; um modelo desligado que some do provedor e depois volta continua desligado. Se todos os modelos de todas as contas estiverem desligados, o `/new` avisa no select e só cria o agente com o `Outro modelo` preenchido: o agente usa exatamente esse id, na conta padrão do primeiro tipo que roda nesta máquina (claude-code quando o `claude` está instalado, senão a `api`); sem `Outro modelo`, ligue algum modelo em `/providers`.
+
+Limites honestos:
+
+- A lista do Claude por conta é da Veronica, não do provedor: um modelo novo da Anthropic só aparece quando a Veronica o conhecer (ou se você o digitar em `Outro modelo` do `/new`).
+- Os agentes Codex ainda não rodam: a lista do Codex só aparece na página `/providers`, não no `/new`.
+- A atualização é manual (tecla `u`); nada é consultado em segundo plano. Uma conta Codex nunca atualizada não tem modelos.
+- Os binários da Veronica anteriores a esta versão tratam um `providers.yaml` com `catalog`, `disabled` ou `builtins` como inválido e o movem para `providers.yaml.bad-<hora>`: recompile ou troque toda Veronica instalada antes de usar `m` ou `u`.
+- Isso foi testado só com programas, servidores e contas falsos: nunca exercitado com o `codex` real nem com a API real, nem com um segundo login real.
+
+### Agentes antigos e troca de conta
+
+Agentes criados antes das contas continuam como estavam: sem conta própria, eles usam a conta padrão do tipo do modo deles (a que você marcou com `p` ou, sem marcação, a primeira cadastrada). Trocar a conta de um agente (`/edit`) mantém o histórico dele, mas o `claude` começa uma sessão nova: a sessão antiga pertence à pasta da outra conta e não é retomada. Voltar à conta anterior também começa uma sessão nova, porque só a última é guardada. Mudar a conta padrão (`p`) vale para os agentes parados assim que a tela recarrega, e para os que estão trabalhando a partir do turno seguinte ao fim do atual; enquanto isso a tela mostra a conta com que o agente está aberto.
+
+### Limites conhecidos
+
+- Nada disso foi exercitado com o modelo real nem com um segundo login real; os testes usam contas, pastas e um `claude` falsos.
+- O comando de login quebrado em linhas pode precisar ser juntado ao copiar.
+- Nesta versão, só contas do tipo `claude-code` funcionam em agentes, e no modo API as contas de chave de API que você cadastrou; uma conta de outro tipo é recusada com mensagem.
+- O Codex virá em outro plano.
+
+## Uso e limites
+
+`/usage` abre uma página com o uso da conta do agente atual (o da conversa, senão o selecionado na lista); sem agente, a da conta Claude padrão. `Tab` e `Shift+Tab` passam para a próxima conta ou a anterior; `d` alterna o gráfico entre por dia e por semana; `m` troca a medida do gráfico (US$, tokens de entrada, tokens de saída); `Esc` volta. As letras só agem com a linha de comando vazia. A página se atualiza quando um turno termina.
+
+- **Limites** (contas Claude de assinatura): as janelas de 5 horas e da semana, com barra, percentual e a hora em que zeram; a barra fica verde abaixo de 70%, amarela de 70% a 89% e vermelha a partir de 90%. O percentual é o informado pelo `claude` no último turno rodado **nesta Veronica** nessa conta: uso feito fora dela (no `claude` direto, em outra máquina) só aparece depois do próximo turno aqui. "atualizado há X" é a idade desse dado. Uma janela que já zerou sem turno novo mostra `zerou · sem dado novo`; sem nenhum turno ainda, `sem dados ainda: aparece após um turno nesta conta`.
+- **Gráfico**: até 14 dias ou 8 semanas (a semana começa na segunda), conforme a largura, com o valor máximo no título. Dia é o dia do calendário local. Numa tela baixa demais para limites, gráfico e totais juntos (ou estreita demais para uma coluna), o gráfico some e ficam os limites e os totais.
+- **Totais**: entrada, saída e US$ de hoje e dos últimos 7 dias (hoje e os 6 anteriores, não a janela semanal da Anthropic), e desde quando há registro. Entrada é a entrada nova mais a escrita de cache; as leituras de cache ficam de fora.
+- **US$** é o custo equivalente em API que o `claude` informa: numa conta de assinatura **não é cobrança**. Contas de chave de API não têm limites nem US$ (aparece `—`); o gráfico delas começa em tokens de entrada.
+- Contas removidas que ainda têm histórico aparecem marcadas `(removida)`; contas Codex só aparecem se tiverem registros.
+
+Arquivos: cada turno que gastou algo (de conversa, de passo de fluxo ou da criação de um fluxo) acrescenta uma linha a `usage.jsonl`, mesmo que tenha falhado ou sido cancelado, desde que o provedor tenha informado o gasto (no modo conta, o `claude` informa no fim do turno, também num turno interrompido; no modo API, cada resposta que chegou conta, mas uma resposta cortada no meio não traz o uso e fica de fora). Cada linha tem conta, agente (o caminho, como `empresa/analista`; vazio na criação de um fluxo e nas linhas antigas), tipo, modelo, tokens e custo (nada do texto); o arquivo tem permissão 0600 e sobrevive ao `/clear` e à remoção da conta. Os últimos limites vistos de cada conta ficam em `limits.json` (com `limits.json.lock` para várias Veronicas abertas). O histórico de antes desta versão **não é importado**: a página começa vazia e mostra desde quando há registro.
+
+## Skills
+
+Um agente usa as skills instaladas na **conta** em que roda: `skills/` e os plugins habilitados (`settings.json`) da pasta da conta. Numa conta sem `home:`, a pasta é `CLAUDE_CONFIG_DIR`, senão `~/.claude`. Contas com chave de API não têm pasta e, por isso, não têm skills. Agentes de uma conta não veem as skills de outra.
+
+- O agente recebe a lista das skills e carrega a que servir com a ferramenta `skill`. Não há nada a configurar no YAML.
+- Na conversa, `/<skill> pedido` pede uma skill específica. Skill de plugin é `plugin:skill`; o nome curto vale quando é único. Um comando da Veronica com o mesmo nome vence. `/<skill>` não vale em `/run` nem em passos de fluxo.
+- `/reload-skills`, na conversa, relê as skills da conta e reabre o agente, para ele receber a lista nova. Com o agente trabalhando, só o menu é atualizado.
+- Agentes com `shell` ou `write_file` são informados da pasta de skills da conta: peça “instale a skill X” e depois use `/reload-skills`. Instalar só a seu pedido é uma regra para o modelo, não um bloqueio. Uma skill instalada vale para todos os agentes da conta e, numa conta sem `home:`, também para o seu Claude Code fora da Veronica (a pasta é a mesma).
+- Uma skill não dá ferramentas novas: o agente usa só as dele. A ferramenta `skill` lê apenas arquivos da pasta da skill, mesmo sem `read_file`.
+
+Para usar skills de uma pasta que você já tem (por exemplo `~/.claude-outro`), cadastre uma conta Claude em `/providers` e troque o `home:` dela em `providers.yaml` por essa pasta.
+
+Com o agente já aberto, a lista que ele recebe não muda. Se a conta não tinha nenhuma skill, a primeira instalada só vale depois que o agente for reaberto (`/reload-skills` faz isso).
+
+Ainda não exercitado com o `claude` real: tamanho máximo de uma skill entregue por MCP e catálogo em sessão retomada.
+
+## Jira e Confluence (MCP)
+
+Um agente pode consultar cards do Jira e páginas do Confluence pelo servidor MCP remoto da Atlassian (`https://mcp.atlassian.com/v2/mcp`). A Veronica é o cliente: faz o login, guarda o token e executa as chamadas, nos modos `api` e conta. Cada chamada passa pelo executor e fica em `audit.jsonl`, como as outras ferramentas: o resultado inteiro da chamada (o texto do card ou da página, até 100 KB) é gravado lá, então o `audit.jsonl` passa a guardar conteúdo do Jira e do Confluence. Trate o arquivo com o mesmo cuidado que esse conteúdo pede.
+
+**Somente leitura.** O login pede só escopos de leitura e a Veronica expõe só estas sete ferramentas, que a Atlassian marca como de leitura: `getAccessibleAtlassianResources`, `atlassianUserInfo`, `getConfluenceContent`, `searchConfluence`, `getJiraIssue`, `listJiraIssueComments` e `searchJiraIssuesUsingJql`. As ferramentas de escrita e as genéricas (`discover`, `executeRead`, `executeWrite`, `executeDestructive`) ficam de fora. Por isso operações fora dessas sete **não estão disponíveis**: sprints, quadros, changelog e worklogs, por exemplo. No agente, elas aparecem como `<servidor>__<ferramenta>` (por exemplo `atlassian__getJiraIssue`).
+
+### Várias contas
+
+Cada linha de `/mcp` é uma conta, com o próprio login. Para ligar outra, aperte `a`, dê outro nome e faça o login nela. O navegador costuma reaproveitar a conta já logada: aperte `u`, copie a URL e abra numa janela anônima. Com duas contas ou mais de um serviço, elas aparecem agrupadas sob o nome dele, e no formulário do agente como `Atlassian › Empresa`. As ferramentas levam o nome da conta (`Empresa__getJiraIssue`).
+
+### A página `/mcp`
+
+Lista os servidores de `mcp.yaml` com o estado que uma conexão de verdade encontrou: `conectado` (com quantas ferramentas; se o servidor deixou de oferecer alguma das sete, o detalhe diz quantas de 7 e quais faltam), `sem login` (nunca logou, saiu, ou a Atlassian recusou o token ou a renovação dele) ou `erro` (com o motivo). Um servidor que conecta mas não oferece nenhuma das sete aparece como `erro` (`nenhuma ferramenta de leitura disponível`), nunca como `conectado`. Uma falha passageira ao renovar o token (sem resposta, erro 5xx) também é `erro`, com o motivo e `tente de novo mais tarde`: o token continua guardado e não é preciso logar de novo. Teclas, com a linha de comando vazia:
+
+- `a` adiciona uma conta da Atlassian e pede o nome dela (por exemplo `Empresa`): letras, números e hífen, com até 16 caracteres (um nome maior faria ferramentas ficarem de fora pelo limite de tamanho do nome). `Empresa` e `empresa` contam como o mesmo nome.
+- `n` renomeia a conta selecionada sem refazer o login e troca o nome no campo `mcp` dos agentes que a usam. É recusado enquanto um deles estiver trabalhando. O `audit.jsonl` e as conversas antigas continuam com o nome antigo.
+- `l` faz o login: a Veronica tenta abrir o navegador (no WSL, `wslview` ou o PowerShell do Windows; fora dele, `xdg-open`) e mostra a URL inteira na página. Se o navegador não abrir, ou para copiar a URL sem quebras de linha, aperte `u`: a tela sai do modo cheio e mostra a URL numa linha só; selecione, copie e aperte Enter para voltar. `o` tenta abrir o navegador de novo. Autorize na Atlassian; o navegador volta para `127.0.0.1` e o login termina sozinho. `Esc` cancela; sair da página ou da Veronica também cancela. O login espera no máximo 10 minutos.
+- `s` sai (apaga o token deste servidor; a autorização continua na Atlassian até expirar ou até você revogá-la lá).
+- `d` apaga o servidor e o token dele, depois de confirmar com `y`.
+- `r` verifica de novo; `Esc` volta.
+
+Depois de um login, de uma saída ou de uma remoção, o próximo turno de cada conversa aberta começa com as ferramentas atualizadas. Um turno em andamento não é interrompido: ele termina com as ferramentas que tinha. Uma conversa que começou com um servidor indisponível tenta conectar de novo a cada turno, então volta a ter as ferramentas assim que o servidor voltar, sem precisar passar por `/mcp`.
+
+### O agente
+
+O campo opcional `mcp` do YAML do agente lista os servidores que ele usa (por exemplo `mcp: [atlassian]`); também aparece no formulário de `/new` e `/edit` quando há servidores cadastrados. As ferramentas de agente `create_agent` e `update_agent` não concedem `mcp`. Isso vale só para essas ferramentas: um agente com `write_file`, `edit_file` ou `shell` pode editar o YAML de qualquer agente em `agents/` (inclusive o dele) e incluir `mcp` ali, como pode mudar qualquer outro campo. Se o servidor estiver sem login, fora do ar ou sem nenhuma das sete ferramentas, a conversa segue sem as ferramentas dele, com um aviso na tela e uma linha nas instruções do agente dizendo que o servidor está indisponível. Se faltarem só algumas, a conversa segue com as que há e o aviso diz quais faltam. Num passo de fluxo, um servidor indisponível faz o passo falhar com erro claro, antes de chamar o modelo.
+
+### Arquivos
+
+`mcp.yaml` (servidores, sem segredos) e `mcp_tokens.yaml` (tokens OAuth, permissão `0600`) ficam no diretório base. O token nunca aparece na tela, nos logs nem na auditoria.
+
+### Riscos (leia antes de usar)
+
+- **Texto de cards e páginas é texto de terceiros.** Quem escreve num card ou numa página pode tentar induzir o agente a fazer outra coisa, e um agente com `shell` (ou com as ferramentas de arquivo) tem acesso total à máquina. Não dê `mcp` e `shell` ao mesmo agente sem confiar no conteúdo que ele vai ler.
+- **A `shell` consegue ler os tokens.** `read_file`, `write_file` e `edit_file` recusam `mcp_tokens.yaml`, mas a `shell` (e o que ela rodar) lê o arquivo como qualquer outro, como acontece com `secrets.yaml`.
+- **`mcp` pode ser ganho editando arquivos.** Só o usuário concede `mcp` pelas ferramentas de agente, mas um agente com `write_file`, `edit_file` ou `shell` edita o YAML dos agentes como qualquer arquivo. Não conte com `mcp` como fronteira para agentes que têm essas ferramentas.
+- **O conteúdo lido vai para a auditoria.** O resultado inteiro de cada chamada fica em `audit.jsonl`.
+- **Acesso indireto é permitido.** Um agente sem `mcp` pode pedir dados do Jira, por `send_message`, a um agente que tem. Um agente com `gerencia_agentes` pode alterar um agente que tem `mcp` (só não pode conceder `mcp`). Os dois casos são permitidos nesta versão.
+
+### Teste manual com a Atlassian
+
+Os testes automáticos usam um servidor falso; nada disto foi exercitado de ponta a ponta com a Atlassian. Roteiro:
+
+1. `go build -o bin/veronica ./cmd/veronica` (Go 1.25) e abra `./bin/veronica`.
+2. `/mcp`, `a`, Ctrl+S com o nome `atlassian`. O estado deve ficar `sem login`.
+3. `l`. O navegador abre (ou use `u` e copie a URL). Autorize. O estado deve passar a `conectado`, com o detalhe `7 ferramentas de leitura`. Confira que `mcp_tokens.yaml` tem permissão `0600`.
+4. Crie com `/new` um agente com `mcp: atlassian` e sem `shell`. Na conversa, peça um card que você conhece ("resuma o card ABC-123") e uma busca no Confluence. Confira em `audit.jsonl` as chamadas `atlassian__getJiraIssue` e `atlassian__searchConfluence` e que nenhuma linha traz o token.
+5. Peça ao agente para mudar um card (por exemplo, comentar). Ele não deve ter ferramenta para isso.
+6. Com a conversa aberta, volte a `/mcp`, aperte `s` e mande outra mensagem: o agente deve avisar que o servidor está indisponível, sem fingir que consultou o Jira. Faça `l` de novo e confira que a mensagem seguinte volta a usar o Jira.
+7. Aperte `l` e depois `Esc`: o login deve ser cancelado e o estado continuar o anterior.
+8. Renovação do token: feche a Veronica, edite `mcp_tokens.yaml` e ponha o `expiry` do servidor no passado (por exemplo `expiry: 2020-01-01T00:00:00Z`), anotando o `refresh_token` atual. Abra a Veronica e `/mcp`: o estado deve ser `conectado`. Confira no arquivo que `access_token`, `expiry` (no futuro) e `refresh_token` mudaram (a Atlassian troca o refresh token a cada renovação) e que a permissão continua `0600`.
+9. Repita o passo 8 com um agente do modo conta (`claude-code`) que tenha `mcp: atlassian`: ponha o `expiry` no passado, mande uma mensagem que peça um card e confira que a resposta usa o Jira, que o `audit.jsonl` tem a chamada e que um novo `refresh_token` foi gravado.
+10. Fluxo: rode um fluxo com um passo de um agente com `mcp: atlassian` logado, e confira que o passo usa o Jira. Depois, em `/mcp`, `s` (sair) e rode o fluxo de novo: o passo deve falhar com `MCP atlassian indisponível: faça login em /mcp`, sem chamar o modelo.
+11. Duas contas: `n` e renomeie `atlassian` para o nome da empresa (o estado continua `conectado` e o agente passa a listar o nome novo). `a`, outro nome, `l`, `u` e autorize numa janela anônima com a segunda conta. As duas devem ficar `conectado`, agrupadas sob `Atlassian`, e cada agente deve ler só os cards da sua.
+12. `d`, `y`: o servidor some da lista e do `mcp_tokens.yaml`.
+
+Anote a mensagem exata de qualquer falha.
+
+## O que o agente está fazendo
+
+Durante um turno, a linha acima do campo da conversa mostra a etapa e o tempo. As frases são da Veronica; cada etapa vem de um sinal real do provedor ou de algo que a Veronica mede.
+
+| Linha | Origem |
+| ----- | ------ |
+| `aguardando vaga…`, `enviando…`, `executando <ferramenta>…`, `ferramenta encerrada…` | veronica |
+| `aguardando o modelo…`, `pensando…`, `escrevendo…`, `preparando <ferramenta>…` | provedor |
+| `~N tokens` | estimativa de raciocínio enviada pelo provedor (modo conta) |
+| tempo e `sem sinal do provedor há Ns` (30 s sem sinal e sem ferramenta rodando) | veronica |
+
+Etapa que o provedor não sinaliza não aparece. No modo `api`, a Veronica não liga o raciocínio na requisição, então `pensando…` pode não aparecer. O texto do raciocínio não é mostrado. Um aviso na linha de status tem prioridade sobre a atividade.
+
+## Modo conta (`backend: claude-code`)
+
+Como funciona: a Veronica abre o `claude` que já está instalado e logado na sua máquina, como subprocesso em modo headless (`--print`, entrada e saída `stream-json`). A Veronica não lê, copia nem guarda credencial: o login fica com o `claude`. A Veronica desliga as ferramentas embutidas do `claude` (`--tools ""`) e serve as dele (as ferramentas escolhidas no agente) por um servidor MCP local. Assim as ferramentas rodam na Veronica, e a lista de ferramentas, o gate de permissões e a auditoria (`audit.jsonl`) são os mesmos do modo `api`.
+
+O servidor MCP escuta só em `127.0.0.1`, numa porta aleatória, e exige um token aleatório. O token não vai na linha de comando do `claude`: vai num arquivo `0600` dentro de um diretório temporário privado `0700`, apagado ao sair normalmente (`/quit`) e quando a abertura falha. Se a Veronica for morta antes disso (Ctrl+C no prompt `>`, SIGHUP ou SIGTERM), o diretório `/tmp/veronica-claude-*/` e o `mcp.json` ficam para trás (arquivo `0600` em diretório `0700`). O token ali dentro deixa de valer assim que o servidor some, e o `claude` encerra quando seu stdin fecha. Pode apagar esses diretórios à mão.
+
+Requisitos e comportamento:
+
+- `claude` no `PATH` (ou `VERONICA_CLAUDE_PATH`) e logado por conta Claude (`claude auth login`). A Veronica confere antes de abrir o chat e recusa login por chave de API.
+- Versão testada do `claude`: 2.1.332. Outra versão só gera um aviso, não bloqueia.
+- `ANTHROPIC_API_KEY` não vale no modo conta. A Veronica remove do ambiente do `claude` toda variável `ANTHROPIC_*` e `CLAUDE_CODE_*` (além de `CLAUDECODE`, `CLAUDE_PID` e `CLAUDE_EFFORT`), porque uma chave no ambiente faria o `claude` usar a chave em vez da conta (o spike mediu isso: `authMethod` vira `api_key`).
+- Ao criar o agente, o modelo pode ficar em branco: vale o padrão do Claude Code.
+- Cada modo guarda a conversa de um jeito. Se o agente trocar de modo com histórico salvo, o `chat` recusa e mantém o histórico; para recomeçar do zero: `/clear`.
+
+### Custos e limites
+
+- Memória: o processo `claude` parado consome bem mais que a Veronica. Medido em testes (leituras em `internal/claudecode/testdata/memory_idle.txt`): VmRSS entre 206 e 244 MB (pico, VmHWM, 286 a 323 MB), contra cerca de 10 MB da Veronica parada (seção Memória).
+- Antes do primeiro turno de cada processo, a Veronica confere, por *control requests* do `claude` (`get_context_usage` e `mcp_status`), que só as ferramentas do agente estão disponíveis e que o servidor MCP está conectado. Esses pedidos não são documentados e podem mudar entre versões do `claude`. Se o `claude` não responder como esperado, a Veronica não abre o turno (falha fechada), em vez de seguir sem a verificação.
+- Sem pedidos de permissão neste MVP; o agente tem acesso total à máquina pelas ferramentas (veja Segurança).
+- Só terminal interativo: não há modo não interativo nem por pipe.
+
+## Memória
+
+Modo `api`: chat parado no prompt (`chat smoke`, chave fictícia, nenhuma mensagem enviada), 3 medições de VmRSS/VmHWM: 10,0 MB, 10,0 MB, 10,0 MB. Abaixo da meta de 50 MB. No modo conta, some a isso o processo `claude` (acima).
+
+## Segurança
+
+Neste MVP os agentes têm acesso TOTAL à máquina (shell, arquivos, URLs), sem pedidos de permissão. Toda ação é registrada em `audit.jsonl` (para cada ferramenta executada há uma entrada `started` antes e uma de conclusão depois). Um sistema de permissões é o próximo passo planejado. Use apenas agentes e instruções em que você confia.
+
+No modo conta, o `claude` roda com `--permission-prompts none` e as ferramentas da Veronica liberadas: quem decide o que é permitido continua sendo a Veronica, que neste MVP permite tudo.
+
+A ferramenta `shell` não repassa aos comandos a variável `ANTHROPIC_API_KEY` nem qualquer outra terminada em `_API_KEY`. Isso não protege as chaves guardadas em disco: as ferramentas dos agentes conseguem ler `config.yaml` e `secrets.yaml` (e os backups `secrets.yaml.bad-*`) como qualquer outro arquivo seu. A `shell` não tem restrição nenhuma. Por isso, não dê a agentes ferramentas em que você não confia com as suas chaves.
+
+Como defesa extra, `read_file`, `write_file` e `edit_file` recusam `secrets.yaml`, os backups `secrets.yaml.bad-*` e os temporários `.secrets-*` (por caminho direto, relativo, com `..` ou por link simbólico), com o erro `acesso negado: arquivo de chaves da Veronica`. É proteção parcial: a `shell` (e o que ela rodar) NÃO é coberta, nem um link trocado entre a verificação e a leitura, e o `config.yaml` não é protegido.
+
+## Licença
+
+[PolyForm Noncommercial 1.0.0](LICENSE). Você pode usar, modificar e redistribuir para fins **não comerciais**. Uso comercial, inclusive no trabalho dentro de uma empresa, precisa de autorização do autor.
+
+As bibliotecas usadas têm licenças próprias, reunidas em [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES). Veronica não é um produto da Anthropic nem tem ligação com ela.

@@ -1,0 +1,17 @@
+$ claude --print --input-format stream-json --output-format stream-json --tools "" --no-session-persistence </dev/null
+Error: When using --print, --output-format=stream-json requires --verbose
+[exit 1]
+
+$ claude --print --permission-mode bogus --no-session-persistence x </dev/null
+error: option '--permission-mode <mode>' argument 'bogus' is invalid. Allowed choices are acceptEdits, auto, bypassPermissions, manual, dontAsk, plan.
+[exit 1]
+
+$ claude ... --mcp-config '{"mcpServers":{'   (invalid JSON)
+Error: Invalid MCP configuration:
+MCP config file not found: <SCRATCH>/work/{"mcpServers":{
+[exit 1]
+
+$ claude ... --mcp-config '{"veronica":{"type":"http","url":"http://127.0.0.1:<PORT>/mcp"}}'   (no mcpServers key)
+Error: Invalid MCP configuration:
+mcpServers: Invalid input: expected record, received undefined
+[exit 1]

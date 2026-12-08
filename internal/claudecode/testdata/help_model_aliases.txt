@@ -1,0 +1,7 @@
+# claude 2.1.332 --help, excerpt: documented model aliases (model-free)
+  --model <model>                       Model for the current session. Use an
+                                        alias for the latest model (e.g.
+                                        'fable', 'opus', or 'sonnet') or a
+                                        model's full name.
+
+# For comparison, the model list from the model-free control_request "initialize" (control_initialize_and_mcp_status.jsonl) has these aliases: default, opus, fable, sonnet, haiku (+ full ids).
