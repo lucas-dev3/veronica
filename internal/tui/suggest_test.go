@@ -48,10 +48,10 @@ func suggestFake() *fakeOrch {
 
 func TestSuggest_SlashAloneListsAllCommandsInOrder(t *testing.T) {
 	got := commandSuggestions("/")
-	if len(got) != len(commandSpecs) {
-		t.Fatalf("got %d suggestions, want %d", len(got), len(commandSpecs))
+	if len(got) != len(specsFor(false)) {
+		t.Fatalf("got %d suggestions, want %d", len(got), len(specsFor(false)))
 	}
-	for i, s := range commandSpecs {
+	for i, s := range specsFor(false) {
 		if got[i].Label != s.usage || got[i].Hint != s.help || got[i].Insert != "/"+s.name+" " {
 			t.Errorf("%d: got %+v, want %s / %s", i, got[i], s.usage, s.help)
 		}
@@ -107,8 +107,8 @@ func TestSuggest_UpDownWrapAndTabCompletes(t *testing.T) {
 		t.Fatalf("initial sel %d", got)
 	}
 	m = key(m, tea.KeyUp)
-	if got := mm(t, m).sugSel; got != len(commandSpecs)-1 {
-		t.Errorf("up wraps to %d, want %d", got, len(commandSpecs)-1)
+	if got := mm(t, m).sugSel; got != len(specsFor(false))-1 {
+		t.Errorf("up wraps to %d, want %d", got, len(specsFor(false))-1)
 	}
 	m = key(m, tea.KeyDown)
 	if got := mm(t, m).sugSel; got != 0 {
@@ -247,7 +247,7 @@ func TestSuggest_CtrlCInterruptsWithMenuOpen(t *testing.T) {
 	if inputOf(t, m) != "/" || mm(t, m).sugSel != 1 {
 		t.Errorf("menu state changed: input %q sel %d", inputOf(t, m), mm(t, m).sugSel)
 	}
-	if items, _ := mm(t, m).suggestions(); len(items) != len(commandSpecs) {
+	if items, _ := mm(t, m).suggestions(); len(items) != len(specsFor(false)) {
 		t.Errorf("menu closed by Ctrl+C")
 	}
 }

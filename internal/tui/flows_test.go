@@ -541,7 +541,7 @@ func TestFlowDeleteConfirmation(t *testing.T) {
 func TestHelpFlowCommandsAreOneRow(t *testing.T) {
 	asciiRenderer(t)
 	const oldRows = 15 // commandSpecs before the flow commands
-	rows := helpSpecs(commandSpecs)
+	rows := helpSpecs(specsFor(false))
 	if len(rows) != oldRows+1 {
 		t.Fatalf("help rows %d, want %d", len(rows), oldRows+1)
 	}

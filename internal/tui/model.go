@@ -1451,12 +1451,13 @@ func (m *model) execute(line string) tea.Cmd {
 			m.setStatus("limpando um histórico; aguarde", true)
 			return nil
 		}
-		path, ok := m.targetAgent(cmd.Agent)
-		if !ok {
+		// Only on the agent of the open conversation: no agent to name or select.
+		if m.mode != modeChat || m.chat == "" {
+			m.setStatus(clearOutsideChat, true)
 			return nil
 		}
-		m.confirmClear = path
-		m.setStatus(clearPrompt(path), false)
+		m.confirmClear = m.chat
+		m.setStatus(clearPrompt(m.chat), false)
 	case "edit":
 		if m.opts.UpdateAgent == nil || m.opts.LoadAgent == nil {
 			m.setStatus("editar agentes não está disponível nesta tela", true)

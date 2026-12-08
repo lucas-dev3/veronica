@@ -19,7 +19,7 @@ func DescribeRunError(err error, interrupted bool) string {
 	case errors.Is(err, anthropic.ErrStreamTruncated):
 		return "(a resposta foi cortada no meio e nada foi salvo para ela; tente de novo)"
 	case errors.Is(err, claudecode.ErrResumeFailed):
-		return safeText("(a sessão do Claude Code não pôde ser retomada; use /clear)")
+		return safeText("(a sessão do Claude Code não pôde ser retomada; abra a conversa e use /clear)")
 	case errors.Is(err, claudecode.ErrUnexpectedTools):
 		return safeText("(o claude expõe ferramentas que não são da Veronica; atualize a Veronica ou use o modo api)\n  motivo: " + oneLine(err.Error()))
 	default:
