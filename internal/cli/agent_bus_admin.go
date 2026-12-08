@@ -92,6 +92,9 @@ func (b *busImpl) Create(_ context.Context, caller string, in agentdef.Definitio
 	if n >= maxAgents {
 		return "", fmt.Errorf("limite de %d agentes atingido; nada foi criado", maxAgents)
 	}
+	if err := b.chooseModel(&in, in.Model, in.Provider); err != nil {
+		return "", err
+	}
 	def, err := buildAgentDefinition(b.d, in)
 	if err != nil {
 		return "", fieldErrorsText(err)
@@ -127,7 +130,20 @@ func (b *busImpl) Update(_ context.Context, caller, ref string, patch agenttools
 	if err != nil {
 		return "", fmt.Errorf("não foi possível ler o agente %s: %v", path, err)
 	}
-	def, err := buildAgentUpdate(b.d, applyPatch(cur, patch), path)
+	next := applyPatch(cur, patch)
+	if patch.Model != nil || patch.Provider != nil {
+		// A new model or account goes through the same list as a new agent.
+		model, provider := next.Model, ""
+		if patch.Provider != nil {
+			provider = *patch.Provider
+		} else if patch.Model != nil && cur.Model == *patch.Model {
+			provider = cur.Provider
+		}
+		if err := b.chooseModel(&next, model, provider); err != nil {
+			return "", err
+		}
+	}
+	def, err := buildAgentUpdate(b.d, next, path)
 	if err != nil {
 		return "", fieldErrorsText(err)
 	}

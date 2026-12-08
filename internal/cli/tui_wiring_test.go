@@ -444,40 +444,6 @@ func TestScreenModels_AllModelsDisabledGivesNoChoices(t *testing.T) {
 	}
 }
 
-func TestScreenNoModelChoice_DefaultAccountOfTheFirstRunnableKind(t *testing.T) {
-	e, reg := providersEnv(t)
-	for _, c := range []struct {
-		claude bool
-		def    string
-		want   providers.ModelChoice
-	}{
-		{true, "", providers.ModelChoice{Provider: "claude", Kind: providers.KindClaudeCode}},
-		{true, "trabalho", providers.ModelChoice{Provider: "trabalho", Kind: providers.KindClaudeCode}},
-		{false, "trabalho", providers.ModelChoice{Provider: "teste", Kind: providers.KindAPI}},
-	} {
-		if c.def != "" {
-			if err := reg.SetDefault(c.def); err != nil {
-				t.Fatal(err)
-			}
-		}
-		d := e.d
-		claude := c.claude
-		d.LookPath = func(string) (string, error) {
-			if claude {
-				return "/bin/claude", nil
-			}
-			return "", errors.New("not found")
-		}
-		d.Getenv = func(string) string { return "" }
-		if got := screenNoModelChoice(d)(); got != c.want {
-			t.Fatalf("claude=%v default %q: %+v, want %+v", c.claude, c.def, got, c.want)
-		}
-	}
-	if tuiOptions(e.d).NoModelChoice == nil {
-		t.Fatal("NoModelChoice not wired")
-	}
-}
-
 // The add form no longer has a folder field, but providers.yaml hand-edits
 // and API callers still reach the adapter: checkHome, called directly,
 // refuses a folder that another account or the program default uses.

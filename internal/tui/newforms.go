@@ -20,10 +20,8 @@ const (
 	FieldDescription      = "descricao"
 	FieldResponsabilidade = "responsabilidade"
 	FieldModel            = "modelo"
-	FieldOtherModel       = "outro_modelo"
 	// FieldProvider tags an error about the account (it does not exist, or is
-	// of another kind). It is shown on the Provedor / Modelo select, never on
-	// Outro modelo.
+	// of another kind). It is shown on the Provedor / Modelo select.
 	FieldProvider     = "provedor"
 	FieldTools        = "ferramentas"
 	FieldMCP          = "mcp"
@@ -89,10 +87,12 @@ const (
 	noModelLabel = "(nenhum modelo ligado)"
 	// The model select before the user picks: no agent is saved with it.
 	pickModelValue = "?" // never a choiceValue
-	pickModelLabel = "(selecione um modelo)"
-	pickModelError = "selecione o modelo do agente"
-	noModelHint    = "sem modelos; adicione uma conta ou ligue modelos em /providers"
-	noModelError   = "sem modelos; adicione uma conta ou ligue modelos em /providers ou preencha Outro modelo"
+	// The model /edit keeps when the agent runs on one the lists do not offer.
+	currentModelValue = "=" // never a choiceValue
+	pickModelLabel    = "(selecione um modelo)"
+	pickModelError    = "selecione o modelo do agente"
+	noModelHint       = "sem modelos; adicione uma conta ou ligue modelos em /providers"
+	noModelError      = "sem modelos; adicione uma conta ou ligue modelos em /providers"
 )
 
 // formDoneMsg is the outcome of a form save run off Update: the path
@@ -104,16 +104,14 @@ type formDoneMsg struct {
 	local    map[string]string
 	err      error
 	fromName bool
-	// otherModel says the model came from the Outro modelo field.
-	otherModel bool
 }
 
 // openAgentForm shows the /new form. The space defaults to the space of the
 // selected agent or header. The model starts unpicked, to be chosen among
 // Options.Models (a single "(padrão)" without it). When Options.Models
 // gives no choice (every model of every account switched off) the select
-// holds one dimmed option: the save is refused unless Outro modelo names
-// the model, which then runs on Options.NoModelChoice's account.
+// holds one dimmed option and the save is refused: switch a model on in
+// /providers first.
 func (m *model) openAgentForm() { m.openAgentFormFor(nil, "") }
 
 // openAgentFormFor shows the agent form: empty for a new agent (cur nil), or
@@ -155,12 +153,7 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 	switch {
 	case noModel:
 		modelOpts, modelHint = []formOpt{{noModelValue, noModelLabel}}, noModelHint
-		var c providers.ModelChoice
-		if m.opts.NoModelChoice != nil {
-			c = m.opts.NoModelChoice()
-			c.Model = "" // Outro modelo gives the model
-		}
-		m.formChoices[noModelValue] = c
+		m.formChoices[noModelValue] = providers.ModelChoice{}
 	case len(modelOpts) == 0:
 		// The zero choice: no provider, backend nor model, i.e. the
 		// built-in defaults of a new agent.
@@ -191,7 +184,7 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 	checkedMCP := map[string]bool{}
 	m.formMCP = nil
 	kind, title := formAgent, agentFormTitle
-	nameVal, otherVal, descVal, respVal, instrVal, workVal := "", "", "", "", "", ""
+	nameVal, descVal, respVal, instrVal, workVal := "", "", "", "", ""
 	checkedTools := map[string]bool{}
 	checkedAgents := map[string]bool{agentsFala: true}
 	if cur != nil {
@@ -220,7 +213,7 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 			spaceOpts = append(spaceOpts, formOpt{cur.Space, oneLine(cur.Space)})
 		}
 		spaceVal = cur.Space
-		modelVal, otherVal = m.currentModelChoice(cur, modelOpts, modelVal)
+		modelOpts, modelVal = m.currentModelChoice(cur, modelOpts, modelVal)
 	}
 	fields := []formField{
 		{key: FieldName, label: "Nome", kind: fText, value: nameVal, hint: "minúsculas, números e -; espaço/nome cria num espaço"},
@@ -228,7 +221,6 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 		{key: FieldDescription, label: "Descrição", kind: fText, optional: true, value: descVal},
 		{key: FieldResponsabilidade, label: "Responsabilidade", kind: fText, optional: true, value: respVal, hint: "uma linha, até 120 caracteres"},
 		{key: FieldModel, label: "Provedor / Modelo", kind: fSelect, optional: true, opts: modelOpts, value: modelVal, hint: modelHint, dim: noModel},
-		{key: FieldOtherModel, label: "Outro modelo (opcional)", kind: fText, optional: true, value: otherVal, hint: "substitui o modelo escolhido acima"},
 		// Nothing checked: the default of a new agent.
 		{key: FieldTools, label: "Ferramentas", kind: fChecks, optional: true, opts: toolOpts, checked: checkedTools, hint: "Espaço marca ou desmarca"},
 		{key: FieldInstructions, label: "Instruções", kind: fMulti, height: 5, value: instrVal},
@@ -343,7 +335,6 @@ func (m *model) submitForm() tea.Cmd {
 	}
 	return func() tea.Msg {
 		def, errs, fromName := agentFromValues(vals, choices)
-		other := strings.TrimSpace(vals[FieldOtherModel]) != ""
 		if _, shown := vals[FieldMCP]; !shown {
 			def.MCP = keptMCP
 		}
@@ -351,7 +342,7 @@ func (m *model) submitForm() tea.Cmd {
 			return formDoneMsg{kind: kind, local: errs, fromName: fromName}
 		}
 		if err := create(def); err != nil {
-			return formDoneMsg{kind: kind, err: err, fromName: fromName, otherModel: other}
+			return formDoneMsg{kind: kind, err: err, fromName: fromName}
 		}
 		if kind == formEdit {
 			return formDoneMsg{kind: kind, path: savedPath}
@@ -416,8 +407,8 @@ func agentFromValues(v map[string]string, choices map[string]providers.ModelChoi
 	if strings.TrimSpace(v[FieldInstructions]) == "" {
 		errs[FieldInstructions] = "informe as instruções do agente"
 	}
-	if v[FieldModel] == noModelValue && strings.TrimSpace(v[FieldOtherModel]) == "" {
-		// No model is switched on: only Outro modelo can give one.
+	if v[FieldModel] == noModelValue {
+		// No model is switched on: /providers has to switch one on.
 		errs[FieldModel] = noModelError
 	}
 	if v[FieldModel] == pickModelValue {
@@ -457,12 +448,6 @@ func agentFromValues(v map[string]string, choices map[string]providers.ModelChoi
 		def.GerenciaAgentes = slices.Contains(on, agentsGerencia)
 		def.GerenciaSemUsuario = slices.Contains(on, agentsGerSem)
 		def.ApagaAgentesSemUsuario = slices.Contains(on, agentsApaga)
-	}
-	if other := strings.TrimSpace(v[FieldOtherModel]); other != "" {
-		if err := agentdef.CheckModel(def.Backend, other); err != nil {
-			errs[FieldOtherModel] = err.Error()
-		}
-		def.Model = other
 	}
 	return def, errs, nameSpace != ""
 }
@@ -517,10 +502,6 @@ func (m *model) formDone(msg formDoneMsg) {
 		// A missing space named in the agent's name is the name's error.
 		if msg.fromName && errs[FieldSpace] != "" && errs[FieldName] == "" {
 			errs[FieldName], errs[FieldSpace] = errs[FieldSpace], ""
-		}
-		// A model error is Outro modelo's when that field gave the model.
-		if msg.otherModel && errs[FieldModel] != "" && errs[FieldOtherModel] == "" {
-			errs[FieldOtherModel], errs[FieldModel] = errs[FieldModel], ""
 		}
 		// An account error belongs to the select, whichever field gave the model.
 		if e := errs[FieldProvider]; e != "" && errs[FieldModel] == "" {
@@ -598,25 +579,25 @@ func (m *model) formScreen(w, h int) string {
 	return strings.Join(out, "\n")
 }
 
-// currentModelChoice picks, among the select options opts, the one of the
-// provider and model cur runs on, and the Outro modelo text that keeps a
-// model the account's list does not offer. def is the select's value when
-// nothing matches.
-func (m *model) currentModelChoice(cur *agentdef.Definition, opts []formOpt, def string) (sel, other string) {
+// currentModelChoice picks, among opts, the select value for the provider and
+// model cur runs on. A model the account's list does not offer (switched off,
+// or typed by hand in the YAML) is added as a "(atual)" option, so a save
+// keeps it. def is the select's value when cur has no model yet.
+func (m *model) currentModelChoice(cur *agentdef.Definition, opts []formOpt, def string) ([]formOpt, string) {
 	if cur.Model == "" && slices.ContainsFunc(opts, func(o formOpt) bool { return o.value == pickModelValue }) {
-		return pickModelValue, ""
+		return opts, pickModelValue
 	}
 	prov, backend := cur.EffectiveProvider(), cur.EffectiveBackend()
-	same := func(c providers.ModelChoice) bool { return c.Provider == prov && string(c.Kind) == backend }
 	for _, o := range opts {
-		if c, ok := m.formChoices[o.value]; ok && same(c) && c.Model == cur.Model {
-			return o.value, ""
+		if c, ok := m.formChoices[o.value]; ok && c.Provider == prov && string(c.Kind) == backend && c.Model == cur.Model {
+			return opts, o.value
 		}
 	}
-	for _, o := range opts {
-		if c, ok := m.formChoices[o.value]; ok && same(c) {
-			return o.value, cur.Model
-		}
+	if cur.Model == "" {
+		return opts, def
 	}
-	return def, cur.Model
+	c := providers.ModelChoice{Provider: prov, Kind: providers.Kind(backend), Model: cur.Model}
+	v := currentModelValue
+	m.formChoices[v] = c
+	return append(opts, formOpt{v, oneLine(cur.Model) + " (atual)"}), v
 }

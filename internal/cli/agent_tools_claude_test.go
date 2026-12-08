@@ -113,7 +113,7 @@ func TestClaudeTools_ManagerListsManagementTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := claudeRunnerFor(t, e, &recBus{}, "gerente")
-	if got := mcpToolNames(t, r); !slices.Equal(got, []string{"send_message", "list_agents", "create_agent", "update_agent", "delete_agent", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "ask_user"}) {
+	if got := mcpToolNames(t, r); !slices.Equal(got, []string{"send_message", "list_agents", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "ask_user"}) {
 		t.Fatalf("tools/list = %v", got)
 	}
 }
@@ -124,7 +124,7 @@ func TestClaudeTools_ManagerListsManagementTools(t *testing.T) {
 func managerTurn(t *testing.T, ti agenttools.TurnInfo) (*claudeEnv, string) {
 	t.Helper()
 	e := newClaudeEnv(t, cScen{Turns: []cTurn{{Steps: []cStep{
-		{Tool: "create_agent", Input: `{"name":"novo","instructions":"faça"}`},
+		{Tool: "create_agent", Input: `{"name":"novo","instructions":"faça","model":"claude-haiku-5-5"}`},
 		{Text: []string{"pronto"}},
 	}}}})
 	def := agentdef.Definition{Name: "gerente", Instructions: "Ajude.", Workdir: t.TempDir(),

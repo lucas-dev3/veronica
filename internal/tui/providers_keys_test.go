@@ -578,7 +578,7 @@ func TestProvidersPage_AddCodexWithKeyWithoutSuggestedFolder(t *testing.T) {
 }
 
 // The add form no longer offers extra models (the list comes from the
-// provider, from veronica's own list, or from Outro modelo in /new).
+// provider, from veronica's own list).
 func TestProvidersPage_AddForm_HasNoModelosExtras(t *testing.T) {
 	asciiRenderer(t)
 	m := openAdd(t, standardProviders(t), 100, 30)

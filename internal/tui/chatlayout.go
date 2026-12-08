@@ -523,6 +523,8 @@ func agentToolSummary(name, input string) (string, bool) {
 			return "apagou um agente", true
 		}
 		return "apagou o agente " + oneLine(in.Agent), true
+	case "list_models":
+		return "consultou a lista de modelos", true
 	case "list_spaces":
 		return "consultou a lista de espaços", true
 	case "create_space":

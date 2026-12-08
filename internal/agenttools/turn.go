@@ -64,6 +64,15 @@ type Patch struct {
 	FalaComAgentes, GerenciaAgentes                          *bool
 }
 
+// ModelInfo is one model an agent can be created or changed to run on, as
+// list_models shows it. Provider and Model together are the choice: pass both
+// to create_agent and update_agent. Hint says what the model suits; Note, when
+// set, says why it cannot run on this machine. The text fields come from
+// outside, so tools sanitize them before output.
+type ModelInfo struct {
+	Provider, Model, Label, Hint, Note string
+}
+
 // SpaceInfo is one item of list_spaces. The text fields come from outside,
 // so tools sanitize them before output; Agents and Spaces count what the
 // space holds directly.
@@ -94,6 +103,8 @@ type Bus interface {
 	// Delete removes the agent ref on behalf of caller, with its conversation
 	// when history is true, and returns the path it removed.
 	Delete(ctx context.Context, caller, ref string, history bool, t TurnInfo) (string, error)
+	// ListModels returns the models switched on, across the accounts.
+	ListModels() ([]ModelInfo, error)
 	// ListSpaces returns the spaces (at most 100) and the total.
 	ListSpaces(from string) ([]SpaceInfo, int, error)
 	// CreateSpace saves a new space on behalf of caller and returns its path.

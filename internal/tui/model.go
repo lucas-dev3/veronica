@@ -99,11 +99,6 @@ type Options struct {
 	// set Models means every model of every account is switched off: the
 	// select says so and the form saves nothing.
 	Models func() []providers.ModelChoice
-	// NoModelChoice is the account an agent gets when no model is switched
-	// on and Outro modelo names the model (its Model is ignored): the
-	// default account of the first kind that runs here. Nil means the
-	// built-in defaults (no provider, the api backend).
-	NoModelChoice func() providers.ModelChoice
 	// MCPServers lists the registered MCP accounts, read when
 	// the agent form opens. Nil or none: the form has no MCP field and
 	// /edit keeps the agent's mcp as saved.

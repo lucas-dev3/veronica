@@ -26,6 +26,7 @@ var catalog = []entry{
 	{"create_agent", manages, newCreateAgent},
 	{"update_agent", manages, newUpdateAgent},
 	{deleteAgentName, manages, newDeleteAgent},
+	{"list_models", manages, newListModels},
 	{"list_spaces", manages, newListSpaces},
 	{"create_space", manages, newCreateSpace},
 	{"update_space", manages, newUpdateSpace},

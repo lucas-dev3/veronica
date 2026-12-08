@@ -40,7 +40,7 @@ func js(t *testing.T, m map[string]any) json.RawMessage {
 func newCreate(b Bus) runTool { return newCreateAgent(managerDef, b) }
 
 func validCreate(name string) map[string]any {
-	return map[string]any{"name": name, "instructions": "faça X"}
+	return map[string]any{"name": name, "instructions": "faça X", "model": "claude-haiku-5-5"}
 }
 
 // MSG-44
@@ -155,7 +155,7 @@ func TestCreateAgent_DoesNotFilterAbovePowerOfCaller(t *testing.T) {
 	fb := &fakeBus{}
 	caller := agentdef.Definition{Name: "gerente", Tools: nil, Workdir: "/so/do/gerente", GerenciaAgentes: true}
 	in := map[string]any{
-		"name": "forte", "instructions": "x", "tools": []string{"shell", "write_file", "edit_file", "fetch_url"},
+		"name": "forte", "instructions": "x", "model": "claude-haiku-5-5", "tools": []string{"shell", "write_file", "edit_file", "fetch_url"},
 		"workdir": "/", "fala_com_agentes": false, "gerencia_agentes": true,
 	}
 	if _, err := newCreateAgent(caller, fb).Run(userCtx(1), js(t, in)); err != nil {

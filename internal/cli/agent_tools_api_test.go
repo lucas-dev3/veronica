@@ -141,7 +141,7 @@ func TestAPITools_ManagerGetsManagementTools(t *testing.T) {
 	def, _ := e.d.Agents.Load("gerente")
 	apiTurn(t, e, &recBus{}, "gerente", def, "oi")
 	got := specNames(e.fake.Requests[0].Tools)
-	if !slices.Equal(got, []string{"send_message", "list_agents", "create_agent", "update_agent", "delete_agent", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "ask_user"}) {
+	if !slices.Equal(got, []string{"send_message", "list_agents", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "ask_user"}) {
 		t.Fatalf("tools offered = %v", got)
 	}
 }
@@ -310,3 +310,5 @@ func TestClaudeTools_AgentToolCallsAreAudited(t *testing.T) {
 func (b *recBus) Ask(context.Context, string, []ask.Question, agenttools.TurnInfo) error {
 	return nil
 }
+
+func (b *recBus) ListModels() ([]agenttools.ModelInfo, error) { return nil, nil }

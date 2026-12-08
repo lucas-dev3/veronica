@@ -26,6 +26,7 @@ func (t updateAgent) Description() string {
 	return "Altera um agente existente da Veronica; só os campos informados mudam. " + manageWho(t.self) +
 		"Aceita as mesmas regras do formulário /new e pode renomear (name) e mover de espaço (space), levando a conversa junto. " +
 		"É recusada se o alvo estiver rodando, com mensagens na caixa de entrada, aberto em outra Veronica ou for você mesmo. " +
+		"Para trocar o modelo, chame list_models e escolha pela função do agente (leve e barato para tarefas simples, mais capaz para raciocínio difícil). " +
 		"Instruções de outros agentes que citam o nome antigo não são reescritas. Devolve o caminho do agente."
 }
 
@@ -37,9 +38,9 @@ func (updateAgent) Schema() json.RawMessage {
 		`"description":{"type":"string","description":"Nova descrição"},` +
 		`"responsabilidade":{"type":"string","description":"Nova responsabilidade (uma linha, até 120 caracteres)"},` +
 		`"instructions":{"type":"string","description":"Novas instruções"},` +
-		`"model":{"type":"string","description":"Novo modelo"},` +
+		`"model":{"type":"string","description":"Novo modelo, um de list_models, escolhido pela função do agente"},` +
 		`"workdir":{"type":"string","description":"Nova pasta de trabalho"},` +
-		`"provider":{"type":"string","description":"Nova conta (provedor)"},` +
+		`"provider":{"type":"string","description":"Conta (provider) do modelo, como em list_models"},` +
 		`"tools":{"type":"array","items":{"type":"string"},"description":"Nova lista completa de ferramentas"},` +
 		`"fala_com_agentes":{"type":"boolean","description":"Liga ou desliga send_message e list_agents"},` +
 		`"gerencia_agentes":{"type":"boolean","description":"Liga ou desliga create_agent, update_agent e delete_agent"}},` +
