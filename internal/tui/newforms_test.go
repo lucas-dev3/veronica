@@ -247,6 +247,7 @@ func TestNewAgentForm_FieldsAndOrder(t *testing.T) {
 		{FieldDescription, "Descrição", fText, true},
 		{FieldResponsabilidade, "Responsabilidade", fText, true},
 		{FieldModel, "Provedor / Modelo", fSelect, true},
+		{FieldEffort, "Raciocínio", fSelect, true},
 		{FieldTools, "Ferramentas", fChecks, true},
 		{FieldInstructions, "Instruções", fMulti, false},
 		{FieldWorkdir, "Pasta de trabalho", fText, true},
@@ -277,7 +278,7 @@ func TestNewAgentForm_FieldsAndOrder(t *testing.T) {
 		t.Errorf("space default %q, want the selected agent's space", sp.value)
 	}
 	// Ferramentas: every default tool, none checked (agent new's nil default).
-	tl := fm.fields[5]
+	tl := fm.fields[6]
 	var names []string
 	for _, o := range tl.opts {
 		names = append(names, o.value)

@@ -19,6 +19,7 @@ const (
 	FieldSpace            = "espaco"
 	FieldDescription      = "descricao"
 	FieldResponsabilidade = "responsabilidade"
+	FieldEffort           = "effort"
 	FieldModel            = "modelo"
 	// FieldProvider tags an error about the account (it does not exist, or is
 	// of another kind). It is shown on the Provedor / Modelo select.
@@ -185,6 +186,11 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 	m.formMCP = nil
 	kind, title := formAgent, agentFormTitle
 	nameVal, descVal, respVal, instrVal, workVal := "", "", "", "", ""
+	effortVal := ""
+	effortOpts := []formOpt{{"", defaultModel}}
+	for _, e := range agentdef.Efforts {
+		effortOpts = append(effortOpts, formOpt{e, e})
+	}
 	checkedTools := map[string]bool{}
 	checkedAgents := map[string]bool{agentsFala: true}
 	if cur != nil {
@@ -192,6 +198,7 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 		m.editPath = path
 		nameVal, descVal, respVal = cur.Name, cur.Description, cur.Responsabilidade
 		instrVal, workVal = cur.Instructions, cur.Workdir
+		effortVal = cur.Effort
 		for _, t := range cur.Tools {
 			checkedTools[t] = true
 		}
@@ -221,6 +228,7 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 		{key: FieldDescription, label: "Descrição", kind: fText, optional: true, value: descVal},
 		{key: FieldResponsabilidade, label: "Responsabilidade", kind: fText, optional: true, value: respVal, hint: "uma linha, até 120 caracteres"},
 		{key: FieldModel, label: "Provedor / Modelo", kind: fSelect, optional: true, opts: modelOpts, value: modelVal, hint: modelHint, dim: noModel},
+		{key: FieldEffort, label: "Raciocínio", kind: fSelect, optional: true, opts: effortOpts, value: effortVal, hint: "mais alto pensa mais e gasta mais; só no modo conta"},
 		// Nothing checked: the default of a new agent.
 		{key: FieldTools, label: "Ferramentas", kind: fChecks, optional: true, opts: toolOpts, checked: checkedTools, hint: "Espaço marca ou desmarca"},
 		{key: FieldInstructions, label: "Instruções", kind: fMulti, height: 5, value: instrVal},
@@ -433,6 +441,7 @@ func agentFromValues(v map[string]string, choices map[string]providers.ModelChoi
 		Provider:         c.Provider,
 		Backend:          string(c.Kind), // kinds are spelled like the backends
 		Model:            c.Model,
+		Effort:           v[FieldEffort],
 		Tools:            ts,
 		MCP:              mcp,
 		Workdir:          strings.TrimSpace(v[FieldWorkdir]),

@@ -50,15 +50,18 @@ type Sink interface {
 // (SanitizedEnv); the Runner sanitizes it again as a safeguard. Model and
 // System fall back to the agent definition. ExtraArgs is for tests.
 type Options struct {
-	Bin       string
-	Env       []string
-	Workdir   string
-	Model     string
-	System    string
-	ResumeID  string
-	Server    *mcpserver.Server
-	Sink      Sink
-	ExtraArgs []string
+	Bin      string
+	Env      []string
+	Workdir  string
+	Model    string
+	System   string
+	ResumeID string
+	// AppendSystem adds System to Claude Code's own system prompt instead of
+	// replacing it.
+	AppendSystem bool
+	Server       *mcpserver.Server
+	Sink         Sink
+	ExtraArgs    []string
 	// Now is the clock for message times and turn durations; nil = time.Now.
 	Now func() time.Time
 	// OnUsage gets the tokens and cost of a turn, once per result event, even
@@ -221,13 +224,20 @@ func (r *Runner) start(def agentdef.Definition) (*proc, error) {
 		}
 	}
 
-	cmd := exec.Command(r.o.Bin, r.args(def, cfg, resume, p.freshID)...)
-	cmd.Dir = first(r.o.Workdir, def.Workdir)
 	env := r.o.Env
 	if env == nil {
 		env = os.Environ()
 	}
-	cmd.Env = SanitizedEnv(env)
+	env = SanitizedEnv(env)
+	args := r.args(def, cfg, resume, p.freshID)
+	// Without this a resumed conversation keeps the system prompt recorded on
+	// its first turn, and edits to the agent are ignored.
+	if hasSnapshotFlag(r.o.Bin, env) {
+		args = append(args, "--system-prompt-snapshot", "off")
+	}
+	cmd := exec.Command(r.o.Bin, args...)
+	cmd.Dir = first(r.o.Workdir, def.Workdir)
+	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -273,7 +283,14 @@ func (r *Runner) args(def agentdef.Definition, cfg, resume, fresh string) []stri
 		"--setting-sources", "", "--disable-slash-commands",
 	}
 	if s := first(r.o.System, def.Instructions); s != "" {
-		a = append(a, "--system-prompt", s)
+		flag := "--system-prompt"
+		if r.o.AppendSystem {
+			flag = "--append-system-prompt"
+		}
+		a = append(a, flag, s)
+	}
+	if def.Effort != "" {
+		a = append(a, "--effort", def.Effort)
 	}
 	if m := first(r.o.Model, def.Model); m != "" {
 		a = append(a, "--model", m)

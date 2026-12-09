@@ -1,6 +1,7 @@
 package claudecode
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -93,6 +95,33 @@ func Version(ctx context.Context, bin string, env []string) (string, error) {
 		return "", fmt.Errorf("claude --version failed: %w", err)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// snapshotFlags remembers, per binary, whether its --help lists
+// --system-prompt-snapshot.
+var snapshotFlags sync.Map // bin -> bool
+
+// hasSnapshotFlag reports whether bin knows --system-prompt-snapshot: an
+// older claude refuses to start with a flag it does not know. A --help that
+// fails counts as no and is asked again next time.
+func hasSnapshotFlag(bin string, env []string) bool {
+	if v, ok := snapshotFlags.Load(bin); ok {
+		return v.(bool)
+	}
+	// Not run: it keeps only MaxStatusOutput bytes, and the help is longer.
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--help")
+	cmd.Env = env
+	ConfineProcess(cmd)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	has := bytes.Contains(out, []byte("--system-prompt-snapshot"))
+	snapshotFlags.Store(bin, has)
+	return has
 }
 
 // run executes bin with a timeout and returns its stdout, truncated to

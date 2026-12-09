@@ -254,6 +254,7 @@ func changedFields(old, next agentdef.Definition) []string {
 	add(old.Responsabilidade != next.Responsabilidade, "responsabilidade")
 	add(old.Instructions != next.Instructions, "instruções")
 	add(old.Model != next.Model, "modelo")
+	add(old.Effort != next.Effort, "nível de raciocínio")
 	add(old.Workdir != next.Workdir, "pasta de trabalho")
 	add(old.Provider != next.Provider, "conta")
 	add(!slices.Equal(old.Tools, next.Tools), "ferramentas")

@@ -221,13 +221,14 @@ func (h *baseHandle) runDef(ctx context.Context) (agentdef.Definition, *tools.Re
 }
 
 func (h *baseHandle) localDef() (agentdef.Definition, *tools.Registry) {
+	base := withProjectDoc(h.def)
 	reg := agentTools(h.d, h.def.Workdir)
 	var bus agenttools.Bus
 	if h.bus != nil {
 		bus = h.bus()
 	}
 	if bus == nil {
-		return withSkills(h.skillsHome, h.def, reg)
+		return withSkills(h.skillsHome, base, reg)
 	}
 	var all []tools.Tool
 	for _, n := range reg.Names() {
@@ -235,7 +236,7 @@ func (h *baseHandle) localDef() (agentdef.Definition, *tools.Registry) {
 		all = append(all, t)
 	}
 	all = append(all, agenttools.Tools(h.def, bus)...)
-	def := h.def
+	def := base
 	def.Tools = append(slices.Clone(h.def.Tools), agenttools.ExtraNames(h.def)...)
 	return withSkills(h.skillsHome, def, tools.NewRegistry(all...))
 }
@@ -377,7 +378,7 @@ func (h *claudeHandle) NewRunner(ctx context.Context) (r orchestrator.Runner, er
 
 	onUsage, onLimits := usageOpts(h.d, h.acct, h.def.Key(), h.def.Model)
 	runner := claudecode.NewRunner(claudecode.Options{
-		Bin: h.bin, Env: h.env, Workdir: h.def.Workdir, System: def.Instructions, Model: h.def.Model,
+		Bin: h.bin, Env: h.env, Workdir: h.def.Workdir, System: def.Instructions, AppendSystem: true, Model: h.def.Model,
 		ResumeID: m.ClaudeSessionID, Server: srv, Sink: h.d.Sessions,
 		OnUsage: onUsage, OnLimits: onLimits,
 	})
