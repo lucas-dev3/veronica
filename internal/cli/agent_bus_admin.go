@@ -2,12 +2,16 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/lucas-dev3/veronica/internal/agentdef"
 	"github.com/lucas-dev3/veronica/internal/agenttools"
+	"github.com/lucas-dev3/veronica/internal/audit"
 	"github.com/lucas-dev3/veronica/internal/orchestrator"
 	"github.com/lucas-dev3/veronica/internal/session"
 	"github.com/lucas-dev3/veronica/internal/tui"
@@ -121,7 +125,7 @@ func (b *busImpl) Update(_ context.Context, caller, ref string, patch agenttools
 	if err != nil {
 		return "", fieldErrorsText(err)
 	}
-	return b.alter(path, def)
+	return b.alterNoted(path, def, caller)
 }
 
 // Delete removes the agent ref on behalf of caller through ScreenDelete, so
@@ -159,7 +163,83 @@ func (b *busImpl) ScreenUpdate(path string, in agentdef.Definition) (string, err
 	if err != nil {
 		return "", err
 	}
-	return b.alter(path, def)
+	return b.alterNoted(path, def, "você")
+}
+
+// alterNoted is alter followed by the record of the update (noteUpdate): by
+// is who did it, "você" for the screen or the path of the calling agent.
+func (b *busImpl) alterNoted(path string, def agentdef.Definition, by string) (string, error) {
+	cur, loadErr := b.d.Agents.Load(path)
+	np, err := b.alter(path, def)
+	if err != nil {
+		return np, err
+	}
+	if loadErr == nil {
+		b.noteUpdate(path, np, by, changedFields(cur, def))
+	}
+	return np, nil
+}
+
+// noteUpdate records that the agent now at np, which was at path, was
+// updated, in its conversation (and so in the central logs) and in the audit
+// log: "agente atualizado em dd/mm/aaaa às hh:mm por <quem>: <campos>". Only
+// the names of the fields appear, never their content. Nothing changed, no
+// record. A failure of the permanent record is told in the conversation.
+func (b *busImpl) noteUpdate(path, np, by string, fields []string) {
+	if len(fields) == 0 {
+		return
+	}
+	at := time.Now()
+	if b.now != nil {
+		at = b.now()
+	}
+	text := fmt.Sprintf("agente atualizado em %s às %s por %s: %s", at.Format("02/01/2006"), at.Format("15:04"), by, strings.Join(fields, ", "))
+	from := ""
+	if np != path {
+		text += fmt.Sprintf(" (movido de %s para %s)", path, np)
+		from = path
+	}
+	_ = b.mgr.Note(np, text) // the agent is listed once Alter returns
+	if b.audit == nil {
+		return
+	}
+	l, err := b.audit()
+	if err == nil {
+		input, _ := json.Marshal(struct {
+			By     string   `json:"by"`
+			Fields []string `json:"fields"`
+			From   string   `json:"from,omitempty"`
+		}{by, fields, from})
+		err = l.Record(audit.Entry{Time: at, Agent: np, Tool: "agent_updated", Input: input, Allowed: true, Result: text})
+	}
+	if err != nil {
+		_ = b.mgr.Note(np, "o registro permanente da atualização não foi gravado: "+strings.ReplaceAll(err.Error(), "\n", " "))
+	}
+}
+
+// changedFields names, in the order of the /edit form, what differs between
+// the saved agent and the one being saved.
+func changedFields(old, next agentdef.Definition) []string {
+	var out []string
+	add := func(changed bool, name string) {
+		if changed {
+			out = append(out, name)
+		}
+	}
+	add(old.Name != next.Name, "nome")
+	add(old.Space != next.Space, "espaço")
+	add(old.Description != next.Description, "descrição")
+	add(old.Responsabilidade != next.Responsabilidade, "responsabilidade")
+	add(old.Instructions != next.Instructions, "instruções")
+	add(old.Model != next.Model, "modelo")
+	add(old.Workdir != next.Workdir, "pasta de trabalho")
+	add(old.Provider != next.Provider, "conta")
+	add(!slices.Equal(old.Tools, next.Tools), "ferramentas")
+	add(!slices.Equal(old.MCP, next.MCP), "servidores MCP")
+	add(old.EffectiveFala() != next.EffectiveFala(), "fala com agentes")
+	add(old.GerenciaAgentes != next.GerenciaAgentes, "gerencia agentes")
+	add(old.ApagaAgentesSemUsuario != next.ApagaAgentesSemUsuario, "apaga agentes sem pedido")
+	return out
 }
 
 // alter saves def over the agent at path through Manager.Alter and words the

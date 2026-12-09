@@ -164,7 +164,7 @@ func screenManager(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveSour
 	mo.Mover = agentMover(bd)
 	mo.Questions = bd.Sessions
 	mgr = orchestrator.New(mo)
-	bus = &busImpl{d: bd, mgr: mgr}
+	bus = &busImpl{d: bd, mgr: mgr, audit: backend.(*orchBackend).audit.get}
 	return mgr, agents, closeAudit
 }
 
