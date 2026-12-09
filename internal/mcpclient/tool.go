@@ -61,9 +61,14 @@ type Caller interface {
 // allowed tools left out for a name that is too long or repeated, or for an
 // unusable schema.
 func Adapt(server string, remote []*mcp.Tool, c Caller) (out []tools.Tool, skipped []string) {
+	return adapt(server, AtlassianReadTools, remote, c)
+}
+
+// adapt is Adapt for the allowed list of any service.
+func adapt(server string, allowed []string, remote []*mcp.Tool, c Caller) (out []tools.Tool, skipped []string) {
 	seen := map[string]bool{}
 	for _, t := range remote {
-		if t == nil || t.Annotations == nil || !t.Annotations.ReadOnlyHint || !slices.Contains(AtlassianReadTools, t.Name) {
+		if t == nil || t.Annotations == nil || !t.Annotations.ReadOnlyHint || !slices.Contains(allowed, t.Name) {
 			continue
 		}
 		name := server + "__" + t.Name
@@ -80,7 +85,7 @@ func Adapt(server string, remote []*mcp.Tool, c Caller) (out []tools.Tool, skipp
 
 // missing names the tools of AtlassianReadTools that remote does not offer
 // with readOnlyHint, in the list's order. It never adds a name to the list.
-func missing(remote []*mcp.Tool) []string {
+func missing(allowed []string, remote []*mcp.Tool) []string {
 	offered := map[string]bool{}
 	for _, t := range remote {
 		if t != nil && t.Annotations != nil && t.Annotations.ReadOnlyHint {
@@ -88,7 +93,7 @@ func missing(remote []*mcp.Tool) []string {
 		}
 	}
 	var out []string
-	for _, n := range AtlassianReadTools {
+	for _, n := range allowed {
 		if !offered[n] {
 			out = append(out, n)
 		}

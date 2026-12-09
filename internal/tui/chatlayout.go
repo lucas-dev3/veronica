@@ -286,7 +286,11 @@ func (m *model) chatGeomNow() chatGeom {
 
 // chatGeomAt is the geometry at w x h with the text now typed.
 func (m *model) chatGeomAt(w, h int) chatGeom {
-	return chatGeometryRows(w, h, len(m.layout(chatInputTextW(w, h))), len(m.askPanel(w, h)))
+	g := chatGeometryRows(w, h, len(m.layout(chatInputTextW(w, h))), len(m.askPanel(w, h)))
+	if m.sideOff {
+		hideSide(&g)
+	}
+	return g
 }
 
 // chatName is the agent's short name, sanitized.
@@ -908,7 +912,7 @@ func (m *model) chatInputText(rows []rowSpan, w, n int) []string {
 		var text string
 		if i == at {
 			c := min(max(cur, r.start), r.end)
-			text = renderInput(oneLine(string(m.input[r.start:c])), oneLine(string(m.input[c:r.end])), w-2)
+			text = renderInput(oneLine(string(m.input[r.start:c])), oneLine(string(m.input[c:r.end])), w-2, m.caretGlyph())
 		} else {
 			text = fit(oneLine(string(m.input[r.start:r.end])), w-2)
 		}
@@ -954,9 +958,9 @@ func (m *model) chatInputRow(w int) string {
 	}
 	var text []seg
 	if len(m.input) > 0 {
-		text = []seg{{renderInput(left, right, textW), lipgloss.NewStyle()}}
+		text = []seg{{renderInput(left, right, textW, m.caretGlyph()), lipgloss.NewStyle()}}
 	} else if textW > 0 {
-		text = []seg{{"▏", lipgloss.NewStyle()}, {fit(m.placeholder(), textW-1), m.th.Muted}}
+		text = []seg{{m.caretGlyph(), lipgloss.NewStyle()}, {fit(m.placeholder(), textW-1), m.th.Muted}}
 	}
 	segs := append([]seg{prompt}, text...)
 	if len(chips) > 0 {

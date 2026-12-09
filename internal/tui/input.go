@@ -216,21 +216,21 @@ func (m *model) inputParts() (left, right string) {
 // renderInput lays the text and the cursor out in exactly w cells: all of it
 // when it fits; otherwise the window around the cursor, with "…" where the
 // text is cut.
-func renderInput(left, right string, w int) string {
+func renderInput(left, right string, w int, caret string) string {
 	if w <= 0 {
 		return ""
 	}
 	if right == "" {
-		return fitTail(left+"▏", w)
+		return fitTail(left+caret, w)
 	}
 	lw, rw := lipgloss.Width(left), lipgloss.Width(right)
 	if lw+1+rw <= w {
-		return fit(left+"▏"+right, w)
+		return fit(left+caret+right, w)
 	}
 	keepR := min(rw, (w-1)/2)
 	keepL := min(lw, w-1-keepR)
 	keepR = min(rw, w-1-keepL)
-	return fit(strings.TrimRight(fitTail(left, keepL), " ")+"▏"+strings.TrimRight(fit(right, keepR), " "), w)
+	return fit(strings.TrimRight(fitTail(left, keepL), " ")+caret+strings.TrimRight(fit(right, keepR), " "), w)
 }
 
 // rowSpan is one screen row of the typed text: the runes [start, end). A

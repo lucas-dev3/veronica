@@ -88,7 +88,7 @@ func TestInput_HomeEndStillScrollWithAnEmptyPrompt(t *testing.T) {
 
 // The cursor is drawn where it is, and the line keeps its width.
 func TestInput_RenderInputKeepsTheCursorVisibleInExactWidth(t *testing.T) {
-	if got := renderInput("ab", "cd", 10); strings.TrimRight(got, " ") != "ab▏cd" || lipgloss.Width(got) != 10 {
+	if got := renderInput("ab", "cd", 10, drawnCaret); strings.TrimRight(got, " ") != "ab▏cd" || lipgloss.Width(got) != 10 {
 		t.Errorf("fits: %q", got)
 	}
 	for _, c := range []struct{ l, r string }{
@@ -98,7 +98,7 @@ func TestInput_RenderInputKeepsTheCursorVisibleInExactWidth(t *testing.T) {
 		{"abc", ""},
 	} {
 		for _, w := range []int{1, 2, 3, 5, 8, 20} {
-			got := renderInput(c.l, c.r, w)
+			got := renderInput(c.l, c.r, w, drawnCaret)
 			if lipgloss.Width(got) != w {
 				t.Errorf("w=%d: width %d for %q", w, lipgloss.Width(got), got)
 			}

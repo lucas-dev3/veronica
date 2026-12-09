@@ -1,5 +1,7 @@
 package tui
 
+import "fmt"
+
 // Dashboard thresholds and fixed heights. Below the thresholds the main
 // view is the compact agent list (agentsView).
 const (
@@ -86,6 +88,25 @@ func computeLayout(w, h int) dashLayout {
 // stop while a page covers the dashboard and start again when it closes.
 func (m *model) useDashboard(w, h int) bool {
 	return m.mode == modeList && m.pane == paneAgents && w >= dashMinWidth && h >= dashMinHeight
+}
+
+// togglePanel is /panel and Ctrl+B: the column of the conversation when one
+// is open, the logs and results of the dashboard otherwise.
+func (m *model) togglePanel() {
+	if m.mode == modeChat {
+		m.toggleSide()
+		return
+	}
+	if m.sized && (m.width < dashMinWidth || m.height < dashMinHeight) {
+		m.setStatus(fmt.Sprintf("logs e resultados só aparecem em telas de %dx%d ou mais", dashMinWidth, dashMinHeight), false)
+		return
+	}
+	m.dashOff = !m.dashOff
+	if m.dashOff {
+		m.setStatus("logs e resultados escondidos", false)
+		return
+	}
+	m.setStatus("logs e resultados visíveis", false)
 }
 
 // mascotFits reports whether a w x h dashboard is large enough for the

@@ -20,8 +20,8 @@ import (
 	"github.com/lucas-dev3/veronica/internal/safefile"
 )
 
-// AtlassianURL is the only server URL accepted: scopes and tool filter are
-// specific to it.
+// AtlassianURL is the only URL of an Atlassian entry: scopes and tool filter
+// are specific to it.
 const AtlassianURL = "https://mcp.atlassian.com/v2/mcp"
 
 // ServiceName is the service a server URL belongs to, as shown to the user;
@@ -36,7 +36,16 @@ func ServiceName(url string) string {
 // Server is one entry of mcp.yaml. It holds no secrets.
 type Server struct {
 	Name string `yaml:"nome"`
+	Kind string `yaml:"tipo,omitempty"` // "" (Atlassian) or KindGrafana
 	URL  string `yaml:"url"`
+}
+
+// Service is the service of the entry, as shown to the user.
+func (s Server) Service() string {
+	if s.Kind == KindGrafana {
+		return "Grafana"
+	}
+	return ServiceName(s.URL)
 }
 
 // Servers reads and writes the list of servers kept at Path.
@@ -140,8 +149,17 @@ func validate(srv Server, others []Server) error {
 	if !agentdef.ValidMCPName(srv.Name) {
 		return fmt.Errorf("nome inválido %q (use letras, números e hífen, até 40)", srv.Name)
 	}
-	if srv.URL != AtlassianURL {
-		return fmt.Errorf("URL não aceita; a única aceita é %s", AtlassianURL)
+	switch srv.Kind {
+	case "":
+		if srv.URL != AtlassianURL {
+			return fmt.Errorf("URL não aceita; a única aceita é %s", AtlassianURL)
+		}
+	case KindGrafana:
+		if u, err := GrafanaURL(srv.URL); err != nil || u != srv.URL {
+			return errors.New("endereço do Grafana inválido")
+		}
+	default:
+		return fmt.Errorf("tipo desconhecido %q", srv.Kind)
 	}
 	if slices.ContainsFunc(others, func(e Server) bool { return strings.EqualFold(e.Name, srv.Name) }) {
 		return fmt.Errorf("o servidor %q já existe", srv.Name)

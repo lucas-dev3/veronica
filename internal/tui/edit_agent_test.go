@@ -243,7 +243,7 @@ func openChatPage(t *testing.T, f *fakeOrch, o Options) tea.Model {
 // worded for it; the list's menu keeps all of them.
 func TestPageCommands_ChatMenuListsOnlyTheAgentsCommands(t *testing.T) {
 	got := labels(commandSuggestionsIn("/", true))
-	want := []string{"/agents", "/stop", "/delete", "/clear", "/edit", "/move <espaço|->", "/logs", "/help", "/quit"}
+	want := []string{"/agents", "/stop", "/delete", "/clear", "/edit", "/panel", "/move <espaço|->", "/logs", "/help", "/quit"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("chat menu %v, want %v", got, want)
 	}

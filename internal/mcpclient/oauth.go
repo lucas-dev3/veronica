@@ -29,6 +29,10 @@ type Client struct {
 	TokensPath string
 	HTTP       *http.Client
 
+	// grafanaCommand replaces the lookup of mcp-grafana; set only by this
+	// package's tests.
+	grafanaCommand func() (string, []string, error)
+
 	// endpoint replaces the server URL; set only by this package's tests,
 	// whose fake servers cannot live at AtlassianURL.
 	endpoint string
@@ -152,6 +156,9 @@ func (c *Client) Login(ctx context.Context, name string, showURL func(url string
 	c.inflight.Add(1)
 	defer c.inflight.Done()
 	srv, endpoint, err := c.lookup(name)
+	if err == nil && srv.Kind == KindGrafana {
+		err = fmt.Errorf("mcp: %s usa um token, não o login no navegador", name)
+	}
 	if err != nil {
 		return err
 	}

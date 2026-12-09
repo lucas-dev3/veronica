@@ -9,13 +9,13 @@ import (
 
 func TestServers_OnlyAtlassian(t *testing.T) {
 	s := Servers{Path: filepath.Join(t.TempDir(), "mcp.yaml")}
-	if s.Add(Server{"x", "https://example.com/mcp"}) == nil {
+	if s.Add(Server{Name: "x", URL: "https://example.com/mcp"}) == nil {
 		t.Fatal("outra URL aceita")
 	}
-	if err := s.Add(Server{"atlassian", AtlassianURL}); err != nil {
+	if err := s.Add(Server{Name: "atlassian", URL: AtlassianURL}); err != nil {
 		t.Fatal(err)
 	}
-	if s.Add(Server{"atlassian", AtlassianURL}) == nil {
+	if s.Add(Server{Name: "atlassian", URL: AtlassianURL}) == nil {
 		t.Fatal("nome repetido aceito")
 	}
 }
@@ -27,7 +27,7 @@ func TestServers_ListAddRemove(t *testing.T) {
 		t.Fatalf("arquivo ausente: %v %v", l, err)
 	}
 	for _, n := range []string{"atlassian", "outro-site"} {
-		if err := s.Add(Server{n, AtlassianURL}); err != nil {
+		if err := s.Add(Server{Name: n, URL: AtlassianURL}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -42,7 +42,7 @@ func TestServers_ListAddRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	l, err := s.List()
-	if err != nil || len(l) != 1 || l[0] != (Server{"outro-site", AtlassianURL}) {
+	if err != nil || len(l) != 1 || l[0] != (Server{Name: "outro-site", URL: AtlassianURL}) {
 		t.Fatalf("lista: %v %v", l, err)
 	}
 	if s.Remove("atlassian") == nil {
@@ -53,7 +53,7 @@ func TestServers_ListAddRemove(t *testing.T) {
 func TestServers_InvalidName(t *testing.T) {
 	s := Servers{Path: filepath.Join(t.TempDir(), "mcp.yaml")}
 	for _, n := range []string{"", "../x", "Com Espaço"} {
-		if s.Add(Server{n, AtlassianURL}) == nil {
+		if s.Add(Server{Name: n, URL: AtlassianURL}) == nil {
 			t.Errorf("nome %q aceito", n)
 		}
 	}
@@ -77,7 +77,7 @@ func TestServers_InvalidFile(t *testing.T) {
 		if _, err := s.List(); err == nil {
 			t.Errorf("%s: List aceitou", name)
 		}
-		if s.Add(Server{"b", AtlassianURL}) == nil {
+		if s.Add(Server{Name: "b", URL: AtlassianURL}) == nil {
 			t.Errorf("%s: Add sobrescreveu", name)
 		}
 		if got, _ := os.ReadFile(path); string(got) != data {
@@ -88,10 +88,10 @@ func TestServers_InvalidFile(t *testing.T) {
 
 func TestServers_UppercaseName(t *testing.T) {
 	s := Servers{Path: filepath.Join(t.TempDir(), "mcp.yaml")}
-	if err := s.Add(Server{"Metro", AtlassianURL}); err != nil {
+	if err := s.Add(Server{Name: "Metro", URL: AtlassianURL}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Add(Server{"metro", AtlassianURL}); err == nil || !strings.Contains(err.Error(), "já existe") {
+	if err := s.Add(Server{Name: "metro", URL: AtlassianURL}); err == nil || !strings.Contains(err.Error(), "já existe") {
 		t.Fatalf("mesmo nome em outra caixa: %v", err)
 	}
 	if ServiceName(AtlassianURL) != "Atlassian" || ServiceName("https://example.com") != "" {
@@ -102,7 +102,7 @@ func TestServers_UppercaseName(t *testing.T) {
 func TestServers_Rename(t *testing.T) {
 	s := Servers{Path: filepath.Join(t.TempDir(), "mcp.yaml")}
 	for _, n := range []string{"metro", "pontoverde"} {
-		if err := s.Add(Server{n, AtlassianURL}); err != nil {
+		if err := s.Add(Server{Name: n, URL: AtlassianURL}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -110,7 +110,7 @@ func TestServers_Rename(t *testing.T) {
 		t.Fatal(err)
 	}
 	l, err := s.List()
-	if err != nil || len(l) != 2 || l[0] != (Server{"Metro", AtlassianURL}) {
+	if err != nil || len(l) != 2 || l[0] != (Server{Name: "Metro", URL: AtlassianURL}) {
 		t.Fatalf("lista: %v %v", l, err)
 	}
 	if err := s.Rename("Metro", "PontoVerde"); err == nil || !strings.Contains(err.Error(), "já existe") {
@@ -140,7 +140,7 @@ func TestClient_RenameRefusedLeavesBoth(t *testing.T) {
 	f := newFake(t)
 	c := newTestClient(t, f, t.TempDir())
 	login(t, f, c)
-	if err := c.Servers.Add(Server{"outra", AtlassianURL}); err != nil {
+	if err := c.Servers.Add(Server{Name: "outra", URL: AtlassianURL}); err != nil {
 		t.Fatal(err)
 	}
 	servers, _ := os.ReadFile(c.Servers.Path)

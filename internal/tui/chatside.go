@@ -61,6 +61,35 @@ func sideRows(g *chatGeom) {
 	}
 }
 
+// hideSide gives the column of g back to the conversation box.
+func hideSide(g *chatGeom) {
+	if g.sideW == 0 {
+		return
+	}
+	g.sideW, g.ctxH, g.memH, g.costH = 0, 0, 0, 0
+	g.convW, g.cw = g.w, g.w-3
+}
+
+// toggleSide is /panel and Ctrl+B in the conversation: it hides or shows the column until
+// Veronica closes. A screen too narrow for the column changes nothing.
+func (m *model) toggleSide() {
+	if m.sized && m.width < chatSideMinW {
+		m.setStatus(fmt.Sprintf("o painel lateral só aparece com %d colunas ou mais", chatSideMinW), false)
+		return
+	}
+	m.sideOff = !m.sideOff
+	// The message area changed width, as on a resize.
+	m.clampChat()
+	if m.chatOff > 0 {
+		m.markLive()
+	}
+	if m.sideOff {
+		m.setStatus("painel lateral escondido", false)
+		return
+	}
+	m.setStatus("painel lateral visível", false)
+}
+
 // chatSide is the right column of g: exactly g.convH rows of g.sideW cells
 // (nothing without a column).
 func (m *model) chatSide(g chatGeom) []string {

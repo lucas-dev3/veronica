@@ -28,6 +28,14 @@ const (
 // compact agent list, or the page a command opened: Execuções, Logs, Ajuda,
 // Espaços, Provedores), the status row and the prompt.
 func (m *model) View() string {
+	if m.term == nil {
+		return m.screen()
+	}
+	return m.term.place(m.screen())
+}
+
+// screen is the view with the inputs' cursor still in the text.
+func (m *model) screen() string {
 	w, h := m.width, m.height
 	if !m.sized {
 		w, h = defaultWidth, defaultHeight
@@ -233,7 +241,7 @@ func (m *model) promptLine(w int) string {
 	p := "> "
 	left, right := m.inputParts()
 	pw := min(w, lipgloss.Width(p))
-	return m.th.Bold.Render(fit(p, pw)) + renderInput(left, right, w-pw)
+	return m.th.Bold.Render(fit(p, pw)) + renderInput(left, right, w-pw, m.caretGlyph())
 }
 
 // agentsView is the compact agent list (the main view below the dashboard

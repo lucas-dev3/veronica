@@ -173,7 +173,7 @@ func TestTUIOptions_CreateSpaceChecksLikeSpaceNew(t *testing.T) {
 		t.Error("space with a bad workdir created")
 	}
 	// Without a registry the models are the built-in accounts'.
-	if m := opts.Models(); len(m) == 0 || m[0].Provider != "claude" || m[0].Model != "" || m[0].Kind != providers.KindClaudeCode {
+	if m := opts.Models(); len(m) == 0 || m[0].Provider != "claude" || m[0].Model == "" || m[0].Kind != providers.KindClaudeCode {
 		t.Fatalf("models %+v", m)
 	}
 }
@@ -272,8 +272,8 @@ func TestTUIOptions_ModelsStartOnTheMarkedDefaultAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := tuiOptions(e.d).Models()
-	if got[0].Provider != "trabalho" || got[0].Model != "" || got[0].Kind != providers.KindClaudeCode {
-		t.Fatalf("first %+v, want the Trabalho default choice", got[0])
+	if got[0].Provider != "trabalho" || got[0].Model == "" || got[0].Kind != providers.KindClaudeCode {
+		t.Fatalf("first %+v, want a Trabalho choice", got[0])
 	}
 	if len(got) != len(reg.Catalog()) {
 		t.Fatalf("choices lost: %d vs %d", len(got), len(reg.Catalog()))
@@ -285,8 +285,8 @@ func TestTUIOptions_ModelsStartOnTheMarkedDefaultAccount(t *testing.T) {
 	}
 }
 
-// With an account paid per use, /new starts on the default model, not on the
-// first and most expensive of the list.
+// With an account paid per use, /new lists the default model first, not the
+// most expensive one.
 func TestTUIOptions_APIAccountStartsOnTheDefaultModel(t *testing.T) {
 	e := newEnv(t)
 	e.d.LookPath = func(string) (string, error) { return "", errors.New("nope") }

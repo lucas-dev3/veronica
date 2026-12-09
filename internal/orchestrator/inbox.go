@@ -40,6 +40,9 @@ type Message struct {
 	// recipient is told to answer, and its final text is sent back when it
 	// does not. A result or a notice has it false.
 	ExpectsReply bool
+	// Failed marks the notice that the sender's turn stopped without doing
+	// what the recipient asked. Set by the Manager only.
+	Failed bool
 }
 
 // inboxState is the messaging part of an agent, embedded in agent and, like
@@ -224,7 +227,11 @@ func deliveryTurn(msgs []Message) agenttools.TurnInfo {
 func composeDelivery(msgs []Message) string {
 	parts := make([]string, len(msgs))
 	for i, msg := range msgs {
-		parts[i] = deliveryHeaderPrefix + msg.From + " — não é o usuário]\n" + msg.Text + "\n" + replyNote(msg.From, msg.ExpectsReply)
+		note := replyNote(msg.From, msg.ExpectsReply)
+		if msg.Failed {
+			note = failureNote(msg.From)
+		}
+		parts[i] = deliveryHeaderPrefix + msg.From + " — não é o usuário]\n" + msg.Text + "\n" + note
 	}
 	return strings.Join(parts, "\n\n")
 }
@@ -240,6 +247,27 @@ func replyNote(from string, expectsReply bool) string {
 		". Se o usuário aguarda esse resultado, responda a ele em linguagem natural, com as suas palavras, sem copiar a mensagem.)"
 }
 
+// failureNote is the line under a notice that from stopped.
+func failureNote(from string) string {
+	return "(" + from + " parou sem concluir o que você pediu. Avise o usuário agora, em linguagem natural: " +
+		"quem parou, o que ficou sem fazer e o motivo, e pergunte como seguir. Não reenvie o pedido antes de o " +
+		"usuário responder. Se foi outro agente que pediu isso a você, avise-o com send_message (expectsReply false).)"
+}
+
+// failedLocked tells each of to that a's turn stopped, and why. The notice
+// is delivered even at the hop limit (the recipient can then send nothing
+// further, so it cannot loop); another refusal (stopped chain, full
+// inbox...) is noted in a's transcript.
+func (m *Manager) failedLocked(a *agent, to []string, reason string) {
+	for _, dest := range to {
+		err := m.deliverLocked(Message{From: a.def.Key(), To: dest, Text: capRunes(reason, maxRelayRunes),
+			Chains: a.turnInfo.Chains, Hops: min(a.turnInfo.Hops+1, MaxHops), Failed: true})
+		if err != nil {
+			a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: "aviso a " + dest + " não entregue: " + err.Error()})
+		}
+	}
+}
+
 // relayLocked sends the final text of a's finished delivery turn to each
 // sender that expected a reply and got none from a send_message, as a
 // message that expects no reply, one hop further. A refusal (hop limit,
@@ -247,6 +275,7 @@ func replyNote(from string, expectsReply bool) string {
 func (m *Manager) relayLocked(a *agent) {
 	text := strings.TrimSpace(a.finalText)
 	if text == "" {
+		m.failedLocked(a, a.awaiting(), "terminei sem responder")
 		return
 	}
 	if r := []rune(text); len(r) > maxRelayRunes {

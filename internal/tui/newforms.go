@@ -85,8 +85,12 @@ const (
 	// one dimmed option no agent can be created with.
 	noModelValue = "-" // never a choiceValue (those hold a "/")
 	noModelLabel = "(nenhum modelo ligado)"
-	noModelHint  = "sem modelos; adicione uma conta ou ligue modelos em /providers"
-	noModelError = "sem modelos; adicione uma conta ou ligue modelos em /providers ou preencha Outro modelo"
+	// The model select before the user picks: no agent is saved with it.
+	pickModelValue = "?" // never a choiceValue
+	pickModelLabel = "(selecione um modelo)"
+	pickModelError = "selecione o modelo do agente"
+	noModelHint    = "sem modelos; adicione uma conta ou ligue modelos em /providers"
+	noModelError   = "sem modelos; adicione uma conta ou ligue modelos em /providers ou preencha Outro modelo"
 )
 
 // formDoneMsg is the outcome of a form save run off Update: the path
@@ -103,8 +107,8 @@ type formDoneMsg struct {
 }
 
 // openAgentForm shows the /new form. The space defaults to the space of the
-// selected agent or header; the model to the first choice of
-// Options.Models, or a single "(padrão)" without it. When Options.Models
+// selected agent or header. The model starts unpicked, to be chosen among
+// Options.Models (a single "(padrão)" without it). When Options.Models
 // gives no choice (every model of every account switched off) the select
 // holds one dimmed option: the save is refused unless Outro modelo names
 // the model, which then runs on Options.NoModelChoice's account.
@@ -161,14 +165,11 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 		m.formChoices[""] = providers.ModelChoice{}
 		modelOpts = []formOpt{{"", defaultModel}}
 	}
-	// The first choice that can run here, else the first one (noted).
-	modelVal := modelOpts[0].value
-	for _, o := range modelOpts {
-		if m.modelNotes[o.value] == "" {
-			modelVal = o.value
-			break
-		}
+	// With real choices the user must pick one: nothing is preselected.
+	if len(choices) > 0 {
+		modelOpts = append([]formOpt{{pickModelValue, pickModelLabel}}, modelOpts...)
 	}
+	modelVal := modelOpts[0].value
 	var toolOpts []formOpt
 	for _, n := range tools.DefaultNames() {
 		toolOpts = append(toolOpts, formOpt{n, n})
@@ -360,7 +361,12 @@ func (m *model) submitForm() tea.Cmd {
 func (m *model) formTitle() string {
 	switch m.formKind {
 	case formMCP:
-		if m.mcpRenaming != "" {
+		switch {
+		case m.mcpForm == mcpFormGrafana:
+			return mcpGrafanaTitle
+		case m.mcpForm == mcpFormToken:
+			return mcpTokenTitle + " · " + oneLine(m.mcpTokenFor)
+		case m.mcpRenaming != "":
 			return mcpRenameTitle
 		}
 		return mcpAddTitle
@@ -411,6 +417,9 @@ func agentFromValues(v map[string]string, choices map[string]providers.ModelChoi
 	if v[FieldModel] == noModelValue && strings.TrimSpace(v[FieldOtherModel]) == "" {
 		// No model is switched on: only Outro modelo can give one.
 		errs[FieldModel] = noModelError
+	}
+	if v[FieldModel] == pickModelValue {
+		errs[FieldModel] = pickModelError
 	}
 	c := choices[v[FieldModel]]
 	var ts []string
@@ -579,6 +588,7 @@ func (m *model) formScreen(w, h int) string {
 	bodyH := max(0, h-len(top)-len(bottom))
 	out := make([]string, 0, h)
 	out = append(out, top...)
+	m.form.caret = m.caretGlyph()
 	out = append(out, padLines(m.form.view(w, bodyH, m.th), w, bodyH)...)
 	out = append(out, bottom...)
 	return strings.Join(out, "\n")
@@ -589,6 +599,9 @@ func (m *model) formScreen(w, h int) string {
 // model the account's list does not offer. def is the select's value when
 // nothing matches.
 func (m *model) currentModelChoice(cur *agentdef.Definition, opts []formOpt, def string) (sel, other string) {
+	if cur.Model == "" && slices.ContainsFunc(opts, func(o formOpt) bool { return o.value == pickModelValue }) {
+		return pickModelValue, ""
+	}
 	prov, backend := cur.EffectiveProvider(), cur.EffectiveBackend()
 	same := func(c providers.ModelChoice) bool { return c.Provider == prov && string(c.Kind) == backend }
 	for _, o := range opts {

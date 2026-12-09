@@ -94,6 +94,7 @@ Comandos (digite na linha de baixo e dê Enter):
                              cria, executa, mostra, para ou apaga um fluxo
     /help                    mostra os comandos e as teclas (digite `/` para ver as sugestões)
     /sound                   liga ou desliga o som de término
+    /panel                   mostra ou esconde a coluna lateral (também Ctrl+B): na lista, logs e resultados; na conversa, Contexto, Memória e Custo
     /update                  procura uma versão nova e atualiza
     /quit                    sai da Veronica
 
@@ -265,7 +266,7 @@ Duas ferramentas, oferecidas nos dois modos (conta Claude e API):
 - `send_message`: manda um texto a um agente, pelo caminho completo (`empresa/financeiro/analista`) ou pelo nome curto, se só houver um agente com ele. Nome curto ambíguo, agente desconhecido, texto vazio, texto com mais de 8000 caracteres e mensagem para si mesmo voltam como erro ao remetente. O remetente é sempre o agente que chamou a ferramenta: a Veronica o preenche, e o texto entregue diz que veio de um agente, não de você.
 - `list_agents`: lista até 100 agentes, com caminho, espaço, responsabilidade e estado.
 
-`send_message` tem o campo `expectsReply` (padrão `true`). Com `true`, o destinatário é avisado de que deve responder: com `send_message` para o remetente, ou terminando o turno com a resposta em texto. Se ele não usar `send_message` para o remetente, a Veronica envia o texto final do turno dele (o que ele escreveu depois da última chamada de ferramenta) ao remetente, como uma mensagem que não espera resposta, contando mais um salto. Com `false` (resultado, resposta ou aviso) o destinatário é avisado de que não deve responder ao remetente e, se o usuário aguarda o resultado, deve responder ao usuário em linguagem natural, com as palavras dele. Se o repasse for recusado (teto de saltos, cadeia parada, caixa cheia), o chat do destinatário registra `resposta a <remetente> não entregue`. Turno que falhou, foi interrompido ou terminou sem texto não repassa nada. A cadeia de comando ("você responde ao gerente") é escrita nas instruções dos agentes: não existe campo para isso.
+`send_message` tem o campo `expectsReply` (padrão `true`). Com `true`, o destinatário é avisado de que deve responder: com `send_message` para o remetente, ou terminando o turno com a resposta em texto. Se ele não usar `send_message` para o remetente, a Veronica envia o texto final do turno dele (o que ele escreveu depois da última chamada de ferramenta) ao remetente, como uma mensagem que não espera resposta, contando mais um salto. Com `false` (resultado, resposta ou aviso) o destinatário é avisado de que não deve responder ao remetente e, se o usuário aguarda o resultado, deve responder ao usuário em linguagem natural, com as palavras dele. Se o repasse for recusado (teto de saltos, cadeia parada, caixa cheia), o chat do destinatário registra `resposta a <remetente> não entregue`. Se o turno do destinatário falhar, ou terminar sem resposta nenhuma, a Veronica avisa o remetente que ele parou e por quê, e o remetente é instruído a contar isso a você e perguntar como seguir (o aviso chega mesmo no teto de saltos). Turno que você interrompeu não avisa ninguém. A cadeia de comando ("você responde ao gerente") é escrita nas instruções dos agentes: não existe campo para isso.
 
 Caixa de entrada: cada agente tem a sua, só em memória. Se o destinatário está livre, o turno dele começa na hora. Se está ocupado, a mensagem espera, e ao fim do turno atual tudo o que chegou vira um turno só, na ordem de chegada, cada mensagem com o seu remetente. Cada caixa guarda até 20 mensagens; a 21ª é recusada. Atenção: as mensagens que estão esperando se perdem quando a Veronica fecha. Enquanto a caixa de um agente parado tem mensagens esperando, uma mensagem sua a ele é recusada com o aviso de ocupado de sempre.
 
@@ -435,7 +436,7 @@ No Windows Terminal, Alt+Enter vem reservado para a tela cheia (que continua no 
 
 **`/clear [agente]`** pergunta na linha de status `Limpar o histórico do agente X? y limpa · n cancela` (Esc também cancela; outras teclas são ignoradas). Com `y`, o histórico e a sessão guardada do Claude Code são apagados de vez, a definição do agente fica e a conversa aberta continua, vazia. A recusa é a do `/delete`. No modo conta, a transcrição antiga continua na pasta do próprio `claude`. Sem o nome vale para o agente da conversa ou o selecionado.
 
-**Comandos por página.** Dentro da conversa com um agente, o menu `/` e o `/help` mostram só os comandos daquele agente, com o texto adaptado: `/agents` (voltar à lista), `/stop`, `/clear`, `/edit`, `/delete`, `/move <espaço|->` (move este agente), `/logs` (os eventos dele), `/help` e `/quit`. `/chat`, `/run`, `/new`, `/new space`, `/spaces`, `/providers` e `/runs` não aparecem lá, mas funcionam se você os digitar. Na lista o menu e o `/help` mostram todos os comandos. O `/help` aberto de dentro da conversa leva à página de ajuda, onde a conversa fecha. Ao salvar, o formulário grava o conta/modelo escolhido de forma explícita (`provider`, `backend`, `model`) mesmo que o arquivo antes não os tivesse.
+**Comandos por página.** Dentro da conversa com um agente, o menu `/` e o `/help` mostram só os comandos daquele agente, com o texto adaptado: `/agents` (voltar à lista), `/stop`, `/clear`, `/edit`, `/panel`, `/delete`, `/move <espaço|->` (move este agente), `/logs` (os eventos dele), `/help` e `/quit`. `/chat`, `/run`, `/new`, `/new space`, `/spaces`, `/providers` e `/runs` não aparecem lá, mas funcionam se você os digitar. Na lista o menu e o `/help` mostram todos os comandos. O `/help` aberto de dentro da conversa leva à página de ajuda, onde a conversa fecha. Ao salvar, o formulário grava o conta/modelo escolhido de forma explícita (`provider`, `backend`, `model`) mesmo que o arquivo antes não os tivesse.
 
 A conta do agente aparece na conversa (caixa `Contexto`, linha `Modo`, com o rótulo da conta), nos detalhes do agente (`Conta`).
 
@@ -445,7 +446,7 @@ Cada conta tem a sua lista de modelos, e você liga ou desliga cada um. De onde 
 
 - **Codex**: do próprio programa, via `codex debug models` (com a pasta da conta).
 - **Conta de chave de API** (`api`): da API de modelos da Anthropic, com a chave já configurada, só para listar.
-- **Claude por conta** (claude-code): o `claude` não lista modelos e o login dele não pode ser lido, por isso a lista vem da Veronica: os modelos conhecidos, os aliases `opus`, `sonnet`, `haiku`, e a opção "padrão do Claude Code" (o modelo padrão do próprio programa). Qualquer modelo fora dessa lista se digita em `Outro modelo` do `/new`. O formulário de adicionar conta não pede modelos; os `models:` que já estão no `providers.yaml` continuam valendo e aparecem nas listas, e podem ser editados à mão no arquivo.
+- **Claude por conta** (claude-code): o `claude` não lista modelos e o login dele não pode ser lido, por isso a lista vem da Veronica: os modelos conhecidos e os aliases `opus`, `sonnet`, `haiku`. No `/new` e no `/edit` o modelo precisa ser escolhido: nada vem selecionado. Qualquer modelo fora dessa lista se digita em `Outro modelo` do `/new`. O formulário de adicionar conta não pede modelos; os `models:` que já estão no `providers.yaml` continuam valendo e aparecem nas listas, e podem ser editados à mão no arquivo.
 
 Na página `/providers`, a tecla `m` abre os modelos da conta selecionada, um por linha com `[x]`/`[ ]`: ↑↓ movem, PgUp/PgDn/Home/End pulam na lista, Espaço liga ou desliga, Ctrl+A liga todos, Ctrl+N desliga todos, Ctrl+S salva e Esc cancela sem gravar nada. A tecla `u` atualiza a lista a partir do provedor (Codex e `api`) sem travar a tela e diz quantos modelos entraram e saíram; numa conta claude-code ela só avisa que a lista vem da Veronica. Se a atualização falhar (programa ausente, sem login, sem conexão, resposta inválida), a mensagem aparece curta na linha de status e a lista anterior fica como estava.
 
@@ -556,6 +557,19 @@ Os testes automáticos usam um servidor falso; nada disto foi exercitado de pont
 
 Anote a mensagem exata de qualquer falha.
 
+## Grafana (MCP)
+
+Um agente pode consultar um Grafana, no Grafana Cloud ou instalado por você: painéis, fontes de dados, métricas (Prometheus), logs (Loki), alertas e anotações. **Somente leitura.** A Veronica inicia o programa oficial [`mcp-grafana`](https://github.com/grafana/mcp-grafana) com a escrita desligada (`--disable-write`) e expõe só uma lista fixa de ferramentas de leitura; a genérica `grafana_api_request` fica de fora.
+
+1. É preciso ter o `mcp-grafana` instalado, ou o [`uv`](https://docs.astral.sh/uv/): sem o programa, a Veronica o baixa e roda com `uvx` (versão fixa; a primeira conexão pode demorar alguns minutos).
+2. No Grafana, crie uma conta de serviço com o papel **Viewer** e um token para ela.
+3. Em `/mcp`, aperte `g` e informe o nome, o endereço (por exemplo `https://empresa.grafana.net`) e o token. Cada Grafana é uma linha; `l` troca o token, `s` o apaga, `n`, `d` e `r` funcionam como nas outras contas.
+4. Dê a conta ao agente no campo `mcp`.
+
+O endereço fica em `mcp.yaml` e o token em `mcp_tokens.yaml` (`0600`). O token vale só para o endereço com que foi cadastrado e vai ao programa por variável de ambiente, nunca na linha de comando. Um endereço `http://` é aceito, mas o token trafega sem criptografia. Certificado autoassinado, escolha de organização e outras fontes (Tempo, Elasticsearch, SQL, CloudWatch, incidentes, plantão) ainda não são suportados.
+
+Valem os riscos da seção anterior: o texto de logs e painéis é de terceiros, o resultado de cada consulta fica em `audit.jsonl`, e um agente com `shell` consegue ler o token. Os testes automáticos usam um Grafana e um programa falsos; nada disto foi exercitado com um Grafana de verdade.
+
 ## O que o agente está fazendo
 
 Durante um turno, a linha acima do campo da conversa mostra a etapa e o tempo. As frases são da Veronica; cada etapa vem de um sinal real do provedor ou de algo que a Veronica mede.
@@ -580,7 +594,7 @@ Requisitos e comportamento:
 - `claude` no `PATH` (ou `VERONICA_CLAUDE_PATH`) e logado por conta Claude (`claude auth login`). A Veronica confere antes de abrir o chat e recusa login por chave de API.
 - Versão testada do `claude`: 2.1.332. Outra versão só gera um aviso, não bloqueia.
 - `ANTHROPIC_API_KEY` não vale no modo conta. A Veronica remove do ambiente do `claude` toda variável `ANTHROPIC_*` e `CLAUDE_CODE_*` (além de `CLAUDECODE`, `CLAUDE_PID` e `CLAUDE_EFFORT`), porque uma chave no ambiente faria o `claude` usar a chave em vez da conta (o spike mediu isso: `authMethod` vira `api_key`).
-- Ao criar o agente, o modelo pode ficar em branco: vale o padrão do Claude Code.
+- No `/new` e no `/edit` o modelo é obrigatório. Um agente salvo antes sem modelo continua usando o padrão do Claude Code até ser editado.
 - Cada modo guarda a conversa de um jeito. Se o agente trocar de modo com histórico salvo, o `chat` recusa e mantém o histórico; para recomeçar do zero: `/clear`.
 
 ### Custos e limites

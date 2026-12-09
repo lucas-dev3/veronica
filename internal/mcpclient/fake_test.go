@@ -308,7 +308,7 @@ func newTestClient(t *testing.T, f *fakeAtlassian, dir string) *Client {
 	t.Helper()
 	s := Servers{Path: filepath.Join(dir, "mcp.yaml")}
 	if l, _ := s.List(); len(l) == 0 {
-		if err := s.Add(Server{"atlassian", AtlassianURL}); err != nil {
+		if err := s.Add(Server{Name: "atlassian", URL: AtlassianURL}); err != nil {
 			t.Fatal(err)
 		}
 	}

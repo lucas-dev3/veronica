@@ -32,6 +32,28 @@ type fakeMCP struct {
 	opened     []string
 	openErr    error
 	checks     int
+	grafanas   []string          // name|url|token
+	tokens     []string          // name|token
+	urls       map[string]string // Grafana accounts and their addresses
+}
+
+func (f *fakeMCP) AddGrafana(name, url, token string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.grafanas = append(f.grafanas, name+"|"+url+"|"+token)
+	f.names = append(f.names, name)
+	if f.urls == nil {
+		f.urls = map[string]string{}
+	}
+	f.urls[name] = url
+	return nil
+}
+
+func (f *fakeMCP) SetToken(name, token string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tokens = append(f.tokens, name+"|"+token)
+	return nil
 }
 
 func newFakeMCP(names ...string) *fakeMCP {
@@ -42,7 +64,13 @@ func newFakeMCP(names ...string) *fakeMCP {
 func (f *fakeMCP) List() ([]MCPServer, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return atlassians(f.names...), nil
+	list := atlassians(f.names...)
+	for i, s := range list {
+		if u := f.urls[s.Name]; u != "" {
+			list[i].Service, list[i].URL = "Grafana", u
+		}
+	}
+	return list, nil
 }
 
 func (f *fakeMCP) Add(name string) error {

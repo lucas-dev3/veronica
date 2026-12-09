@@ -111,13 +111,77 @@ func TestRelay_OnlyTextAfterTheLastToolCall(t *testing.T) {
 	}
 }
 
-// A failed or stopped turn, or one without text, relays nothing.
-func TestRelay_NotOnFailureStopOrEmptyText(t *testing.T) {
+// noticeTo waits for the turn of x/a and returns its input.
+func noticeTo(t *testing.T, b *fakeBackend) string {
+	t.Helper()
+	b.waitStarted(t, "x/a")
+	inputs, _ := b.runsOf(t, "x/a")
+	if len(inputs) != 1 {
+		t.Fatalf("x/a inputs = %q, want one notice", inputs)
+	}
+	return inputs[0]
+}
+
+// A failed turn tells whoever asked that it stopped, why, and to ask the
+// user what to do. The partial text is not passed off as the answer.
+func TestFailureNotice_FailedTurnTellsTheSender(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
-	askAndAnswer(t, m, b, Message{Text: "p1", ExpectsReply: true, Chains: []uint64{1}, Hops: 1},
-		fakeResult{do: func(h runtime.Hooks) { h.OnText("parcial") }, err: errors.New("falhou")})
-	askAndAnswer(t, m, b, Message{Text: "p2", ExpectsReply: true, Chains: []uint64{2}, Hops: 1}, fakeResult{})
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "p3", ExpectsReply: true, Chains: []uint64{3}, Hops: 1}); err != nil {
+	askAndAnswer(t, m, b, Message{Text: "faça", ExpectsReply: true, Chains: []uint64{4}, Hops: 1},
+		fakeResult{do: func(h runtime.Hooks) { h.OnText("parcial") }, err: errors.New("sem acesso ao banco")})
+	got := noticeTo(t, b)
+	for _, want := range []string{hdrB, "sem acesso ao banco", "x/b parou", "Avise o usuário", "como seguir"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("notice = %q, missing %q", got, want)
+		}
+	}
+	if strings.Contains(got, "parcial") {
+		t.Errorf("notice = %q carries the partial text", got)
+	}
+}
+
+// The notice goes even when the turn had already sent something to the
+// sender ("estou fazendo") before failing.
+func TestFailureNotice_AlsoAfterAnEarlierMessage(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
+	res := fakeResult{do: func(h runtime.Hooks) {
+		_ = m.Deliver(Message{From: "x/b", To: "x/a", Text: "começando", Chains: []uint64{4}, Hops: 2})
+	}, err: errors.New("caiu")}
+	askAndAnswer(t, m, b, Message{Text: "faça", ExpectsReply: true, Chains: []uint64{4}, Hops: 1}, res)
+	b.waitStarted(t, "x/a")
+	b.release(t, "x/a", fakeResult{})
+	b.waitStarted(t, "x/a")
+	inputs, _ := b.runsOf(t, "x/a")
+	if len(inputs) != 2 || !strings.Contains(inputs[1], "caiu") {
+		t.Fatalf("x/a inputs = %q, want the notice after the first message", inputs)
+	}
+}
+
+// A turn that ends without any answer is a stop too.
+func TestFailureNotice_TurnWithoutAnswer(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
+	askAndAnswer(t, m, b, Message{Text: "faça", ExpectsReply: true, Chains: []uint64{4}, Hops: 1}, fakeResult{})
+	if got := noticeTo(t, b); !strings.Contains(got, "terminei sem responder") {
+		t.Fatalf("notice = %q", got)
+	}
+}
+
+// At the hop limit the notice still arrives: it must not be lost.
+func TestFailureNotice_ArrivesAtTheHopLimit(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
+	askAndAnswer(t, m, b, Message{Text: "faça", ExpectsReply: true, Chains: []uint64{4}, Hops: MaxHops},
+		fakeResult{err: errors.New("caiu")})
+	b.waitStarted(t, "x/a")
+	if _, turns := b.runsOf(t, "x/a"); turns[0].Hops != MaxHops {
+		t.Fatalf("hops = %d, want %d", turns[0].Hops, MaxHops)
+	}
+}
+
+// No notice for a turn the user stopped, or for a failed message that
+// expected no reply.
+func TestFailureNotice_NotOnStopOrWhenNoReplyExpected(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
+	askAndAnswer(t, m, b, Message{Text: "aviso", Chains: []uint64{1}, Hops: 1}, fakeResult{err: errors.New("caiu")})
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "p", ExpectsReply: true, Chains: []uint64{3}, Hops: 1}); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/b")
@@ -127,7 +191,7 @@ func TestRelay_NotOnFailureStopOrEmptyText(t *testing.T) {
 	waitState(t, m, "x/b", StateIdle)
 	time.Sleep(50 * time.Millisecond)
 	if inputs, _ := b.runsOf(t, "x/a"); len(inputs) != 0 {
-		t.Fatalf("x/a ran %q, want no relay", inputs)
+		t.Fatalf("x/a ran %q, want no notice", inputs)
 	}
 }
 
