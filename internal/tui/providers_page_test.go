@@ -1526,22 +1526,21 @@ func TestProvidersPage_ModelsKey_OpensChecksAndSavesDisabled(t *testing.T) {
 		labels[o.value] = o.label
 	}
 	for id, want := range map[string]string{
-		providers.DefaultModelID: "padrão do Claude Code",
-		"claude-opus-5-5":        "claude-opus-5-5",
-		"opus":                   "opus · alias: opus",
+		"claude-opus-5-5": "claude-opus-5-5",
+		"opus":            "opus · alias: opus",
 	} {
 		if labels[id] != want {
 			t.Errorf("label of %s = %q, want %q", id, labels[id], want)
 		}
 	}
 	v := m.View()
-	for _, want := range []string{"[x] padrão do Claude Code", "[x] opus · alias: opus", "Ctrl+A todos", "Ctrl+N nenhum", "Ctrl+S salva", "Esc cancela"} {
+	for _, want := range []string{"[x] claude-fable-5-2", "[x] opus · alias: opus", "Ctrl+A todos", "Ctrl+N nenhum", "Ctrl+S salva", "Esc cancela"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("form misses %q:\n%s", want, v)
 		}
 	}
 
-	// Switch off the default option and claude-opus-5-5 (the third entry).
+	// Switch off claude-fable-5-2 and claude-sonnet-5-5 (the third entry).
 	m = key(m, tea.KeySpace)
 	m = key(m, tea.KeyDown)
 	m = key(m, tea.KeyDown)
@@ -1558,26 +1557,26 @@ func TestProvidersPage_ModelsKey_OpensChecksAndSavesDisabled(t *testing.T) {
 	if md.mode != modeList || md.pane != paneProviders {
 		t.Fatalf("not back on the page: mode %v pane %v", md.mode, md.pane)
 	}
-	if md.status != "6 de 8 modelos ligados" || md.statusErr {
+	if md.status != "5 de 7 modelos ligados" || md.statusErr {
 		t.Fatalf("status %q", md.status)
 	}
 	// Only the switched entries are written.
-	if len(fp.enabledSets) != 1 || len(fp.enabledSets[0]) != 2 || fp.enabledSets[0][providers.DefaultModelID] || fp.enabledSets[0]["claude-opus-5-5"] {
+	if len(fp.enabledSets) != 1 || len(fp.enabledSets[0]) != 2 || fp.enabledSets[0]["claude-fable-5-2"] || fp.enabledSets[0]["claude-sonnet-5-5"] {
 		t.Fatalf("SetModelsEnabled calls %v", fp.enabledSets)
 	}
 	after, _ := fp.reg.Models("trabalho")
 	for _, e := range after {
-		if off := e.ID == providers.DefaultModelID || e.ID == "claude-opus-5-5"; e.Enabled == off {
+		if off := e.ID == "claude-fable-5-2" || e.ID == "claude-sonnet-5-5"; e.Enabled == off {
 			t.Errorf("%s enabled=%v", e.ID, e.Enabled)
 		}
 	}
-	if row := lineWith(m.View(), "Modelos:"); !strings.Contains(row, "6 de 8 ligados") {
+	if row := lineWith(m.View(), "Modelos:"); !strings.Contains(row, "5 de 7 ligados") {
 		t.Fatalf("details row %q", row)
 	}
 
 	// Reopened, the form shows the saved switches.
 	m = openModelsForm(t, m, "trabalho")
-	if _, on := modelValues(t, m); len(on) != 6 {
+	if _, on := modelValues(t, m); len(on) != 5 {
 		t.Fatalf("reopened with %v checked", on)
 	}
 	// A refusal naming the field keeps the form open with the error there;
@@ -1598,7 +1597,7 @@ func TestProvidersPage_ModelsKey_OpensChecksAndSavesDisabled(t *testing.T) {
 	m = openModelsForm(t, m, "trabalho")
 	n := len(fp.enabledSets)
 	m = save(t, m)
-	if len(fp.enabledSets) != n || mm(t, m).mode != modeList || mm(t, m).status != "6 de 8 modelos ligados" {
+	if len(fp.enabledSets) != n || mm(t, m).mode != modeList || mm(t, m).status != "5 de 7 modelos ligados" {
 		t.Fatalf("no-change save: calls %d→%d mode %v status %q", n, len(fp.enabledSets), mm(t, m).mode, mm(t, m).status)
 	}
 
@@ -1844,10 +1843,10 @@ func TestProvidersPage_DetailsShowModelCounts(t *testing.T) {
 	}
 	m := openProviders(t, provModel(t, fp, 160, 45))
 	for id, want := range map[string][2]string{
-		"trabalho": {"7 de 8 ligados", "lista da Veronica"},
+		"trabalho": {"6 de 7 ligados", "lista da Veronica"},
 		"cx":       {"2 de 3 ligados", at.In(zone).Format("02/01 15:04")},
 		"api":      {"4 de 4 ligados", "nunca atualizada"},
-		"claude":   {"8 de 8 ligados", "lista da Veronica"},
+		"claude":   {"7 de 7 ligados", "lista da Veronica"},
 	} {
 		m = selectAccount(t, m, id)
 		v := m.View()

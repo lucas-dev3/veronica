@@ -24,7 +24,12 @@ type Session struct {
 	name  string
 	cs    *mcp.ClientSession
 	tools []*mcp.Tool
+	// allowed are the tools this service may expose.
+	allowed []string
 }
+
+// Total is how many read tools the service of the session may expose.
+func (s *Session) Total() int { return len(s.allowed) }
 
 // Connect opens a session with the server called name using the stored
 // token, renewing it when expired. It never starts a login nor registers a
@@ -33,6 +38,9 @@ func (c *Client) Connect(ctx context.Context, name string) (*Session, error) {
 	srv, endpoint, err := c.lookup(name)
 	if err != nil {
 		return nil, err
+	}
+	if srv.Kind == KindGrafana {
+		return c.connectGrafana(ctx, srv)
 	}
 	// The token step (lock wait, refresh) and the handshake have a budget
 	// each: a slow refresh does not eat the handshake's.
@@ -67,18 +75,18 @@ func (c *Client) Connect(ctx context.Context, name string) (*Session, error) {
 		}
 		list = append(list, t)
 	}
-	return &Session{name: name, cs: cs, tools: list}, nil
+	return &Session{name: name, cs: cs, tools: list, allowed: AtlassianReadTools}, nil
 }
 
 // Tools adapts the server's read-only tools (see Adapt). Each call has a
 // deadline of callTimeout.
 func (s *Session) Tools() (out []tools.Tool, skipped []string) {
-	return Adapt(s.name, s.tools, timedCaller{s.cs})
+	return adapt(s.name, s.allowed, s.tools, timedCaller{s.cs})
 }
 
-// Missing names the tools of AtlassianReadTools the server did not offer
-// as read-only, in the list's order.
-func (s *Session) Missing() []string { return missing(s.tools) }
+// Missing names the allowed tools the server did not offer as read-only, in
+// the list's order.
+func (s *Session) Missing() []string { return missing(s.allowed, s.tools) }
 
 // Close ends the session.
 func (s *Session) Close() error { return s.cs.Close() }

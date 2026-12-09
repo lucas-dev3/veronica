@@ -20,6 +20,9 @@ import (
 // h lines of exactly w cells.
 func (m *model) dashboardView(w, h int) string {
 	l := computeLayout(w, h)
+	if m.dashOff {
+		l.LeftW, l.SepW, l.RightW = w, 0, 0
+	}
 	out := make([]string, 0, h)
 	if l.HeaderH > 0 {
 		out = append(out, m.dashHeader(w-l.MascotW))
@@ -61,8 +64,11 @@ func renderSegs(segs []seg, w int) string {
 			left = 0
 			break
 		}
-		if sw > 0 {
+		switch {
+		case sw > 0:
 			b.WriteString(s.st.Render(s.text))
+		case s.text == caretZero:
+			b.WriteString(s.text) // unstyled: only its place matters
 		}
 		left -= sw
 	}

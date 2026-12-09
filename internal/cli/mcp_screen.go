@@ -64,7 +64,11 @@ func mcpAccounts(servers mcpclient.Servers) ([]tui.MCPServer, error) {
 	list, err := servers.List()
 	var out []tui.MCPServer
 	for _, srv := range list {
-		out = append(out, tui.MCPServer{Name: srv.Name, Service: mcpclient.ServiceName(srv.URL)})
+		a := tui.MCPServer{Name: srv.Name, Service: srv.Service()}
+		if srv.Kind == mcpclient.KindGrafana {
+			a.URL = srv.URL
+		}
+		out = append(out, a)
 	}
 	slices.SortStableFunc(out, func(a, b tui.MCPServer) int { return strings.Compare(a.Service, b.Service) })
 	return out, err
@@ -79,6 +83,34 @@ func (s *screenMCP) Add(name string) error {
 	if err := s.c.Servers.Add(mcpclient.Server{Name: name, URL: mcpclient.AtlassianURL}); err != nil {
 		return tui.FieldError{Field: tui.FieldMCPName, Msg: strings.TrimPrefix(err.Error(), "mcp: ")}
 	}
+	return nil
+}
+
+// AddGrafana registers a Grafana and stores its token; when the token
+// cannot be stored nothing stays registered.
+func (s *screenMCP) AddGrafana(name, address, token string) error {
+	if n := mcpclient.MaxServerName(); len(name) > n {
+		return tui.FieldError{Field: tui.FieldMCPName, Msg: fmt.Sprintf("nome longo demais: até %d caracteres", n)}
+	}
+	u, err := mcpclient.GrafanaURL(address)
+	if err != nil {
+		return tui.FieldError{Field: tui.FieldMCPURL, Msg: err.Error()}
+	}
+	if err := s.c.Servers.Add(mcpclient.Server{Name: name, Kind: mcpclient.KindGrafana, URL: u}); err != nil {
+		return tui.FieldError{Field: tui.FieldMCPName, Msg: strings.TrimPrefix(err.Error(), "mcp: ")}
+	}
+	if err := s.SetToken(name, token); err != nil {
+		return errors.Join(err, s.c.Servers.Remove(name))
+	}
+	return nil
+}
+
+// SetToken replaces the token of a Grafana account.
+func (s *screenMCP) SetToken(name, token string) error {
+	if err := s.c.SetToken(name, token); err != nil {
+		return tui.FieldError{Field: tui.FieldMCPToken, Msg: strings.TrimPrefix(err.Error(), "mcp: ")}
+	}
+	s.reset()
 	return nil
 }
 
@@ -193,7 +225,11 @@ func (s *screenMCP) Check(ctx context.Context, name string) tui.MCPStatus {
 	sess, err := s.c.Connect(ctx, name)
 	switch {
 	case errors.Is(err, mcpclient.ErrNoLogin):
-		return tui.MCPStatus{State: tui.MCPNoLogin, Detail: "aperte l para fazer o login"}
+		detail := "aperte l para fazer o login"
+		if s.service(name) == "Grafana" {
+			detail = "aperte l para informar o token"
+		}
+		return tui.MCPStatus{State: tui.MCPNoLogin, Detail: detail}
 	case err != nil:
 		return tui.MCPStatus{State: tui.MCPError, Detail: unavailableReason(err)}
 	}
@@ -205,10 +241,13 @@ func (s *screenMCP) Check(ctx context.Context, name string) tui.MCPStatus {
 	}
 	if miss := sess.Missing(); len(miss) > 0 {
 		return tui.MCPStatus{State: tui.MCPConnected, Detail: fmt.Sprintf("%d de %d ferramentas de leitura; ausentes: %s",
-			len(got), len(mcpclient.AtlassianReadTools), strings.Join(miss, ", "))}
+			len(got), sess.Total(), strings.Join(miss, ", "))}
 	}
 	return tui.MCPStatus{State: tui.MCPConnected, Detail: fmt.Sprintf("%d ferramentas de leitura", len(got))}
 }
+
+// service is the service of the registered account name.
+func (s *screenMCP) service(name string) string { return mcpService(s.c, name) }
 
 func (s *screenMCP) Login(ctx context.Context, name string, showURL func(string)) error {
 	ctx, cancel := context.WithCancel(ctx)

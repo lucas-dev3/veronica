@@ -1293,12 +1293,14 @@ func (m *Manager) finishLocked(ctx context.Context, a *agent, msgs []llm.Message
 		record = !a.turnInfo.FromUser
 		run.Err = shorten(err.Error(), maxErrRunes)
 		a.addLine(Line{At: now, Kind: LineInfo, Text: err.Error()})
+		m.failedLocked(a, a.owed(), "não concluí o pedido: "+run.Err)
 	case err != nil:
 		text := m.o.DescribeErr(err)
 		a.state = StateFailed
 		a.err = shorten(text, maxErrRunes)
 		run.Err = a.err
 		a.addLine(Line{At: now, Kind: LineError, Text: text})
+		m.failedLocked(a, a.owed(), "não concluí o pedido: "+a.err)
 	default:
 		a.state = StateDone
 		run.OK = true
@@ -1378,6 +1380,10 @@ func (m *Manager) finishPanicLocked(a *agent, err error) []closer {
 	a.err = shorten(err.Error(), maxErrRunes)
 	a.addLine(Line{Kind: LineError, Text: err.Error()})
 	toClose := m.settleResourcesLocked(a, true)
+	func() {
+		defer func() { _ = recover() }() // the notice reads the clock on a refusal
+		m.failedLocked(a, a.owed(), "não concluí o pedido: "+a.err)
+	}()
 	func() {
 		defer func() { _ = recover() }() // the queued agent waits for the next finish
 		m.queueInboxLocked(a)

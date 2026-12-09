@@ -18,9 +18,9 @@ var knownModels = []string{"claude-fable-5-2", "claude-opus-5-5", "claude-sonnet
 // only for claude-code accounts.
 var claudeAliases = []string{"opus", "sonnet", "haiku"}
 
-// DefaultModelID is the model-list id of the claude-code option "the
-// program's own default model" (an empty model in ModelChoice). It is not a
-// valid model id, so it can never clash with one.
+// DefaultModelID is the id of the former claude-code option "the program's
+// own default model". It is no longer listed, but disabled lists written
+// before may still hold it. It is not a valid model id.
 const DefaultModelID = "(padrão)"
 
 // Sources of a ModelEntry.
@@ -154,8 +154,8 @@ func cleanModelText(s string) string {
 	return s
 }
 
-// modelsOf merges the model list of account a: for claude-code the default
-// option, then the known models and aliases; for api the known models (only
+// modelsOf merges the model list of account a: for claude-code the known
+// models and aliases; for api the known models (only
 // those in its catalog when it has one); then
 // the discovered catalog, then the extras. Ids are never repeated: a
 // discovered model takes over a known one's name and source in place.
@@ -168,9 +168,6 @@ func modelsOf(a Account) []ModelEntry {
 		}
 		idx[e.ID] = len(out)
 		out = append(out, e)
-	}
-	if a.Kind == KindClaudeCode {
-		add(ModelEntry{ID: DefaultModelID, Name: "padrão do Claude Code", Source: SourceDefault})
 	}
 	// An api account whose list came from the API lists only the known
 	// models the API serves; without one, veronica's known list stands in.
@@ -231,10 +228,8 @@ func (r *Registry) Models(id string) ([]ModelEntry, bool) {
 }
 
 // Catalog lists the enabled choices of every usable account (claude-code and
-// api; codex stays out until it is supported). In a claude-code account the
-// default option, when enabled, comes first: the empty model, labeled
-// "<account> · padrão do Claude Code". An account with every model disabled
-// contributes nothing.
+// api; codex stays out until it is supported). Every choice names a model.
+// An account with every model disabled contributes nothing.
 func (r *Registry) Catalog() []ModelChoice {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -244,11 +239,7 @@ func (r *Registry) Catalog() []ModelChoice {
 			continue
 		}
 		for _, e := range modelsOf(a) {
-			switch {
-			case !e.Enabled:
-			case e.ID == DefaultModelID:
-				out = append(out, ModelChoice{Provider: a.ID, Kind: a.Kind, Label: a.Label + " · padrão do Claude Code"})
-			default:
+			if e.Enabled {
 				out = append(out, ModelChoice{Provider: a.ID, Kind: a.Kind, Model: e.ID, Label: a.Label + " · " + e.ID})
 			}
 		}

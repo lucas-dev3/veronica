@@ -55,7 +55,7 @@ func TestReadme_ModelsSection(t *testing.T) {
 		"o `claude` não lista modelos e o login dele não pode ser lido",
 		"a lista vem da Veronica",
 		"`opus`, `sonnet`, `haiku`",
-		"padrão do Claude Code",
+		"o modelo precisa ser escolhido",
 		"`models:` que já estão no `providers.yaml` continuam valendo",
 		"editados à mão no arquivo",
 		"digita em `Outro modelo` do `/new`",

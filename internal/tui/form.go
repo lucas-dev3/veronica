@@ -97,7 +97,8 @@ type form struct {
 	pop    *formPopup
 	scroll int // first content row shown
 	footer string
-	page   int // content rows shown by the last view (PgUp/PgDn step)
+	page   int    // content rows shown by the last view (PgUp/PgDn step)
+	caret  string // the glyph at the cursor of a text field
 }
 
 // newForm builds a form over a copy of fields, the focus on the first one
@@ -803,7 +804,7 @@ func (f *form) layout(cw int, th theme) ([][]seg, []fieldSpan) {
 			if fl.secret {
 				rs = []rune(strings.Repeat("•", len(rs)))
 			}
-			rows = append(rows, wrap("[ ", editSegs(rs, fl.cur, tw, focused, th), " ]"))
+			rows = append(rows, wrap("[ ", editSegs(rs, fl.cur, tw, focused, f.caret, th), " ]"))
 		case fMulti:
 			rows = append(rows, f.multiRows(fl, focused, tw, wrap, &sp, len(rows), th)...)
 		case fSelect:
@@ -907,7 +908,7 @@ func (f *form) multiRows(fl *formField, focused bool, tw int, wrap func(string, 
 		var text []seg
 		if j < len(lines) {
 			caret := focused && j == cl
-			text = editSegs(lines[j], c-starts[j], tw, caret, th)
+			text = editSegs(lines[j], c-starts[j], tw, caret, f.caret, th)
 			if caret {
 				sp.cursor = first + len(out)
 			}
@@ -960,11 +961,11 @@ func cellsOf(rs []rune) []cell {
 	return out
 }
 
-// editSegs is a line of text in exactly tw cells. With caret, the "▏"
-// cursor is drawn at rune offset cur and the text scrolls to keep it in
+// editSegs is a line of text in exactly tw cells. With caret, the
+// cursor is put at rune offset cur and the text scrolls to keep it in
 // view, a cut on the left marked with "…"; without, the text is cut at the
 // end with "…".
-func editSegs(rs []rune, cur, tw int, caret bool, th theme) []seg {
+func editSegs(rs []rune, cur, tw int, caret bool, glyph string, th theme) []seg {
 	plain := lipgloss.NewStyle()
 	if !caret {
 		var b strings.Builder
@@ -1024,7 +1025,13 @@ func editSegs(rs []rune, cur, tw int, caret bool, th theme) []seg {
 		used++
 	}
 	after.WriteString(strings.Repeat(" ", max(0, tw-used)))
-	return []seg{{before.String(), plain}, {"▏", th.Accent}, {after.String(), plain}}
+	if glyph == "" {
+		glyph = drawnCaret
+	}
+	if glyph != drawnCaret {
+		after.WriteString(" ") // the cell the drawn cursor would take
+	}
+	return []seg{{before.String(), plain}, {glyph, th.Accent}, {after.String(), plain}}
 }
 
 // drawPop draws the open list over body, the rows of cw cells above the

@@ -452,7 +452,7 @@ func TestOpenScreen_MoveErrorsKeepTheirText(t *testing.T) {
 // wiring is listed with after the screen refreshes.
 func TestOpenScreen_NewFormsCreateSpaceAndAgent(t *testing.T) {
 	e, _, _ := tuiEnv(t)
-	// A machine with the claude program: the form starts on the account.
+	// A machine with the claude program: the account models come first.
 	e.d.LookPath = func(string) (string, error) { return "/usr/bin/claude", nil }
 	e.d.Getenv = func(string) string { return "" }
 	e.d.RunTUI = func(ctx context.Context, m tea.Model) (tea.Model, error) {
@@ -474,7 +474,14 @@ func TestOpenScreen_NewFormsCreateSpaceAndAgent(t *testing.T) {
 		// An agent in it, from the /new form.
 		m = typeEnter(m, "/new")
 		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("novo/bot")})
-		for i := 0; i < 7; i++ { // to Instruções
+		for i := 0; i < 4; i++ { // to Provedor / Modelo
+			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+		}
+		// Open the list, step off "(selecione um modelo)" and confirm.
+		for _, k := range []tea.KeyType{tea.KeyEnter, tea.KeyDown, tea.KeyEnter} {
+			m, _ = m.Update(tea.KeyMsg{Type: k})
+		}
+		for i := 0; i < 3; i++ { // to Instruções
 			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
 		}
 		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("faça")})

@@ -16,7 +16,7 @@ var ErrUnknownCommand = errors.New("comando desconhecido")
 
 // Command is a parsed command line. Name is empty for an empty line.
 type Command struct {
-	Name  string // agents, chat, run, stop, new, newspace, clear, spaces, providers, usage, mcp, voice, move, runs, logs, flows, "flow new", "flow run", "flow show", "flow stop", "flow delete", help, quit
+	Name  string // agents, chat, run, stop, new, newspace, clear, spaces, providers, usage, mcp, voice, sound, panel, move, runs, logs, flows, "flow new", "flow run", "flow show", "flow stop", "flow delete", help, quit
 	Agent string // agent argument (short name or path), when the command takes one
 	Rest  string // free text after the agent (the task of /run; the space of /move, "" = loose; the raw inputs of /flow run, see parseFlowInputs)
 	Flow  string // flow argument of the /flow commands, when given
@@ -100,6 +100,10 @@ var hiddenInChat = map[string]bool{
 	"flows": true, "flow new": true, "flow run": true, "flow show": true, "flow edit": true, "flow stop": true, "flow delete": true,
 }
 
+// panelSpec is a command of the conversation page only. It stays out of
+// commandSpecs, which is what the list page shows.
+var panelSpec = commandSpec{"panel", "/panel", "mostra ou esconde a coluna Contexto, Memória e Custo (Ctrl+B)", argNone}
+
 // specsFor returns the commands of a page, in display order: the
 // conversation's (chat true) or the list's.
 func specsFor(chat bool) []commandSpec {
@@ -115,6 +119,9 @@ func specsFor(chat bool) []commandSpec {
 			s = c
 		}
 		out = append(out, s)
+		if s.name == "edit" {
+			out = append(out, panelSpec)
+		}
 	}
 	return out
 }
@@ -124,6 +131,9 @@ func findSpec(name string) (commandSpec, bool) {
 		if s.name == name {
 			return s, true
 		}
+	}
+	if name == panelSpec.name {
+		return panelSpec, true
 	}
 	return commandSpec{}, false
 }

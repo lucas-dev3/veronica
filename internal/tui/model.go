@@ -421,6 +421,9 @@ type model struct {
 	laid      rowCache
 	drafts    map[string]string // unsent text of the conversations left
 	goalCol   int               // column Up and Down keep, plus 1; 0 = none
+	sideOff   bool              // the right column of the conversation is hidden
+	dashOff   bool              // the logs and results of the dashboard are hidden
+	term      *Cursor           // the terminal cursor; nil draws "▏" instead
 	status    string            // last message shown above the command line
 	statusErr bool
 	// statusSeq numbers the notices and statusArmed is the last one whose
@@ -517,6 +520,8 @@ type model struct {
 	mcpList     []string
 	mcpServers  []MCPServer
 	mcpRenaming string // the account the form renames; "" adds one
+	mcpForm     string // mcpFormGrafana or mcpFormToken; "" the name form
+	mcpTokenFor string // the account of the token form
 	mcpNote     string // what the last rename could not update
 	mcpStates   map[string]MCPStatus
 	mcpChecking map[string]bool
@@ -1046,6 +1051,10 @@ func (m *model) handleKey(k tea.KeyMsg) tea.Cmd {
 	if m.mode == modeChat && k.Type == tea.KeyCtrlR {
 		return m.dictStart()
 	}
+	if k.Type == tea.KeyCtrlB && (m.mode == modeChat || m.mode == modeList && m.pane == paneAgents) {
+		m.togglePanel()
+		return nil
+	}
 	if cmd, ok := m.askPress(k); ok {
 		return cmd
 	}
@@ -1380,6 +1389,8 @@ func (m *model) execute(line string) tea.Cmd {
 		return m.updateCommand()
 	case "sound":
 		return m.toggleSound()
+	case "panel":
+		m.togglePanel()
 	case "voice":
 		if m.opts.Voice == nil {
 			m.setStatus(voiceUnavailable, false)

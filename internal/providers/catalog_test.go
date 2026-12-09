@@ -70,7 +70,6 @@ func TestModels_MergeOrderAndSourcesForClaudeCodeAndAPI(t *testing.T) {
 		t.Fatal("work not found")
 	}
 	want := []entryView{
-		{DefaultModelID, "padrão do Claude Code", "padrão"},
 		{"claude-fable-5-2", "", "conhecido"},
 		{"claude-opus-5-5", "", "conhecido"},
 		{"claude-sonnet-5-5", "", "conhecido"},
@@ -110,7 +109,7 @@ func TestModels_MergeOrderAndSourcesForClaudeCodeAndAPI(t *testing.T) {
 	}
 
 	claude, ok := r.Models("claude")
-	if !ok || len(claude) != 8 || claude[0].ID != DefaultModelID {
+	if !ok || len(claude) != 7 || claude[0].ID != "claude-fable-5-2" {
 		t.Errorf("builtin claude = %v", entryIDs(claude))
 	}
 	if _, ok := r.Models("nope"); ok {
@@ -144,7 +143,7 @@ func TestModels_DiscoveredWinsOverKnownName_NoDuplicates(t *testing.T) {
 		t.Errorf("opus = %+v", opus)
 	}
 	// the known position is kept
-	if ms[2].ID != "claude-opus-5-5" {
+	if ms[1].ID != "claude-opus-5-5" {
 		t.Errorf("order = %v", entryIDs(ms))
 	}
 	// x-1 is discovered (provider wins over extra)
@@ -189,7 +188,7 @@ func TestSetDisabled_PersistsAndCatalogFiltersTheSelect(t *testing.T) {
 				t.Errorf("disabled model in select: %+v", c)
 			}
 		}
-		if len(work) != 7 || work[0].Model != "" {
+		if len(work) != 6 || work[0].Model != "claude-fable-5-2" {
 			t.Errorf("work choices = %+v", work)
 		}
 		api := choicesOf(reg.Catalog(), "chave")
@@ -401,27 +400,28 @@ func TestCatalog_AllDisabledAccountContributesNoChoices(t *testing.T) {
 		t.Error("other accounts must stay")
 	}
 	ms, _ = r.Models("work")
-	if len(ms) != 9 {
+	if len(ms) != 8 {
 		t.Errorf("Models must still list every model: %v", entryIDs(ms))
 	}
 }
 
-func TestDefaultModelToggle_RemovesTheClaudeCodeDefaultOption(t *testing.T) {
-	r := mustOpen(t, tmpPath(t))
-	c := choicesOf(r.Catalog(), "claude")
-	if len(c) == 0 || c[0].Model != "" || c[0].Label != "Claude (conta) · padrão do Claude Code" {
-		t.Fatalf("before = %+v", c)
-	}
+// A disabled list written while the default option existed still saves and
+// loads, and changes nothing.
+func TestDisabledListWithTheFormerDefaultOptionIsHarmless(t *testing.T) {
+	p := tmpPath(t)
+	r := mustOpen(t, p)
+	before := choicesOf(r.Catalog(), "claude")
 	if err := r.SetDisabled("claude", []string{DefaultModelID}); err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range choicesOf(r.Catalog(), "claude") {
-		if m.Model == "" {
-			t.Errorf("default option still offered: %+v", m)
-		}
+	after := choicesOf(mustOpen(t, p).Catalog(), "claude")
+	if len(after) != len(before) {
+		t.Errorf("before %+v after %+v", before, after)
 	}
-	if got := choicesOf(r.Catalog(), "claude"); len(got) != len(c)-1 || got[0].Model != "claude-fable-5-2" {
-		t.Errorf("after = %+v", got)
+	for _, m := range after {
+		if m.Model == "" {
+			t.Errorf("choice without a model: %+v", m)
+		}
 	}
 }
 
@@ -560,7 +560,7 @@ func TestRegistry_SetDisabledAndSetCatalogDoNotHoldMuDuringWrite(t *testing.T) {
 		op      func() error
 		visible func() bool
 	}{
-		{"SetDisabled", func() error { return r.SetDisabled("claude", []string{DefaultModelID}) },
+		{"SetDisabled", func() error { return r.SetDisabled("claude", []string{"claude-fable-5-2"}) },
 			func() bool { ms, _ := r.Models("claude"); return !ms[0].Enabled }},
 		{"SetCatalog", func() error {
 			_, _, err := r.SetCatalog("cx", []CatalogModel{{ID: "a"}}, time.Unix(1, 0))
@@ -850,7 +850,7 @@ func TestSetEnabled_Builtin(t *testing.T) {
 	if err := r.Add(Account{ID: "chave", Kind: KindAPI, Label: "Chave"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.SetEnabled("claude", map[string]bool{DefaultModelID: false, "opus": false, "sonnet": true}); err != nil {
+	if err := r.SetEnabled("claude", map[string]bool{"claude-fable-5-2": false, "opus": false, "sonnet": true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.SetEnabled("chave", map[string]bool{"claude-fable-5-2": false}); err != nil {
@@ -863,13 +863,13 @@ func TestSetEnabled_Builtin(t *testing.T) {
 	if a, _ := r2.Get("chave"); !eqStrings(a.Disabled, []string{"claude-fable-5-2"}) {
 		t.Errorf("chave disabled = %v", a.Disabled)
 	}
-	if c, _ := r2.Get("claude"); !eqStrings(c.Disabled, []string{DefaultModelID, "opus"}) {
+	if c, _ := r2.Get("claude"); !eqStrings(c.Disabled, []string{"claude-fable-5-2", "opus"}) {
 		t.Errorf("claude disabled = %v", c.Disabled)
 	}
-	if c := choicesOf(r2.Catalog(), "claude"); len(c) != 6 || c[0].Model == "" {
+	if c := choicesOf(r2.Catalog(), "claude"); len(c) != 5 || c[0].Model == "" {
 		t.Errorf("claude choices = %+v", c)
 	}
-	if err := r2.SetEnabled("claude", map[string]bool{DefaultModelID: true, "opus": true}); err != nil {
+	if err := r2.SetEnabled("claude", map[string]bool{"claude-fable-5-2": true, "opus": true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r2.SetEnabled("chave", map[string]bool{"claude-fable-5-2": true}); err != nil {
@@ -972,7 +972,7 @@ func TestModels_APIWithACatalogListsOnlyServedKnownModels(t *testing.T) {
 	if _, _, err := r.SetCatalog("claude", []CatalogModel{{ID: "claude-x-1"}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if es, _ := r.Models("claude"); len(es) != 1+len(knownModels)+len(claudeAliases)+1 {
+	if es, _ := r.Models("claude"); len(es) != len(knownModels)+len(claudeAliases)+1 {
 		t.Fatalf("claude-code: %v", entryIDs(es))
 	}
 }

@@ -318,7 +318,7 @@ func screenCreateSpace(d Deps) func(agentdef.Space) error {
 
 // defaultModelFirst moves the configured default model to the top when the
 // list starts on an account paid per use, so /new does not preselect the most
-// expensive model. A claude-code account already starts on the program's own.
+// expensive model.
 func defaultModelFirst(d Deps, all []providers.ModelChoice) []providers.ModelChoice {
 	if len(all) == 0 || all[0].Kind != providers.KindAPI {
 		return all
@@ -436,7 +436,11 @@ func runTUI(d Deps) func(ctx context.Context, m tea.Model) (tea.Model, error) {
 		return d.RunTUI
 	}
 	return func(ctx context.Context, m tea.Model) (tea.Model, error) {
-		return tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx)).Run()
+		opts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx)}
+		if s, ok := m.(interface{ UseTerminalCursor() *tui.Cursor }); ok {
+			opts = append(opts, tea.WithOutput(tui.NewCursorOutput(os.Stdout, s.UseTerminalCursor())))
+		}
+		return tea.NewProgram(m, opts...).Run()
 	}
 }
 

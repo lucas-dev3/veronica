@@ -34,6 +34,7 @@ func (m *model) loginAccount(id, label string) tea.Cmd {
 		return nil
 	}
 	m.setStatus("login de \""+oneLine(label)+"\": siga as instruções do programa; ao terminar a conta é verificada", false)
+	m.direct(cmd)
 	return external(tea.ExecProcess(cmd, func(err error) tea.Msg { return provLoginDoneMsg{id: id, err: err} }))
 }
 

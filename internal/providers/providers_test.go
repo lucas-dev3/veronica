@@ -261,13 +261,13 @@ func TestEnv_AndLoginCommand_QuotingOfHostilePaths(t *testing.T) {
 	}
 }
 
-func TestCatalog_ClaudeCodeFirstOptionIsDefaultAndCodexIsExcluded(t *testing.T) {
+func TestCatalog_EveryChoiceNamesAModelAndCodexIsExcluded(t *testing.T) {
 	r := mustOpen(t, tmpPath(t))
 	r.Add(Account{ID: "cx", Kind: KindCodex, Label: "Codex"})
 	r.Add(Account{ID: "work", Kind: KindClaudeCode, Label: "Work", Models: []string{"custom-1"}})
 	r.Add(Account{ID: "chave", Kind: KindAPI, Label: "Chave"})
 	c := r.Catalog()
-	if len(c) == 0 || c[0] != (ModelChoice{Provider: "claude", Kind: KindClaudeCode, Model: "", Label: "Claude (conta) · padrão do Claude Code"}) {
+	if len(c) == 0 || c[0] != (ModelChoice{Provider: "claude", Kind: KindClaudeCode, Model: "claude-fable-5-2", Label: "Claude (conta) · claude-fable-5-2"}) {
 		t.Fatalf("first = %+v", c[0])
 	}
 	var work, api []ModelChoice
@@ -282,10 +282,10 @@ func TestCatalog_ClaudeCodeFirstOptionIsDefaultAndCodexIsExcluded(t *testing.T) 
 		}
 	}
 	// the claude-code aliases opus, sonnet and haiku follow the known models
-	if len(work) != 9 || work[0].Model != "" || work[0].Label != "Work · padrão do Claude Code" {
+	if len(work) != 8 || work[0].Label != "Work · claude-fable-5-2" {
 		t.Errorf("work = %+v", work)
 	}
-	if work[1].Model != "claude-fable-5-2" || work[5].Model != "opus" || work[8].Model != "custom-1" || work[8].Label != "Work · custom-1" {
+	if work[0].Model != "claude-fable-5-2" || work[4].Model != "opus" || work[7].Model != "custom-1" || work[7].Label != "Work · custom-1" {
 		t.Errorf("work models = %+v", work)
 	}
 	if len(api) != 4 || api[0].Model != "claude-fable-5-2" || api[0].Label != "Chave · claude-fable-5-2" {

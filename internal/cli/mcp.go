@@ -16,7 +16,7 @@ import (
 
 // downNote is the line an agent's instructions get for each server listed
 // in its mcp that is unavailable for the turn.
-const downNote = "\n\nO servidor %s está indisponível neste turno; não afirme que consultou Jira ou Confluence."
+const downNote = "\n\nO servidor %s está indisponível neste turno; não afirme que consultou %s."
 
 // noToolsReason is why a server that connected but offered no usable read
 // tool is unavailable.
@@ -73,7 +73,11 @@ func connectMCP(ctx context.Context, c *mcpclient.Client, def agentdef.Definitio
 		n := fmt.Sprintf("MCP %s indisponível: %s", server, reason)
 		s.notices = append(s.notices, n)
 		s.down = append(s.down, n)
-		def.Instructions += fmt.Sprintf(downNote, server)
+		what := "Jira ou Confluence"
+		if mcpService(c, server) == "Grafana" {
+			what = "o Grafana"
+		}
+		def.Instructions += fmt.Sprintf(downNote, server, what)
 	}
 	for _, server := range def.MCP {
 		sess, err := connectServer(ctx, c, server)
@@ -127,6 +131,20 @@ func connectMCP(ctx context.Context, c *mcpclient.Client, def agentdef.Definitio
 		def.Tools = append(def.Tools, t.Name())
 	}
 	return def, tools.NewRegistry(all...), s
+}
+
+// mcpService is the service of the registered server, "" when unknown.
+func mcpService(c *mcpclient.Client, server string) string {
+	if c == nil {
+		return ""
+	}
+	list, _ := c.Servers.List()
+	for _, s := range list {
+		if s.Name == server {
+			return s.Service()
+		}
+	}
+	return ""
 }
 
 func connectServer(ctx context.Context, c *mcpclient.Client, server string) (*mcpclient.Session, error) {

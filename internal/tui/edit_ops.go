@@ -37,6 +37,7 @@ func (m *model) startEdit(what, name string, open func(string) (EditSession, err
 		return nil
 	}
 	what += " " + oneLine(name)
+	m.direct(s.Cmd)
 	return external(tea.ExecProcess(s.Cmd, func(err error) tea.Msg { return editedMsg{what: what, err: s.Done(err)} }))
 }
 

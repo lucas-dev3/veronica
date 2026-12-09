@@ -358,51 +358,37 @@ func TestNewAgentForm_SavesDefinitionWithProviderBackendModelAndTools(t *testing
 	}
 }
 
-func TestNewAgentForm_ModelSelectListsAllAccountsAndClaudeCodeDefaultOption(t *testing.T) {
+func TestNewAgentForm_ModelSelectListsAllAccountsAndRequiresAPick(t *testing.T) {
 	cat := testCatalog(t)
 	rec := &agentRecorder{}
 	m := agentFormModel(t, newFake(), Options{CreateAgent: rec.create, Models: cat})
 	md := mm(t, m).form.fields[fieldIndex(t, m, FieldModel)]
 	choices := cat()
-	if len(md.opts) != len(choices) {
-		t.Fatalf("%d options for %d choices", len(md.opts), len(choices))
-	}
-	for i, c := range choices {
-		if md.opts[i].label != c.Label {
-			t.Errorf("option %d = %q, want %q", i, md.opts[i].label, c.Label)
-		}
+	if len(md.opts) != len(choices)+1 || md.value != pickModelValue {
+		t.Fatalf("%d options for %d choices, value %q", len(md.opts), len(choices), md.value)
 	}
 	accounts := map[string]bool{}
-	for _, c := range choices {
+	for i, c := range choices {
 		accounts[c.Provider] = true
+		if md.opts[i+1].label != c.Label {
+			t.Errorf("option %d = %q, want %q", i+1, md.opts[i+1].label, c.Label)
+		}
 	}
 	for _, a := range []string{"claude", "api", "trabalho"} {
 		if !accounts[a] {
 			t.Errorf("account %q missing from the select", a)
 		}
 	}
-	if md.opts[0].label != "Claude (conta) · padrão do Claude Code" || md.value != md.opts[0].value {
-		t.Fatalf("first option %+v, value %q", md.opts[0], md.value)
-	}
-	m = focusField(t, m, FieldModel)
-	if v := m.View(); !strings.Contains(v, "Claude (conta) · padrão do Claude Code") {
-		t.Errorf("default option not shown:\n%s", v)
-	}
-	// Saving with the default (empty model) option.
+	// Saving without picking is refused.
 	m = fillAgent(t, m, "bot")
-	save(t, m)
-	d := rec.calls()
-	if len(d) != 1 || d[0].Provider != "claude" || d[0].Backend != agentdef.BackendClaudeCode || d[0].Model != "" {
-		t.Fatalf("default option saved %+v", d)
+	m = save(t, m)
+	if d := rec.calls(); len(d) != 0 || fieldErr(t, m, FieldModel) != pickModelError {
+		t.Fatalf("saved %+v, error %q", d, fieldErr(t, m, FieldModel))
 	}
-	// The other account's default option.
-	rec2 := &agentRecorder{}
-	m = agentFormModel(t, newFake(), Options{CreateAgent: rec2.create, Models: cat})
-	m = fillAgent(t, m, "bot")
-	m = choose(t, m, FieldModel, "Trabalho · padrão do Claude Code")
+	m = choose(t, m, FieldModel, "Trabalho · claude-sonnet-5-5")
 	save(t, m)
-	if d := rec2.calls(); len(d) != 1 || d[0].Provider != "trabalho" || d[0].Backend != agentdef.BackendClaudeCode || d[0].Model != "" {
-		t.Fatalf("trabalho default saved %+v", d)
+	if d := rec.calls(); len(d) != 1 || d[0].Provider != "trabalho" || d[0].Backend != agentdef.BackendClaudeCode || d[0].Model != "claude-sonnet-5-5" {
+		t.Fatalf("picked model saved %+v", d)
 	}
 	// Without Models: "(padrão)" leaves provider, backend and model empty
 	// (the agent runs on the built-in defaults).
@@ -932,41 +918,23 @@ func claudeNote(c providers.ModelChoice) string {
 	return ""
 }
 
-func TestNewAgentForm_StartsOnTheFirstRunnableModelAndNotesMissingProgram(t *testing.T) {
+func TestNewAgentForm_NotesAModelThatNeedsTheMissingProgram(t *testing.T) {
 	cat := testCatalog(t)
-	// Without the program the select starts on the first runnable choice.
 	rec := &agentRecorder{}
 	m := agentFormModel(t, newFake(), Options{CreateAgent: rec.create, Models: cat, ModelNote: claudeNote})
-	md := mm(t, m).form.fields[fieldIndex(t, m, FieldModel)]
-	if c := mm(t, m).formChoices[md.value]; c.Kind != providers.KindAPI {
-		t.Fatalf("initial choice %+v", c)
+	if md := mm(t, m).form.fields[fieldIndex(t, m, FieldModel)]; md.value != pickModelValue || md.note != "" {
+		t.Fatalf("initial value %q note %q", md.value, md.note)
 	}
-	if md.note != "" {
-		t.Fatalf("note on a runnable choice: %q", md.note)
-	}
-	m = choose(t, m, FieldModel, "Claude (conta) · padrão do Claude Code")
+	m = choose(t, m, FieldModel, "Claude (conta) · claude-opus-5-5")
 	if got := mm(t, m).form.fields[fieldIndex(t, m, FieldModel)].note; got != "precisa do programa claude no PATH" {
 		t.Fatalf("note %q", got)
 	}
 	if v := m.View(); lineIndex(v, "precisa do programa claude no PATH") < 0 {
 		t.Fatalf("note not drawn:\n%s", v)
 	}
-	// Every choice needs the program: the first one, noted.
-	m = agentFormModel(t, newFake(), Options{CreateAgent: rec.create, Models: cat,
-		ModelNote: func(providers.ModelChoice) string { return "precisa do programa claude no PATH" }})
-	md = mm(t, m).form.fields[fieldIndex(t, m, FieldModel)]
-	if md.value != md.opts[0].value || md.note == "" {
-		t.Fatalf("all noted: value %q note %q", md.value, md.note)
-	}
-	// With the program (no notes) the first choice, no note.
-	m = agentFormModel(t, newFake(), Options{CreateAgent: rec.create, Models: cat})
-	md = mm(t, m).form.fields[fieldIndex(t, m, FieldModel)]
-	if md.value != md.opts[0].value || md.note != "" {
-		t.Fatalf("with the program: value %q note %q", md.value, md.note)
-	}
 	// Geometry with the note drawn.
 	m = agentFormModel(t, newFake(), Options{CreateAgent: rec.create, Models: cat, ModelNote: claudeNote})
-	m = choose(t, m, FieldModel, "Trabalho · padrão do Claude Code")
+	m = choose(t, m, FieldModel, "Trabalho · claude-opus-5-5")
 	for _, s := range [][2]int{{20, 5}, {40, 10}, {100, 30}} {
 		m = sized(t, m, s[0], s[1])
 		lines := strings.Split(m.View(), "\n")
@@ -987,9 +955,9 @@ func TestNewAgentForm_OtherModelOverridesTheSelectAndIsChecked(t *testing.T) {
 		choice, other string
 		model, err    string // saved model, or the expected Outro modelo error substring
 	}{
-		{"Claude (conta) · padrão do Claude Code", "opus[1m]", "opus[1m]", ""},
+		{"Claude (conta) · claude-sonnet-5-5", "opus[1m]", "opus[1m]", ""},
 		{"Claude (conta) · claude-opus-5-5", "  ", "claude-opus-5-5", ""},
-		{"Claude (conta) · padrão do Claude Code", "gpt 5!", "", "modelo inválido"},
+		{"Claude (conta) · claude-sonnet-5-5", "gpt 5!", "", "modelo inválido"},
 		{"Claude (chave de API) · claude-haiku-5-5", "modelo-padrao", "modelo-padrao", ""},
 		{"Claude (chave de API) · claude-haiku-5-5", strings.Repeat("m", 65), "", "64"},
 	}
@@ -1016,6 +984,7 @@ func TestNewAgentForm_OtherModelOverridesTheSelectAndIsChecked(t *testing.T) {
 	rec := &agentRecorder{err: FieldError{Field: FieldModel, Msg: "modelo recusado"}}
 	m := agentFormModel(t, newFake(), Options{CreateAgent: rec.create, Models: cat})
 	m = fillAgent(t, m, "bot")
+	m = choose(t, m, FieldModel, "Claude (conta) · claude-opus-5-5")
 	m = setText(t, m, FieldOtherModel, "sonnet")
 	m = save(t, m)
 	if fieldErr(t, m, FieldOtherModel) != "modelo recusado" || fieldErr(t, m, FieldModel) != "" {
@@ -1053,6 +1022,7 @@ func TestNewAgentForm_AccountErrorLandsOnTheSelectNotOnOtherModel(t *testing.T) 
 	rec := &agentRecorder{err: FieldError{Field: FieldProvider, Msg: "a conta \"x\" não existe"}}
 	m := agentFormModel(t, newFake(), Options{CreateAgent: rec.create, Models: cat})
 	m = fillAgent(t, m, "bot")
+	m = choose(t, m, FieldModel, "Claude (conta) · claude-opus-5-5")
 	m = setText(t, m, FieldOtherModel, "sonnet")
 	m = save(t, m)
 	if got := fieldErr(t, m, FieldModel); !strings.Contains(got, "não existe") {
@@ -1109,16 +1079,16 @@ func TestNewAgentForm_SelectListsOnlyEnabledModels(t *testing.T) {
 	if err := r.Add(providers.Account{ID: "api", Kind: providers.KindAPI, Label: "Claude (chave de API)"}); err != nil {
 		t.Fatal(err)
 	}
-	switchOff(t, r, "trabalho/"+providers.DefaultModelID, "trabalho/claude-opus-5-5", "api/claude-haiku-5-5")
+	switchOff(t, r, "trabalho/claude-opus-5-5", "api/claude-haiku-5-5")
 	rec := &agentRecorder{}
 	m := agentFormModel(t, newFake(), Options{CreateAgent: rec.create, Models: r.Catalog})
 	vals := strings.Join(modelSelectValues(t, m), ",") + ","
-	for _, off := range []string{"trabalho/,", "trabalho/claude-opus-5-5,", "api/claude-haiku-5-5,"} {
+	for _, off := range []string{"trabalho/claude-opus-5-5,", "api/claude-haiku-5-5,"} {
 		if strings.Contains(vals, off) {
 			t.Errorf("disabled %q offered: %s", off, vals)
 		}
 	}
-	for _, on := range []string{"claude/,", "trabalho/claude-sonnet-5-5,", "trabalho/opus,", "api/claude-opus-5-5,"} {
+	for _, on := range []string{"claude/claude-opus-5-5,", "trabalho/claude-sonnet-5-5,", "trabalho/opus,", "api/claude-opus-5-5,"} {
 		if !strings.Contains(vals, on) {
 			t.Errorf("enabled %q missing: %s", on, vals)
 		}

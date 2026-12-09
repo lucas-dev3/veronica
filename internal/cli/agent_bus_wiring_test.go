@@ -23,7 +23,7 @@ type agentScriptProvider struct {
 	script func(marker string, n int) llm.Message
 }
 
-func (p *agentScriptProvider) Stream(ctx context.Context, req llm.Request, _ func(string)) (llm.Message, error) {
+func (p *agentScriptProvider) Stream(ctx context.Context, req llm.Request, onText func(string)) (llm.Message, error) {
 	if err := ctx.Err(); err != nil {
 		return llm.Message{}, err
 	}
@@ -40,7 +40,13 @@ func (p *agentScriptProvider) Stream(ctx context.Context, req llm.Request, _ fun
 	n := len(p.requests[marker])
 	p.requests[marker] = append(p.requests[marker], req)
 	p.mu.Unlock()
-	return p.script(marker, n), nil
+	reply := p.script(marker, n)
+	for _, b := range reply.Blocks {
+		if b.Text != "" && onText != nil {
+			onText(b.Text)
+		}
+	}
+	return reply, nil
 }
 
 func (p *agentScriptProvider) reqs(marker string) []llm.Request {
@@ -120,7 +126,8 @@ func TestWiring_SendMessageStartsRecipientTurn(t *testing.T) {
 	waitState(t, mgr, "b", orchestrator.StateDone)
 
 	a := p.reqs("AGENTE-A")
-	if len(a) != 3 {
+	// b's answer is relayed back to a, which may already have started a 4th.
+	if len(a) < 3 {
 		t.Fatalf("a made %d requests", len(a))
 	}
 	if got := specNames(a[0].Tools); !slices.Equal(got, []string{"send_message", "list_agents", "ask_user"}) {

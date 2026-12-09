@@ -27,6 +27,11 @@ type MCPManager interface {
 	List() ([]MCPServer, error)
 	// Add registers the Atlassian server as name.
 	Add(name string) error
+	// AddGrafana registers a Grafana at url as name, with its service
+	// account token.
+	AddGrafana(name, url, token string) error
+	// SetToken replaces the token of the Grafana account name.
+	SetToken(name, token string) error
 	// Rename renames an account, keeping its login; note says what could
 	// not be updated.
 	Rename(old, name string) (note string, err error)
@@ -43,8 +48,9 @@ type MCPManager interface {
 	OpenURL(url string) error
 }
 
-// MCPServer is one registered account: its name and the service it is of.
-type MCPServer struct{ Name, Service string }
+// MCPServer is one registered account: its name, the service it is of and,
+// for a Grafana, its address ("" otherwise).
+type MCPServer struct{ Name, Service, URL string }
 
 // mcpGrouped is the services with two accounts or more, shown as a group.
 func mcpGrouped(list []MCPServer) map[string]bool {
@@ -68,18 +74,33 @@ const (
 	MCPError     = "erro"
 )
 
-// FieldMCPName is the name field of the add form.
-const FieldMCPName = "mcp_nome"
+// Fields of the add and token forms.
+const (
+	FieldMCPName  = "mcp_nome"
+	FieldMCPURL   = "mcp_url"
+	FieldMCPToken = "mcp_token"
+)
+
+// The forms of the page besides the name one (Atlassian add and rename).
+const (
+	mcpFormGrafana = "grafana" // a new Grafana account
+	mcpFormToken   = "token"   // the token of one
+)
 
 // Texts of the page.
 const (
 	mcpUnavailable   = "servidores MCP não estão disponíveis nesta tela"
 	mcpAddTitle      = "Nova conta MCP (Atlassian)"
 	mcpRenameTitle   = "Renomear conta MCP"
-	mcpEmpty         = "nenhum servidor; aperte a para adicionar a Atlassian"
+	mcpGrafanaTitle  = "Nova conta MCP (Grafana)"
+	mcpTokenTitle    = "Token do Grafana"
+	mcpURLHint       = "por exemplo https://empresa.grafana.net"
+	mcpTokenHint     = "token de conta de serviço; crie com o papel Viewer"
+	mcpClearText     = "http: o token trafega sem criptografia"
+	mcpEmpty         = "nenhum servidor; a adiciona a Atlassian, g adiciona um Grafana"
 	mcpChecking      = "verificando…"
 	mcpUnchecked     = "não verificado"
-	mcpKeysHint      = "↑↓ seleciona · a adiciona · n renomeia · l login · s sai · d apaga · r verifica · Esc volta"
+	mcpKeysHint      = "↑↓ · a adiciona · g Grafana · n renomeia · l login · s sai · d apaga · r verifica · Esc"
 	mcpLoginKeysHint = "login em andamento · u mostra a URL para copiar · o abre o navegador · Esc cancela"
 	mcpLoginBusy     = "login em andamento; Esc cancela"
 	mcpBusy          = "aguarde a alteração em andamento"
@@ -91,7 +112,8 @@ const (
 
 // mcpCheckTimeout bounds one check seen by the page (Connect has 20s for
 // the token and 20s for the handshake); a variable so tests can shorten it.
-var mcpCheckTimeout = 45 * time.Second
+// A Grafana check may download mcp-grafana the first time.
+var mcpCheckTimeout = 6 * time.Minute
 
 // mcpCheckedMsg is the result of one check of opening gen.
 type mcpCheckedMsg struct {
@@ -300,17 +322,21 @@ func (m *model) mcpKey(k tea.KeyMsg) (tea.Cmd, bool) {
 				return nil, true
 			}
 			return m.mcpOpenCmd(l), true
-		case "a", "n", "l", "s", "d":
+		case "a", "g", "n", "l", "s", "d":
 			m.setStatus(mcpLoginBusy, true)
 			return nil, true
 		}
 	}
-	if r == "a" {
+	if r == "a" || r == "g" {
 		if m.mcpBusy {
 			m.setStatus(mcpBusy, true)
 			return nil, true
 		}
-		m.openMCPForm()
+		if r == "g" {
+			m.openMCPGrafana()
+		} else {
+			m.openMCPForm()
+		}
 		return nil, true
 	}
 	name, ok := m.mcpSelected()
@@ -331,6 +357,10 @@ func (m *model) mcpKey(k tea.KeyMsg) (tea.Cmd, bool) {
 		m.openMCPRename(name)
 		return nil, true
 	case "l":
+		if m.mcpServer(name).Service == "Grafana" {
+			m.openMCPToken(name)
+			return nil, true
+		}
 		return m.mcpStartLogin(name), true
 	case "s":
 		return m.mcpMutate("logout", name), true
@@ -369,7 +399,7 @@ func (m *model) openMCPRename(old string) { m.showMCPForm(old) }
 // showMCPForm shows the name form: of a new account, or renaming one.
 func (m *model) showMCPForm(old string) {
 	m.formChoices, m.modelNotes = nil, nil
-	m.mcpRenaming = old
+	m.mcpRenaming, m.mcpForm = old, ""
 	title, hint := mcpAddTitle, fmt.Sprintf(mcpNameHint, mcpclient.MaxServerName())+" · URL "+mcpclient.AtlassianURL
 	if old != "" {
 		title, hint = mcpRenameTitle, fmt.Sprintf(mcpNameHint, mcpclient.MaxServerName())
@@ -379,8 +409,83 @@ func (m *model) showMCPForm(old string) {
 	}))
 }
 
+// mcpServer is the listed account called name.
+func (m *model) mcpServer(name string) MCPServer {
+	for _, s := range m.mcpServers {
+		if s.Name == name {
+			return s
+		}
+	}
+	return MCPServer{Name: name}
+}
+
+// openMCPGrafana shows the form adding a Grafana account.
+func (m *model) openMCPGrafana() {
+	m.formChoices, m.modelNotes = nil, nil
+	m.mcpRenaming, m.mcpForm = "", mcpFormGrafana
+	m.showForm(formMCP, newForm(mcpGrafanaTitle, []formField{
+		{key: FieldMCPName, label: "Nome da conta", kind: fText, hint: fmt.Sprintf(mcpNameHint, mcpclient.MaxServerName())},
+		{key: FieldMCPURL, label: "Endereço", kind: fText, hint: mcpURLHint},
+		{key: FieldMCPToken, label: "Token", kind: fText, secret: true, hint: mcpTokenHint},
+	}))
+}
+
+// openMCPToken shows the form replacing the token of name.
+func (m *model) openMCPToken(name string) {
+	m.formChoices, m.modelNotes = nil, nil
+	m.mcpRenaming, m.mcpForm, m.mcpTokenFor = "", mcpFormToken, name
+	m.showForm(formMCP, newForm(m.formTitle(), []formField{
+		{key: FieldMCPToken, label: "Token", kind: fText, secret: true, hint: mcpTokenHint},
+	}))
+}
+
+// mcpNameError is what is wrong with an account name, "" when nothing.
+func mcpNameError(name string) string {
+	switch {
+	case name == "":
+		return "informe o nome"
+	case len(name) > mcpclient.MaxServerName():
+		return fmt.Sprintf("nome longo demais: até %d caracteres, senão ferramentas ficariam de fora", mcpclient.MaxServerName())
+	case !agentdef.ValidMCPName(name):
+		return "nome inválido: use letras, números e hífen"
+	}
+	return ""
+}
+
+// submitGrafanaForm saves the Grafana add or token form off Update.
+func (m *model) submitGrafanaForm(vals map[string]string) tea.Cmd {
+	mgr, what, name := m.opts.MCP, m.mcpForm, m.mcpTokenFor
+	return func() tea.Msg {
+		bad := map[string]string{}
+		token := strings.TrimSpace(vals[FieldMCPToken])
+		if token == "" {
+			bad[FieldMCPToken] = "informe o token"
+		}
+		var url string
+		if what == mcpFormGrafana {
+			name, url = strings.TrimSpace(vals[FieldMCPName]), strings.TrimSpace(vals[FieldMCPURL])
+			if msg := mcpNameError(name); msg != "" {
+				bad[FieldMCPName] = msg
+			}
+			if _, err := mcpclient.GrafanaURL(url); err != nil {
+				bad[FieldMCPURL] = err.Error()
+			}
+		}
+		if len(bad) > 0 {
+			return mcpDoneMsg{what: what, form: true, local: bad}
+		}
+		if what == mcpFormToken {
+			return mcpDoneMsg{what: what, name: name, form: true, err: mgr.SetToken(name, token)}
+		}
+		return mcpDoneMsg{what: what, name: name, form: true, err: mgr.AddGrafana(name, url, token)}
+	}
+}
+
 // submitMCPForm checks the name and adds the server off Update.
 func (m *model) submitMCPForm(vals map[string]string) tea.Cmd {
+	if m.mcpForm != "" {
+		return m.submitGrafanaForm(vals)
+	}
 	mgr, old := m.opts.MCP, m.mcpRenaming
 	what := "add"
 	if old != "" {
@@ -388,16 +493,7 @@ func (m *model) submitMCPForm(vals map[string]string) tea.Cmd {
 	}
 	return func() tea.Msg {
 		name := strings.TrimSpace(vals[FieldMCPName])
-		var msg string
-		switch {
-		case name == "":
-			msg = "informe o nome"
-		case len(name) > mcpclient.MaxServerName():
-			msg = fmt.Sprintf("nome longo demais: até %d caracteres, senão ferramentas ficariam de fora", mcpclient.MaxServerName())
-		case !agentdef.ValidMCPName(name):
-			msg = "nome inválido: use letras, números e hífen"
-		}
-		if msg != "" {
+		if msg := mcpNameError(name); msg != "" {
 			return mcpDoneMsg{what: what, form: true, local: map[string]string{FieldMCPName: msg}}
 		}
 		if old == "" {
@@ -453,6 +549,10 @@ func (m *model) mcpDone(msg mcpDoneMsg) tea.Cmd {
 	name := oneLine(msg.name)
 	m.mcpNote = oneLine(msg.note)
 	switch msg.what {
+	case mcpFormGrafana, mcpFormToken:
+		m.mcpReload(msg.name)
+		m.setStatus("token de "+name+" salvo", false)
+		return m.mcpCheckCmd(msg.name)
 	case "add":
 		m.mcpReload(msg.name)
 		m.setStatus("servidor "+name+" adicionado; aperte l para fazer o login", false)
@@ -721,6 +821,15 @@ func (m *model) mcpDetails(w, h int) []string {
 	out = append(out, field("Estado", state, st))
 	if cur, ok := m.mcpStates[name]; ok && !m.mcpChecking[name] && cur.Detail != "" {
 		out = append(out, field("Detalhe", oneLine(cur.Detail), lipgloss.NewStyle()))
+	}
+	if srv := m.mcpServer(name); srv.Service == "Grafana" {
+		out = append(out,
+			field("URL", oneLine(srv.URL), lipgloss.NewStyle()),
+			field("Acesso", "somente leitura (Grafana)", lipgloss.NewStyle()))
+		if strings.HasPrefix(srv.URL, "http://") {
+			out = append(out, m.th.Warn.Render(fit(mcpClearText, w)))
+		}
+		return out
 	}
 	out = append(out,
 		field("URL", mcpclient.AtlassianURL, lipgloss.NewStyle()),
