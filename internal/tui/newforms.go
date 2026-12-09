@@ -39,6 +39,7 @@ const (
 const (
 	agentsFala     = "fala"
 	agentsGerencia = "gerencia"
+	agentsGerSem   = "gersem"
 	agentsApaga    = "apaga"
 )
 
@@ -210,7 +211,7 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 				mcpOpts = append(mcpOpts, formOpt{s, oneLine(s) + " (não cadastrado)"})
 			}
 		}
-		checkedAgents = map[string]bool{agentsFala: cur.EffectiveFala(), agentsGerencia: cur.GerenciaAgentes, agentsApaga: cur.ApagaAgentesSemUsuario}
+		checkedAgents = map[string]bool{agentsFala: cur.EffectiveFala(), agentsGerencia: cur.GerenciaAgentes, agentsGerSem: cur.GerenciaSemUsuario, agentsApaga: cur.ApagaAgentesSemUsuario}
 		hasSpace := false
 		for _, o := range spaceOpts {
 			hasSpace = hasSpace || o.value == cur.Space
@@ -232,7 +233,7 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 		{key: FieldTools, label: "Ferramentas", kind: fChecks, optional: true, opts: toolOpts, checked: checkedTools, hint: "Espaço marca ou desmarca"},
 		{key: FieldInstructions, label: "Instruções", kind: fMulti, height: 5, value: instrVal},
 		{key: FieldWorkdir, label: "Pasta de trabalho", kind: fText, optional: true, value: workVal, hint: "vazio = pasta atual ao abrir o chat"},
-		{key: FieldAgents, label: "Agentes", kind: fChecks, optional: true, opts: []formOpt{{agentsFala, "fala com agentes"}, {agentsGerencia, "gerencia agentes"}, {agentsApaga, "apaga agentes sem pedido seu"}},
+		{key: FieldAgents, label: "Agentes", kind: fChecks, optional: true, opts: []formOpt{{agentsFala, "fala com agentes"}, {agentsGerencia, "gerencia agentes"}, {agentsGerSem, "gerencia sem pedido seu"}, {agentsApaga, "apaga agentes sem pedido seu"}},
 			checked: checkedAgents, hint: "Espaço marca ou desmarca"},
 	}
 	if len(mcpOpts) > 0 {
@@ -454,6 +455,7 @@ func agentFromValues(v map[string]string, choices map[string]providers.ModelChoi
 			def.FalaComAgentes = &off
 		}
 		def.GerenciaAgentes = slices.Contains(on, agentsGerencia)
+		def.GerenciaSemUsuario = slices.Contains(on, agentsGerSem)
 		def.ApagaAgentesSemUsuario = slices.Contains(on, agentsApaga)
 	}
 	if other := strings.TrimSpace(v[FieldOtherModel]); other != "" {

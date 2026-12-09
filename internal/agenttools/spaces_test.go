@@ -186,3 +186,51 @@ func TestSpaceTools_BusErrorIsScrubbed(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// gerencia_sem_usuario opens the creating and changing tools (not the
+// deleting ones) to turns that came from another agent.
+func TestManageTools_GerenciaSemUsuarioOpensTheGate(t *testing.T) {
+	self := managerDef
+	self.GerenciaSemUsuario = true
+	inputs := map[string]map[string]any{
+		"create_agent": {"name": "novo", "instructions": "i"},
+		"update_agent": {"agent": "x", "description": "d"},
+		"create_space": {"path": "novo"},
+		"update_space": {"space": "a", "description": "d"},
+		"move_space":   {"space": "a", "to": "b"},
+	}
+	for name, in := range inputs {
+		t.Run(name, func(t *testing.T) {
+			// off (default): refused
+			fb := &fakeBus{}
+			var off runTool
+			for _, tl := range Tools(managerDef, fb) {
+				if tl.Name() == name {
+					off = tl
+				}
+			}
+			if _, err := off.Run(agentCtx(1), js(t, in)); err == nil || !strings.Contains(err.Error(), "gerencia_sem_usuario") {
+				t.Fatalf("off: err = %v", err)
+			}
+			// on: allowed in an agent turn, and the Bus is told who called
+			fb = &fakeBus{}
+			var on runTool
+			for _, tl := range Tools(self, fb) {
+				if tl.Name() == name {
+					on = tl
+				}
+			}
+			if _, err := on.Run(agentCtx(1), js(t, in)); err != nil {
+				t.Fatalf("on: %v", err)
+			}
+			if !strings.Contains(on.Description(), "autorizado") {
+				t.Errorf("the description does not say the agent is authorized: %s", on.Description())
+			}
+		})
+	}
+	// deleting stays on its own switch
+	fb := &fakeBus{}
+	if _, err := spaceTool(t, "delete_space", self, fb).Run(agentCtx(1), js(t, map[string]any{"space": "a"})); err == nil {
+		t.Error("gerencia_sem_usuario opened delete_space")
+	}
+}

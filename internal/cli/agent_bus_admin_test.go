@@ -63,7 +63,7 @@ func TestBusCreate_SavesAndRefreshes(t *testing.T) {
 	e, m, _, b := adminEnv(t)
 	in := agentdef.Definition{Name: "novo", Path: "metro/novo", Space: "metro", Instructions: "faça", Description: "d",
 		Tools: []string{"read_file"}, GerenciaAgentes: true}
-	p, err := b.Create(context.Background(), in, agenttools.TurnInfo{FromUser: true})
+	p, err := b.Create(context.Background(), "chefe", in, agenttools.TurnInfo{FromUser: true})
 	if err != nil || p != "metro/novo" {
 		t.Fatalf("Create = %q, %v", p, err)
 	}
@@ -81,7 +81,7 @@ func TestBusCreate_FieldErrorsJoinedNothingSaved(t *testing.T) {
 	e, _, _, b := adminEnv(t)
 	in := agentdef.Definition{Name: "novo", Path: "metro/novo", Space: "metro", Instructions: " ",
 		Tools: []string{"rm_rf"}}
-	_, err := b.Create(context.Background(), in, agenttools.TurnInfo{FromUser: true})
+	_, err := b.Create(context.Background(), "chefe", in, agenttools.TurnInfo{FromUser: true})
 	want := `campo tools: ferramenta desconhecida "rm_rf"; campo instructions: informe as instruções do agente; nada foi salvo`
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v\nwant %s", err, want)
@@ -91,7 +91,7 @@ func TestBusCreate_FieldErrorsJoinedNothingSaved(t *testing.T) {
 	}
 	// a missing space is a field error too
 	in = agentdef.Definition{Name: "x", Path: "nope/x", Space: "nope", Instructions: "i"}
-	if _, err := b.Create(context.Background(), in, agenttools.TurnInfo{FromUser: true}); err == nil || !strings.HasPrefix(err.Error(), "campo space: ") {
+	if _, err := b.Create(context.Background(), "chefe", in, agenttools.TurnInfo{FromUser: true}); err == nil || !strings.HasPrefix(err.Error(), "campo space: ") {
 		t.Fatalf("missing space err = %v", err)
 	}
 }
@@ -100,7 +100,7 @@ func TestBusCreate_FieldErrorsJoinedNothingSaved(t *testing.T) {
 func TestBusCreate_ExistingPathRefused(t *testing.T) {
 	e, _, _, b := adminEnv(t)
 	in := agentdef.Definition{Name: "alfa", Path: "alfa", Instructions: "outra"}
-	_, err := b.Create(context.Background(), in, agenttools.TurnInfo{FromUser: true})
+	_, err := b.Create(context.Background(), "chefe", in, agenttools.TurnInfo{FromUser: true})
 	if err == nil || !strings.Contains(err.Error(), `campo name: o agente "alfa" já existe`) {
 		t.Fatalf("err = %v", err)
 	}
@@ -119,13 +119,13 @@ func TestBusCreate_LimitOf100Agents(t *testing.T) {
 	in := func(name string) agentdef.Definition {
 		return agentdef.Definition{Name: name, Path: name, Instructions: "i"}
 	}
-	if _, err := b.Create(context.Background(), in("n99"), agenttools.TurnInfo{FromUser: true}); err != nil {
+	if _, err := b.Create(context.Background(), "chefe", in("n99"), agenttools.TurnInfo{FromUser: true}); err != nil {
 		t.Fatalf("99th agent refused: %v", err)
 	}
-	if _, err := b.Create(context.Background(), in("n100"), agenttools.TurnInfo{FromUser: true}); err != nil {
+	if _, err := b.Create(context.Background(), "chefe", in("n100"), agenttools.TurnInfo{FromUser: true}); err != nil {
 		t.Fatalf("100th agent refused: %v", err)
 	}
-	_, err := b.Create(context.Background(), in("n101"), agenttools.TurnInfo{FromUser: true})
+	_, err := b.Create(context.Background(), "chefe", in("n101"), agenttools.TurnInfo{FromUser: true})
 	if err == nil || err.Error() != "limite de 100 agentes atingido; nada foi criado" || e.d.Agents.Exists("n101") {
 		t.Fatalf("101st agent: err = %v", err)
 	}

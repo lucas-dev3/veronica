@@ -80,8 +80,8 @@ func newCreateSpace(self agentdef.Definition, b Bus) tools.Tool {
 
 func (*createSpace) Name() string { return "create_space" }
 
-func (*createSpace) Description() string {
-	return "Cria um espaço novo da Veronica, para agrupar agentes e outros espaços. Só atende pedido do usuário: se o turno veio de outro agente, a chamada é recusada. " +
+func (t *createSpace) Description() string {
+	return "Cria um espaço novo da Veronica, para agrupar agentes e outros espaços. " + manageWho(t.self) +
 		"O caminho pode ter até 4 níveis; o espaço pai precisa existir. " +
 		"O contexto vale para todos os agentes de dentro do espaço (entra antes das instruções deles) e a pasta de trabalho é o padrão deles. " +
 		"É recusada, sem salvar nada, se o caminho for inválido ou já existir. No máximo 5 espaços por turno. Devolve o caminho criado."
@@ -97,7 +97,7 @@ func (*createSpace) Schema() json.RawMessage {
 }
 
 func (t *createSpace) Run(ctx context.Context, input json.RawMessage) (string, error) {
-	turn, err := requireUserTurn(ctx, "create_space")
+	turn, err := manageAuthorized(ctx, t.self, "create_space")
 	if err != nil {
 		return "", err
 	}
@@ -161,8 +161,8 @@ func newUpdateSpace(self agentdef.Definition, b Bus) tools.Tool {
 
 func (updateSpace) Name() string { return "update_space" }
 
-func (updateSpace) Description() string {
-	return "Altera um espaço existente; só os campos informados mudam. Só atende pedido do usuário: se o turno veio de outro agente, a chamada é recusada. " +
+func (t updateSpace) Description() string {
+	return "Altera um espaço existente; só os campos informados mudam. " + manageWho(t.self) +
 		"O contexto e a pasta de trabalho valem para todos os agentes de dentro do espaço, que passam a usá-los na próxima vez que forem abertos. " +
 		"Com name o espaço é renomeado, mantendo o espaço pai; os agentes e as conversas de dentro vão junto. " +
 		"Para colocar o espaço dentro de outro, use move_space. " +
@@ -180,7 +180,7 @@ func (updateSpace) Schema() json.RawMessage {
 }
 
 func (t updateSpace) Run(ctx context.Context, input json.RawMessage) (string, error) {
-	turn, err := requireUserTurn(ctx, "update_space")
+	turn, err := manageAuthorized(ctx, t.self, "update_space")
 	if err != nil {
 		return "", err
 	}
@@ -220,9 +220,9 @@ func newMoveSpace(self agentdef.Definition, b Bus) tools.Tool { return moveSpace
 
 func (moveSpace) Name() string { return "move_space" }
 
-func (moveSpace) Description() string {
+func (t moveSpace) Description() string {
 	return "Move um espaço, com todos os agentes e espaços de dentro e as conversas deles, para dentro de outro espaço, mantendo o nome. " +
-		"Só atende pedido do usuário: se o turno veio de outro agente, a chamada é recusada. " +
+		manageWho(t.self) +
 		"Com to vazio o espaço vai para a raiz. É recusada se o destino for o próprio espaço ou algo dentro dele, se já houver um espaço com esse nome no destino, " +
 		"se o resultado passar de 4 níveis, ou se algum agente de dentro estiver rodando, com mensagens na caixa de entrada ou aberto em outra Veronica " +
 		"(inclusive você, se estiver dentro do espaço). Devolve o novo caminho."
@@ -236,7 +236,7 @@ func (moveSpace) Schema() json.RawMessage {
 }
 
 func (t moveSpace) Run(ctx context.Context, input json.RawMessage) (string, error) {
-	turn, err := requireUserTurn(ctx, "move_space")
+	turn, err := manageAuthorized(ctx, t.self, "move_space")
 	if err != nil {
 		return "", err
 	}

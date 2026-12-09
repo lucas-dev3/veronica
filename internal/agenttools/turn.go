@@ -87,7 +87,7 @@ type Bus interface {
 	// List returns the agents other than from (at most 100) and the total.
 	List(from string) ([]AgentInfo, int, error)
 	// Create saves a new agent and returns its path.
-	Create(ctx context.Context, in agentdef.Definition, t TurnInfo) (string, error)
+	Create(ctx context.Context, caller string, in agentdef.Definition, t TurnInfo) (string, error)
 	// Update applies patch to the agent ref on behalf of caller and returns
 	// the agent's (possibly new) path.
 	Update(ctx context.Context, caller, ref string, patch Patch, t TurnInfo) (string, error)

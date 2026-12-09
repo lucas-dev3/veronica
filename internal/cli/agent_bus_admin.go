@@ -81,7 +81,10 @@ func countAllAgents(s agentdef.Store) (int, error) {
 
 // Create checks in with the rules of /new (buildAgentDefinition), refuses
 // when maxAgents already exist, saves it and refreshes the Manager's list.
-func (b *busImpl) Create(_ context.Context, in agentdef.Definition, _ agenttools.TurnInfo) (string, error) {
+func (b *busImpl) Create(_ context.Context, caller string, in agentdef.Definition, t agenttools.TurnInfo) (string, error) {
+	if err := b.requireManage(caller, t); err != nil {
+		return "", err
+	}
 	n, err := countAllAgents(b.d.Agents)
 	if err != nil {
 		return "", fmt.Errorf("não foi possível contar os agentes: %v", err)
@@ -109,7 +112,10 @@ func (b *busImpl) Create(_ context.Context, in agentdef.Definition, _ agenttools
 // renames it with its history when name or space changed, and saves the new
 // content; a failed save after a move moves the agent back. The next turn
 // reopens the agent, so it runs with the new definition.
-func (b *busImpl) Update(_ context.Context, caller, ref string, patch agenttools.Patch, _ agenttools.TurnInfo) (string, error) {
+func (b *busImpl) Update(_ context.Context, caller, ref string, patch agenttools.Patch, t agenttools.TurnInfo) (string, error) {
+	if err := b.requireManage(caller, t); err != nil {
+		return "", err
+	}
 	path, err := b.resolve(ref)
 	if err != nil {
 		return "", err
@@ -238,6 +244,7 @@ func changedFields(old, next agentdef.Definition) []string {
 	add(!slices.Equal(old.MCP, next.MCP), "servidores MCP")
 	add(old.EffectiveFala() != next.EffectiveFala(), "fala com agentes")
 	add(old.GerenciaAgentes != next.GerenciaAgentes, "gerencia agentes")
+	add(old.GerenciaSemUsuario != next.GerenciaSemUsuario, "gerencia sem pedido")
 	add(old.ApagaAgentesSemUsuario != next.ApagaAgentesSemUsuario, "apaga agentes sem pedido")
 	return out
 }

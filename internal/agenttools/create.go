@@ -16,16 +16,27 @@ import (
 // maxCreatesPerTurn caps the agents one turn can create.
 const maxCreatesPerTurn = 5
 
-// errUserOnly is the refusal for management tools outside a user turn.
-const errUserOnly = "só atende pedido do usuário: este turno não foi iniciado por uma mensagem do usuário"
+// errManageOnly is the refusal for the management tools (create_agent,
+// update_agent, create_space, update_space, move_space) outside a user turn.
+const errManageOnly = "só atende pedido do usuário, ou agente com gerencia_sem_usuario ligado na definição"
 
-// requireUserTurn refuses unless ctx carries a turn started by the user.
-func requireUserTurn(ctx context.Context, tool string) (TurnInfo, error) {
-	t, ok := TurnFrom(ctx)
-	if !ok || !t.FromUser {
-		return t, fmt.Errorf("%s: %s", tool, errUserOnly)
+// manageAuthorized allows the management tools in a turn the user started,
+// or to an agent whose definition has gerencia_sem_usuario.
+func manageAuthorized(ctx context.Context, self agentdef.Definition, tool string) (TurnInfo, error) {
+	t, _ := TurnFrom(ctx)
+	if t.FromUser || self.GerenciaSemUsuario {
+		return t, nil
 	}
-	return t, nil
+	return t, fmt.Errorf("%s: %s", tool, errManageOnly)
+}
+
+// manageWho is the sentence of the descriptions of the management tools
+// about whose requests they take.
+func manageWho(self agentdef.Definition) string {
+	if self.GerenciaSemUsuario {
+		return "Você está autorizado: atende pedido do usuário e também pedido de outro agente. "
+	}
+	return "Só atende pedido do usuário: se o turno veio de outro agente, a chamada é recusada. "
 }
 
 var (
@@ -59,8 +70,8 @@ func newCreateAgent(self agentdef.Definition, b Bus) tools.Tool {
 
 func (*createAgent) Name() string { return "create_agent" }
 
-func (*createAgent) Description() string {
-	return "Cria um agente novo da Veronica. Só atende pedido do usuário: se o turno veio de outro agente, a chamada é recusada. " +
+func (t *createAgent) Description() string {
+	return "Cria um agente novo da Veronica. " + manageWho(t.self) +
 		"Aceita as mesmas regras do formulário /new e recusa a chamada, sem salvar nada, se algum campo for inválido, " +
 		"se o caminho já existir ou se já houver 100 agentes. No máximo 5 agentes por turno. " +
 		"O agente criado pode ter mais ferramentas, pasta e interruptores do que você. Devolve o caminho criado."
@@ -83,7 +94,7 @@ func (*createAgent) Schema() json.RawMessage {
 }
 
 func (t *createAgent) Run(ctx context.Context, input json.RawMessage) (string, error) {
-	turn, err := requireUserTurn(ctx, "create_agent")
+	turn, err := manageAuthorized(ctx, t.self, "create_agent")
 	if err != nil {
 		return "", err
 	}
@@ -126,7 +137,7 @@ func (t *createAgent) Run(ctx context.Context, input json.RawMessage) (string, e
 	if !t.reserve(turn.TurnID) {
 		return "", fmt.Errorf("create_agent: limite de %d agentes criados por turno atingido", maxCreatesPerTurn)
 	}
-	path, err := t.bus.Create(ctx, def, turn)
+	path, err := t.bus.Create(ctx, t.self.Key(), def, turn)
 	if err != nil {
 		t.release(turn.TurnID)
 		return "", fmt.Errorf("create_agent: %s", scrub(err.Error()))

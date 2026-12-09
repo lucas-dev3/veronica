@@ -22,8 +22,8 @@ func newUpdateAgent(self agentdef.Definition, b Bus) tools.Tool {
 
 func (updateAgent) Name() string { return "update_agent" }
 
-func (updateAgent) Description() string {
-	return "Altera um agente existente da Veronica; só os campos informados mudam. Só atende pedido do usuário: se o turno veio de outro agente, a chamada é recusada. " +
+func (t updateAgent) Description() string {
+	return "Altera um agente existente da Veronica; só os campos informados mudam. " + manageWho(t.self) +
 		"Aceita as mesmas regras do formulário /new e pode renomear (name) e mover de espaço (space), levando a conversa junto. " +
 		"É recusada se o alvo estiver rodando, com mensagens na caixa de entrada, aberto em outra Veronica ou for você mesmo. " +
 		"Instruções de outros agentes que citam o nome antigo não são reescritas. Devolve o caminho do agente."
@@ -47,7 +47,7 @@ func (updateAgent) Schema() json.RawMessage {
 }
 
 func (t updateAgent) Run(ctx context.Context, input json.RawMessage) (string, error) {
-	turn, err := requireUserTurn(ctx, "update_agent")
+	turn, err := manageAuthorized(ctx, t.self, "update_agent")
 	if err != nil {
 		return "", err
 	}
