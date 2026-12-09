@@ -82,3 +82,18 @@ func TestDeleteAgent_InstructionsTextDoesNotAuthorize(t *testing.T) {
 		t.Errorf("Bus called: %+v", fb.deleteCalls)
 	}
 }
+
+// The description tells the agent whether it is authorized, since it cannot
+// see its own definition.
+func TestDeleteAgent_DescriptionSaysWhetherAuthorized(t *testing.T) {
+	off := newDeleteAgent(managerDef, &fakeBus{}).Description()
+	self := managerDef
+	self.ApagaAgentesSemUsuario = true
+	on := newDeleteAgent(self, &fakeBus{}).Description()
+	if !strings.Contains(off, "só pedido do usuário") || strings.Contains(off, "autorizado") {
+		t.Errorf("off: %q", off)
+	}
+	if !strings.Contains(on, "Você está autorizado") || strings.Contains(on, "só pedido do usuário") {
+		t.Errorf("on: %q", on)
+	}
+}
