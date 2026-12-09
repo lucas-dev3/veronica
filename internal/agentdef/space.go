@@ -361,3 +361,95 @@ func (s Store) RenameSpace(p, newName string) (string, error) {
 	}
 	return np, nil
 }
+
+// CheckMoveSpace checks, without changing anything, that space p can go
+// inside the space toParent ("" is the root) keeping its name, and returns
+// its new path. p and toParent must be existing spaces; toParent may not be p
+// or inside it; nothing may exist at the new location; and every space of the
+// subtree must still fit under MaxSpaceDepth.
+func (s Store) CheckMoveSpace(p, toParent string) (string, error) {
+	if _, err := s.spaceFile(p); err != nil {
+		return "", err
+	}
+	if toParent != "" {
+		if _, err := s.spaceFile(toParent); err != nil {
+			return "", fmt.Errorf("espaço de destino %s: %w", toParent, err)
+		}
+	}
+	if toParent == p || strings.HasPrefix(toParent, p+"/") {
+		return "", fmt.Errorf("não é possível mover o espaço %s para dentro de si mesmo (%s)", p, toParent)
+	}
+	parent, name := SplitPath(p)
+	if parent == toParent {
+		return "", fmt.Errorf("o espaço %s já está em %s", p, spaceLabel(toParent))
+	}
+	np := JoinPath(toParent, name)
+	src, err := s.spaceDir(p)
+	if err != nil {
+		return "", err
+	}
+	below, err := spaceLevels(src)
+	if err != nil {
+		return "", err
+	}
+	if levels := strings.Count(np, "/") + below; levels > MaxSpaceDepth {
+		return "", fmt.Errorf("o espaço %s ficaria com %d níveis de espaços (o máximo é %d)", p, levels, MaxSpaceDepth)
+	}
+	dst := filepath.Join(s.Dir, filepath.FromSlash(np))
+	if _, err := os.Lstat(dst); err == nil {
+		return "", fmt.Errorf("%w: %s (já existe %s)", ErrSpaceExists, np, dst)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	return np, nil
+}
+
+// MoveSpace moves space p inside the space toParent ("" is the root), keeping
+// its name, and returns the new path. The whole subtree (agents and child
+// spaces) goes with it. The checks of CheckMoveSpace run first; on error
+// nothing changes. Only the definitions move: the caller moves the histories.
+func (s Store) MoveSpace(p, toParent string) (string, error) {
+	np, err := s.CheckMoveSpace(p, toParent)
+	if err != nil {
+		return "", err
+	}
+	src, err := s.spaceDir(p)
+	if err != nil {
+		return "", err
+	}
+	dstParent := s.Dir
+	if toParent != "" {
+		if dstParent, err = s.spaceDir(toParent); err != nil {
+			return "", err
+		}
+	}
+	if err := renameFile(src, filepath.Join(dstParent, filepath.Base(src))); err != nil {
+		return "", fmt.Errorf("mover o espaço %s para %s: %w", p, np, err)
+	}
+	return np, nil
+}
+
+// spaceLevels is the number of directory levels of the tree at dir, dir
+// itself being one. Symlinks are not followed.
+func spaceLevels(dir string) (int, error) {
+	deepest := 0
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		level := 1
+		if rel != "." {
+			level += strings.Count(filepath.ToSlash(rel), "/") + 1
+		}
+		deepest = max(deepest, level)
+		return nil
+	})
+	return deepest, err
+}

@@ -48,11 +48,18 @@ func (deleteAgent) Schema() json.RawMessage {
 // authorized tells whether self may delete in the turn in ctx: a user turn,
 // or a definition with apaga_agentes_sem_usuario.
 func (t deleteAgent) authorized(ctx context.Context) (TurnInfo, error) {
+	return deleteAuthorized(ctx, t.self, deleteAgentName)
+}
+
+// deleteAuthorized is the gate of the tools that delete (delete_agent and
+// delete_space): a turn the user started, or an agent whose definition has
+// apaga_agentes_sem_usuario.
+func deleteAuthorized(ctx context.Context, self agentdef.Definition, tool string) (TurnInfo, error) {
 	turn, _ := TurnFrom(ctx)
-	if turn.FromUser || t.self.ApagaAgentesSemUsuario {
+	if turn.FromUser || self.ApagaAgentesSemUsuario {
 		return turn, nil
 	}
-	return turn, fmt.Errorf("%s: %s", deleteAgentName, errNotAuthorized)
+	return turn, fmt.Errorf("%s: %s", tool, errNotAuthorized)
 }
 
 func (t deleteAgent) Run(ctx context.Context, input json.RawMessage) (string, error) {

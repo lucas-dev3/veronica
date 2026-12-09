@@ -469,8 +469,17 @@ func (m *model) layoutBlock(b chatBlock, cw int) []string {
 
 // compactJSON is s without the spaces between JSON tokens when s is a
 // (not too long) JSON value; otherwise s as is.
+// spaceSummary words a space tool call: verb plus the space, or a generic
+// object when the model sent no path.
+func spaceSummary(verb, generic, path string) string {
+	if path == "" {
+		return verb + " " + generic
+	}
+	return verb + " o espaço " + oneLine(path)
+}
+
 // agentToolSummary is the line the chat shows for a call of an agent tool
-// (send_message, list_agents, create_agent, update_agent, delete_agent) in place of its
+// (send_message, list_agents, create_agent, update_agent, delete_agent and the space tools) in place of its
 // name and JSON input; ok is false for any other tool. The names in it come
 // from the model, so they go through oneLine.
 func agentToolSummary(name, input string) (string, bool) {
@@ -479,6 +488,8 @@ func agentToolSummary(name, input string) (string, bool) {
 		Name  string `json:"name"`
 		Agent string `json:"agent"`
 		File  string `json:"file"`
+		Space string `json:"space"`
+		Path  string `json:"path"`
 	}
 	_ = json.Unmarshal([]byte(input), &in)
 	switch name {
@@ -512,6 +523,22 @@ func agentToolSummary(name, input string) (string, bool) {
 			return "apagou um agente", true
 		}
 		return "apagou o agente " + oneLine(in.Agent), true
+	case "list_spaces":
+		return "consultou a lista de espaços", true
+	case "create_space":
+		return spaceSummary("criou", "um espaço", in.Path), true
+	case "update_space":
+		return spaceSummary("atualizou", "um espaço", in.Space), true
+	case "delete_space":
+		return spaceSummary("apagou", "um espaço", in.Space), true
+	case "move_space":
+		if in.Space == "" {
+			return "moveu um espaço", true
+		}
+		if in.To == "" {
+			return "moveu o espaço " + oneLine(in.Space) + " para a raiz", true
+		}
+		return "moveu o espaço " + oneLine(in.Space) + " para " + oneLine(in.To), true
 	}
 	return "", false
 }

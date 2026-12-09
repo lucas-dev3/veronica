@@ -79,6 +79,7 @@ type Deps struct {
 	renameAgentFile func(from, to string) error
 	moveSessionTree func(fromSpace, toSpace string) error
 	renameSpaceDir  func(p, newName string) (string, error)
+	moveSpaceDir    func(p, toParent string) (string, error)
 }
 
 const usage = `veronica - crie e converse com agentes de IA

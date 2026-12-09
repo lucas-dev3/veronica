@@ -45,6 +45,13 @@ func (d Deps) sessionsMoveTree(from, to string) error {
 	return d.Sessions.MoveTree(from, to)
 }
 
+func (d Deps) agentsMoveSpace(p, toParent string) (string, error) {
+	if d.moveSpaceDir != nil {
+		return d.moveSpaceDir(p, toParent)
+	}
+	return d.Agents.MoveSpace(p, toParent)
+}
+
 func (d Deps) agentsRenameSpace(p, newName string) (string, error) {
 	if d.renameSpaceDir != nil {
 		return d.renameSpaceDir(p, newName)
@@ -221,27 +228,79 @@ func RenameSpace(d Deps, path, newName string) (newPath string, err error) {
 	if err != nil {
 		return "", userErrorf(err, "%v", err)
 	}
-	err = d.sessionsMoveTree(path, np)
+	err = relocateSpaceTree(d, path, np, spaceRename, func() error {
+		_, err := d.agentsRenameSpace(path, newName)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return np, nil
+}
+
+// MoveSpace moves the space at path, with every agent and space inside and
+// their histories, inside the space toParent ("" is the root), keeping its
+// name, and returns the new path. Like RenameSpace, a process holding an
+// agent of the space open must release it first and the steps are not atomic
+// against another process opening one of them in between; on a failure the
+// histories go back where they were.
+func MoveSpace(d Deps, path, toParent string) (newPath string, err error) {
+	if !validSpaceArg(path) {
+		return "", spacePathError(path)
+	}
+	if toParent != "" && !validSpaceArg(toParent) {
+		return "", spacePathError(toParent)
+	}
+	np, err := d.Agents.CheckMoveSpace(path, toParent)
+	if errors.Is(err, agentdef.ErrSpaceExists) {
+		return "", userErrorf(err, "já existe %s; nada foi movido", np)
+	}
+	if err != nil {
+		return "", userErrorf(err, "%v", err)
+	}
+	err = relocateSpaceTree(d, path, np, spaceMove, func() error {
+		_, err := d.agentsMoveSpace(path, toParent)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return np, nil
+}
+
+// spaceVerb words the messages of relocateSpaceTree for what is being done.
+type spaceVerb struct{ inf, ger, part string }
+
+var (
+	spaceRename = spaceVerb{"renomear", "renomeando", "renomeado"}
+	spaceMove   = spaceVerb{"mover", "movendo", "movido"}
+)
+
+// relocateSpaceTree moves the histories of the space at path to np and then
+// runs defs, which moves the definitions; when defs fails the histories are
+// put back. The errors tell what to do about each refusal.
+func relocateSpaceTree(d Deps, path, np string, v spaceVerb, defs func() error) error {
+	err := d.sessionsMoveTree(path, np)
 	switch {
 	case errors.Is(err, session.ErrLocked):
-		return "", userErrorf(err, "um agente do espaço %s está aberto em outro terminal; feche-o antes de renomear", path)
+		return userErrorf(err, "um agente do espaço %s está aberto em outro terminal; feche-o antes de %s", path, v.inf)
 	case errors.Is(err, session.ErrExists):
 		where := filepath.Join(d.Sessions.Dir, filepath.FromSlash(np))
 		if onlyStaleLocks(where) {
-			return "", userErrorf(err, "a pasta de sessões %s só contém travas antigas (arquivos .lock); se nenhuma Veronica estiver aberta, apague a pasta %s e tente de novo; nada foi renomeado", where, where)
+			return userErrorf(err, "a pasta de sessões %s só contém travas antigas (arquivos .lock); se nenhuma Veronica estiver aberta, apague a pasta %s e tente de novo; nada foi %s", where, where, v.part)
 		}
-		return "", userErrorf(err, "já existe histórico de sessões em %s (de um agente apagado?); nada foi renomeado", where)
+		return userErrorf(err, "já existe histórico de sessões em %s (de um agente apagado?); nada foi %s", where, v.part)
 	case err != nil:
-		return "", userErrorf(err, "movendo os históricos de %s: %v; nada foi renomeado", path, err)
+		return userErrorf(err, "movendo os históricos de %s: %v; nada foi %s", path, err, v.part)
 	}
-	if _, err := d.agentsRenameSpace(path, newName); err != nil {
+	if err := defs(); err != nil {
 		if rerr := d.sessionsMoveTree(np, path); rerr != nil {
-			return "", userErrorf(err, "renomeando o espaço %s: %v; e ao desfazer: %v. Os agentes continuam em %s, mas os históricos ficaram em %s: mova-os de volta à mão",
-				path, err, rerr, path, filepath.Join(d.Sessions.Dir, filepath.FromSlash(np)))
+			return userErrorf(err, "%s o espaço %s: %v; e ao desfazer: %v. Os agentes continuam em %s, mas os históricos ficaram em %s: mova-os de volta à mão",
+				v.ger, path, err, rerr, path, filepath.Join(d.Sessions.Dir, filepath.FromSlash(np)))
 		}
-		return "", userErrorf(err, "renomeando o espaço %s: %v; nada foi renomeado", path, err)
+		return userErrorf(err, "%s o espaço %s: %v; nada foi %s", v.ger, path, err, v.part)
 	}
-	return np, nil
+	return nil
 }
 
 // onlyStaleLocks reports whether dir is a directory holding nothing but
