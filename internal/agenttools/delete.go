@@ -28,8 +28,12 @@ func newDeleteAgent(self agentdef.Definition, b Bus) tools.Tool {
 
 func (deleteAgent) Name() string { return deleteAgentName }
 
-func (deleteAgent) Description() string {
-	return "Apaga um agente da Veronica. Atende pedido do usuário no turno; fora dele, só se a sua definição tiver apaga_agentes_sem_usuario ligado. " +
+func (t deleteAgent) Description() string {
+	who := "Atende só pedido do usuário no turno; se o turno veio de outro agente, a chamada é recusada. "
+	if t.self.ApagaAgentesSemUsuario {
+		who = "Você está autorizado a apagar agentes: atende pedido do usuário e também pedido de outro agente. "
+	}
+	return "Apaga um agente da Veronica. " + who +
 		"É recusada se o alvo estiver rodando, com mensagens na caixa de entrada, aberto em outra Veronica ou for você mesmo. " +
 		"Por padrão a conversa do agente é mantida; com apagar_historico ela também é apagada. Não há como desfazer a remoção da definição."
 }
