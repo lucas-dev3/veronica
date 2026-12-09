@@ -14,6 +14,7 @@ import (
 // line/paragraph separators and the bidi override/isolate controls become a
 // visible backslash escape; invalid UTF-8 bytes become \xNN. It is stateless,
 // so an escape sequence split across streamed chunks is neutralized too.
+// Sequences whose width terminals disagree on are rewritten (StableWidth).
 func SafeText(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -35,7 +36,7 @@ func SafeText(s string) string {
 		}
 		i += size
 	}
-	return b.String()
+	return StableWidth(b.String())
 }
 
 // safeText is the package-internal name kept for existing callers.

@@ -135,3 +135,39 @@ func TestTerminalCursor_ExternalProgramsKeepTheRealTerminal(t *testing.T) {
 		t.Errorf("stdout = %v", cmd.Stdout)
 	}
 }
+
+// A terminal that measures a line wider than the layout did wraps it and
+// scrolls the whole screen. Autowrap is off while the alternate screen is
+// open, so that overflow only costs the cells it covers, and back on when
+// the screen is left (also for an external program).
+func TestCursorOutput_AutowrapOffOnlyOnTheAltScreen(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := NewCursorOutput(f, &Cursor{})
+	written := func(s string) string {
+		t.Helper()
+		if err := f.Truncate(0); err != nil {
+			t.Fatal(err)
+		}
+		f.Seek(0, 0)
+		if _, err := out.Write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(f.Name())
+		return string(b)
+	}
+	if got := written("plain"); strings.Contains(got, autowrapOff) || strings.Contains(got, autowrapOn) {
+		t.Errorf("before the alt screen: %q", got)
+	}
+	if got := written("\x1b[?1049h"); !strings.Contains(got, autowrapOff) {
+		t.Errorf("entering: autowrap not turned off in %q", got)
+	}
+	if got := written("frame"); strings.Contains(got, autowrapOff) || strings.Contains(got, autowrapOn) {
+		t.Errorf("a frame must not touch autowrap: %q", got)
+	}
+	if got := written("\x1b[?1049l"); !strings.Contains(got, autowrapOn) || strings.Contains(got, autowrapOff) {
+		t.Errorf("leaving: autowrap not turned back on in %q", got)
+	}
+}
