@@ -1,5 +1,5 @@
 // Package agenttools holds the tools agents use to talk to each other and to
-// manage agents (send_message, list_agents, create_agent, update_agent) and to ask the user
+// manage agents (send_message, list_agents, create_agent, update_agent, delete_agent) and to ask the user
 // (ask_user). The
 // tools only know the small Bus interface; the cli package implements it on
 // top of the orchestrator and the disk. This package must not import
@@ -77,6 +77,9 @@ type Bus interface {
 	// Update applies patch to the agent ref on behalf of caller and returns
 	// the agent's (possibly new) path.
 	Update(ctx context.Context, caller, ref string, patch Patch, t TurnInfo) (string, error)
+	// Delete removes the agent ref on behalf of caller, with its conversation
+	// when history is true, and returns the path it removed.
+	Delete(ctx context.Context, caller, ref string, history bool, t TurnInfo) (string, error)
 	// Ask records the questions of from's turn; the user sees them when the
 	// turn ends.
 	Ask(ctx context.Context, from string, qs []ask.Question, t TurnInfo) error

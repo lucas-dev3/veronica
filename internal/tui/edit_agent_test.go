@@ -18,7 +18,7 @@ func editFake() *fakeOrch {
 func savedBot() agentdef.Definition {
 	off := false
 	return agentdef.Definition{Name: "bot", Path: "metro/bot", Space: "metro", Description: "d", Responsabilidade: "r",
-		Instructions: "faça o X", Tools: []string{"shell"}, Workdir: "/tmp/w", FalaComAgentes: &off, GerenciaAgentes: true}
+		Instructions: "faça o X", Tools: []string{"shell"}, Workdir: "/tmp/w", FalaComAgentes: &off, GerenciaAgentes: true, ApagaAgentesSemUsuario: true}
 }
 
 type editRec struct {
@@ -71,7 +71,7 @@ func TestEdit_OpensFormFilledWithTheAgent(t *testing.T) {
 		}
 	}
 	checked := val[FieldAgents]
-	if strings.Contains(checked, agentsFala) || !strings.Contains(checked, agentsGerencia) {
+	if strings.Contains(checked, agentsFala) || !strings.Contains(checked, agentsGerencia) || !strings.Contains(checked, agentsApaga) {
 		t.Errorf("agents boxes %q", checked)
 	}
 }
@@ -89,7 +89,7 @@ func TestEdit_SaveSendsTheChangeToUpdateAgent(t *testing.T) {
 	want := savedBot()
 	if r.def.Description != "nova" || r.def.Instructions != want.Instructions || r.def.Name != "bot" ||
 		r.def.Path != "metro/bot" || r.def.Workdir != want.Workdir || len(r.def.Tools) != 1 ||
-		r.def.EffectiveFala() || !r.def.GerenciaAgentes {
+		r.def.EffectiveFala() || !r.def.GerenciaAgentes || !r.def.ApagaAgentesSemUsuario {
 		t.Errorf("def %+v", r.def)
 	}
 	if mm(t, m).mode == modeForm || !strings.Contains(mm(t, m).status, `"metro/bot" atualizado`) {

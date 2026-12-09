@@ -42,7 +42,7 @@ func (updateAgent) Schema() json.RawMessage {
 		`"provider":{"type":"string","description":"Nova conta (provedor)"},` +
 		`"tools":{"type":"array","items":{"type":"string"},"description":"Nova lista completa de ferramentas"},` +
 		`"fala_com_agentes":{"type":"boolean","description":"Liga ou desliga send_message e list_agents"},` +
-		`"gerencia_agentes":{"type":"boolean","description":"Liga ou desliga create_agent e update_agent"}},` +
+		`"gerencia_agentes":{"type":"boolean","description":"Liga ou desliga create_agent, update_agent e delete_agent"}},` +
 		`"required":["agent"]}`)
 }
 

@@ -26,6 +26,10 @@ type fakeBus struct {
 	updateRes   string
 	updateErr   error
 
+	deleteCalls []deleteCall
+	deleteRes   string
+	deleteErr   error
+
 	askCalls []askCall
 	askErr   error
 }
@@ -95,4 +99,21 @@ type askCall struct {
 func (f *fakeBus) Ask(_ context.Context, from string, qs []ask.Question, t TurnInfo) error {
 	f.askCalls = append(f.askCalls, askCall{from, qs, t})
 	return f.askErr
+}
+
+type deleteCall struct {
+	Caller, Ref string
+	History     bool
+	Turn        TurnInfo
+}
+
+func (f *fakeBus) Delete(_ context.Context, caller, ref string, history bool, t TurnInfo) (string, error) {
+	f.deleteCalls = append(f.deleteCalls, deleteCall{caller, ref, history, t})
+	if f.deleteErr != nil {
+		return "", f.deleteErr
+	}
+	if f.deleteRes != "" {
+		return f.deleteRes, nil
+	}
+	return ref, nil
 }

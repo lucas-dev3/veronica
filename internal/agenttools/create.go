@@ -78,7 +78,7 @@ func (*createAgent) Schema() json.RawMessage {
 		`"provider":{"type":"string","description":"Conta (provedor); vazio usa a padrão"},` +
 		`"tools":{"type":"array","items":{"type":"string"},"description":"Ferramentas do agente"},` +
 		`"fala_com_agentes":{"type":"boolean","description":"Liga send_message e list_agents; padrão verdadeiro"},` +
-		`"gerencia_agentes":{"type":"boolean","description":"Liga create_agent e update_agent; padrão falso"}},` +
+		`"gerencia_agentes":{"type":"boolean","description":"Liga create_agent, update_agent e delete_agent; padrão falso"}},` +
 		`"required":["name","instructions"]}`)
 }
 

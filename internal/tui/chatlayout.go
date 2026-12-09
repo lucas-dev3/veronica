@@ -470,7 +470,7 @@ func (m *model) layoutBlock(b chatBlock, cw int) []string {
 // compactJSON is s without the spaces between JSON tokens when s is a
 // (not too long) JSON value; otherwise s as is.
 // agentToolSummary is the line the chat shows for a call of an agent tool
-// (send_message, list_agents, create_agent, update_agent) in place of its
+// (send_message, list_agents, create_agent, update_agent, delete_agent) in place of its
 // name and JSON input; ok is false for any other tool. The names in it come
 // from the model, so they go through oneLine.
 func agentToolSummary(name, input string) (string, bool) {
@@ -507,6 +507,11 @@ func agentToolSummary(name, input string) (string, bool) {
 			return "atualizou um agente", true
 		}
 		return "atualizou o agente " + oneLine(in.Agent), true
+	case "delete_agent":
+		if in.Agent == "" {
+			return "apagou um agente", true
+		}
+		return "apagou o agente " + oneLine(in.Agent), true
 	}
 	return "", false
 }

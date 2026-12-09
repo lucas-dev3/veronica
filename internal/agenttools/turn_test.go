@@ -67,6 +67,10 @@ func (busStub) Update(ctx context.Context, caller, ref string, patch Patch, t Tu
 	return ref, nil
 }
 
+func (busStub) Delete(ctx context.Context, caller, ref string, history bool, t TurnInfo) (string, error) {
+	return ref, nil
+}
+
 var _ Bus = busStub{}
 
 func TestBus_StubUsable(t *testing.T) {

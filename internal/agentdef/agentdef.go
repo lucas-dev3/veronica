@@ -97,9 +97,14 @@ type Definition struct {
 	// FalaComAgentes switches agent messaging (send_message, list_agents) on
 	// or off; nil (field absent) means on (see EffectiveFala).
 	FalaComAgentes *bool `yaml:"fala_com_agentes,omitempty"`
-	// GerenciaAgentes gives the agent create_agent and update_agent; absent
+	// GerenciaAgentes gives the agent create_agent, update_agent and delete_agent; absent
 	// means off.
 	GerenciaAgentes bool `yaml:"gerencia_agentes,omitempty"`
+	// ApagaAgentesSemUsuario lets the agent call delete_agent in a turn the
+	// user did not start (one that came from another agent); it still needs
+	// GerenciaAgentes. Set by the /new and /edit forms or by hand in the YAML;
+	// create_agent and update_agent cannot set it.
+	ApagaAgentesSemUsuario bool `yaml:"apaga_agentes_sem_usuario,omitempty"`
 	// MCP lists the external MCP servers (names from mcp.yaml) whose
 	// read-only tools the agent gets. Only the user sets it: the agent
 	// tools never do.
