@@ -43,6 +43,24 @@ func (b *recBus) Delete(context.Context, string, string, bool, agenttools.TurnIn
 	return "", nil
 }
 
+func (b *recBus) ListSpaces(string) ([]agenttools.SpaceInfo, int, error) { return nil, 0, nil }
+
+func (b *recBus) CreateSpace(context.Context, string, agentdef.Space, agenttools.TurnInfo) (string, error) {
+	return "", nil
+}
+
+func (b *recBus) UpdateSpace(context.Context, string, string, agenttools.SpacePatch, agenttools.TurnInfo) (string, error) {
+	return "", nil
+}
+
+func (b *recBus) MoveSpace(context.Context, string, string, string, agenttools.TurnInfo) (string, error) {
+	return "", nil
+}
+
+func (b *recBus) DeleteSpace(context.Context, string, string, agenttools.TurnInfo) (string, error) {
+	return "", nil
+}
+
 func toolCall(id, name, input string) llm.Message {
 	return llm.Message{Role: "assistant", StopReason: "tool_use",
 		Blocks: []llm.Block{{ToolUse: &llm.ToolUse{ID: id, Name: name, Input: json.RawMessage(input)}}}}
@@ -123,7 +141,7 @@ func TestAPITools_ManagerGetsManagementTools(t *testing.T) {
 	def, _ := e.d.Agents.Load("gerente")
 	apiTurn(t, e, &recBus{}, "gerente", def, "oi")
 	got := specNames(e.fake.Requests[0].Tools)
-	if !slices.Equal(got, []string{"send_message", "list_agents", "create_agent", "update_agent", "delete_agent", "ask_user"}) {
+	if !slices.Equal(got, []string{"send_message", "list_agents", "create_agent", "update_agent", "delete_agent", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "ask_user"}) {
 		t.Fatalf("tools offered = %v", got)
 	}
 }

@@ -30,6 +30,12 @@ type fakeBus struct {
 	deleteRes   string
 	deleteErr   error
 
+	spaceListRes   []SpaceInfo
+	spaceListTotal int
+	spaceCalls     []spaceCall
+	spaceRes       string
+	spaceErr       error
+
 	askCalls []askCall
 	askErr   error
 }
@@ -116,4 +122,43 @@ func (f *fakeBus) Delete(_ context.Context, caller, ref string, history bool, t 
 		return f.deleteRes, nil
 	}
 	return ref, nil
+}
+
+type spaceCall struct {
+	Op, Caller, Ref, To string
+	Space               agentdef.Space
+	Patch               SpacePatch
+	Turn                TurnInfo
+}
+
+func (f *fakeBus) spaceOp(c spaceCall, def string) (string, error) {
+	f.spaceCalls = append(f.spaceCalls, c)
+	if f.spaceErr != nil {
+		return "", f.spaceErr
+	}
+	if f.spaceRes != "" {
+		return f.spaceRes, nil
+	}
+	return def, nil
+}
+
+func (f *fakeBus) ListSpaces(from string) ([]SpaceInfo, int, error) {
+	f.listCalls = append(f.listCalls, "spaces:"+from)
+	return f.spaceListRes, f.spaceListTotal, f.spaceErr
+}
+
+func (f *fakeBus) CreateSpace(_ context.Context, caller string, in agentdef.Space, t TurnInfo) (string, error) {
+	return f.spaceOp(spaceCall{Op: "create", Caller: caller, Space: in, Turn: t}, in.Path)
+}
+
+func (f *fakeBus) UpdateSpace(_ context.Context, caller, ref string, p SpacePatch, t TurnInfo) (string, error) {
+	return f.spaceOp(spaceCall{Op: "update", Caller: caller, Ref: ref, Patch: p, Turn: t}, ref)
+}
+
+func (f *fakeBus) MoveSpace(_ context.Context, caller, ref, to string, t TurnInfo) (string, error) {
+	return f.spaceOp(spaceCall{Op: "move", Caller: caller, Ref: ref, To: to, Turn: t}, to+"/"+ref)
+}
+
+func (f *fakeBus) DeleteSpace(_ context.Context, caller, ref string, t TurnInfo) (string, error) {
+	return f.spaceOp(spaceCall{Op: "delete", Caller: caller, Ref: ref, Turn: t}, ref)
 }

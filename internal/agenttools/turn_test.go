@@ -71,6 +71,20 @@ func (busStub) Delete(ctx context.Context, caller, ref string, history bool, t T
 	return ref, nil
 }
 
+func (busStub) ListSpaces(from string) ([]SpaceInfo, int, error) { return nil, 0, nil }
+func (busStub) CreateSpace(ctx context.Context, caller string, in agentdef.Space, t TurnInfo) (string, error) {
+	return in.Path, nil
+}
+func (busStub) UpdateSpace(ctx context.Context, caller, ref string, p SpacePatch, t TurnInfo) (string, error) {
+	return ref, nil
+}
+func (busStub) MoveSpace(ctx context.Context, caller, ref, to string, t TurnInfo) (string, error) {
+	return ref, nil
+}
+func (busStub) DeleteSpace(ctx context.Context, caller, ref string, t TurnInfo) (string, error) {
+	return ref, nil
+}
+
 var _ Bus = busStub{}
 
 func TestBus_StubUsable(t *testing.T) {

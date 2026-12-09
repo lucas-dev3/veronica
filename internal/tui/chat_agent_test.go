@@ -90,6 +90,14 @@ func TestAgentToolSummary(t *testing.T) {
 		{"list_agents", `{}`, "consultou a lista de agentes"},
 		{"create_agent", `{"name":"novo","instructions":"x"}`, "criou o agente novo"},
 		{"update_agent", `{"agent":"a/b","name":"c"}`, "atualizou o agente a/b"},
+		{"list_spaces", `{}`, "consultou a lista de espaços"},
+		{"create_space", `{"path":"emp/vendas"}`, "criou o espaço emp/vendas"},
+		{"create_space", `{}`, "criou um espaço"},
+		{"update_space", `{"space":"emp","name":"x"}`, "atualizou o espaço emp"},
+		{"delete_space", `{"space":"emp"}`, "apagou o espaço emp"},
+		{"move_space", `{"space":"a","to":"b"}`, "moveu o espaço a para b"},
+		{"move_space", `{"space":"a","to":""}`, "moveu o espaço a para a raiz"},
+		{"move_space", `{}`, "moveu um espaço"},
 	}
 	for _, c := range cases {
 		got, ok := agentToolSummary(c.name, c.in)

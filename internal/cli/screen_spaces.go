@@ -34,6 +34,15 @@ func editorCmd(d Deps, path string) *exec.Cmd {
 // first (refused while one is working), then the space and its histories are
 // renamed.
 func (b *busImpl) ScreenRenameSpace(path, newName string) (newPath string, err error) {
+	return b.moveSpaceHolding(path, func() (string, error) { return RenameSpace(b.d, path, newName) })
+}
+
+// moveSpaceHolding runs op, which renames or moves the space at path and
+// returns its new path, with every agent inside the space released by the
+// Manager (refused while one is working, waiting or has messages), and then
+// refreshes the list. The new path goes back to the Manager, which carries
+// what it holds for each agent and follows it.
+func (b *busImpl) moveSpaceHolding(path string, op func() (string, error)) (newPath string, err error) {
 	var inside []string
 	for _, s := range b.mgr.List() {
 		if strings.HasPrefix(s.Path, path+"/") {
@@ -44,11 +53,9 @@ func (b *busImpl) ScreenRenameSpace(path, newName string) (newPath string, err e
 	hold = func(rest []string) error {
 		if len(rest) == 0 {
 			var err error
-			newPath, err = RenameSpace(b.d, path, newName)
+			newPath, err = op()
 			return err
 		}
-		// The new path goes back to the Manager, which carries what it holds
-		// for the agent and follows it.
 		_, err := b.mgr.Alter(rest[0], func() (string, error) {
 			if err := hold(rest[1:]); err != nil {
 				return "", err

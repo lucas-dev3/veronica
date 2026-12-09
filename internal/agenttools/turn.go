@@ -1,5 +1,5 @@
 // Package agenttools holds the tools agents use to talk to each other and to
-// manage agents (send_message, list_agents, create_agent, update_agent, delete_agent) and to ask the user
+// manage agents (send_message, list_agents, create_agent, update_agent, delete_agent, and the space tools) and to ask the user
 // (ask_user). The
 // tools only know the small Bus interface; the cli package implements it on
 // top of the orchestrator and the disk. This package must not import
@@ -64,6 +64,20 @@ type Patch struct {
 	FalaComAgentes, GerenciaAgentes                          *bool
 }
 
+// SpaceInfo is one item of list_spaces. The text fields come from outside,
+// so tools sanitize them before output; Agents and Spaces count what the
+// space holds directly.
+type SpaceInfo struct {
+	Path, Description string
+	Agents, Spaces    int
+}
+
+// SpacePatch is a partial update of a space; nil fields are left unchanged.
+// A new Name renames the space, keeping its parent.
+type SpacePatch struct {
+	Name, Description, Contexto, Workdir *string
+}
+
 // Bus is what the tools need from the rest of veronica. Errors carry text
 // meant for the agent that called the tool.
 type Bus interface {
@@ -80,6 +94,19 @@ type Bus interface {
 	// Delete removes the agent ref on behalf of caller, with its conversation
 	// when history is true, and returns the path it removed.
 	Delete(ctx context.Context, caller, ref string, history bool, t TurnInfo) (string, error)
+	// ListSpaces returns the spaces (at most 100) and the total.
+	ListSpaces(from string) ([]SpaceInfo, int, error)
+	// CreateSpace saves a new space on behalf of caller and returns its path.
+	CreateSpace(ctx context.Context, caller string, in agentdef.Space, t TurnInfo) (string, error)
+	// UpdateSpace applies patch to the space ref on behalf of caller and
+	// returns the space's (possibly new) path.
+	UpdateSpace(ctx context.Context, caller, ref string, patch SpacePatch, t TurnInfo) (string, error)
+	// MoveSpace moves the space ref, with everything inside, into the space
+	// to ("" is the root) on behalf of caller and returns its new path.
+	MoveSpace(ctx context.Context, caller, ref, to string, t TurnInfo) (string, error)
+	// DeleteSpace removes the empty space ref on behalf of caller and
+	// returns the path it removed.
+	DeleteSpace(ctx context.Context, caller, ref string, t TurnInfo) (string, error)
 	// Ask records the questions of from's turn; the user sees them when the
 	// turn ends.
 	Ask(ctx context.Context, from string, qs []ask.Question, t TurnInfo) error
