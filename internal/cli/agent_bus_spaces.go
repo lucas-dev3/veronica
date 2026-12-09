@@ -45,7 +45,7 @@ func (b *busImpl) ListSpaces(string) ([]agenttools.SpaceInfo, int, error) {
 
 // CreateSpace creates a space on behalf of caller, in a turn of the user.
 func (b *busImpl) CreateSpace(_ context.Context, caller string, in agentdef.Space, t agenttools.TurnInfo) (string, error) {
-	if err := b.requireUserTurn(t); err != nil {
+	if err := b.requireManage(caller, t); err != nil {
 		return "", err
 	}
 	sp, err := buildSpace(b.d, in)
@@ -61,7 +61,7 @@ func (b *busImpl) CreateSpace(_ context.Context, caller string, in agentdef.Spac
 
 // UpdateSpace changes the fields of a space and, with a new name, renames it.
 func (b *busImpl) UpdateSpace(_ context.Context, caller, ref string, p agenttools.SpacePatch, t agenttools.TurnInfo) (string, error) {
-	if err := b.requireUserTurn(t); err != nil {
+	if err := b.requireManage(caller, t); err != nil {
 		return "", err
 	}
 	if !validSpaceArg(ref) {
@@ -119,7 +119,7 @@ func (b *busImpl) UpdateSpace(_ context.Context, caller, ref string, p agenttool
 
 // MoveSpace moves a space, with everything inside, into another one.
 func (b *busImpl) MoveSpace(_ context.Context, caller, ref, to string, t agenttools.TurnInfo) (string, error) {
-	if err := b.requireUserTurn(t); err != nil {
+	if err := b.requireManage(caller, t); err != nil {
 		return "", err
 	}
 	if !validSpaceArg(ref) {
@@ -149,11 +149,17 @@ func (b *busImpl) DeleteSpace(_ context.Context, caller, ref string, t agenttool
 	return ref, nil
 }
 
-// requireUserTurn is the Bus's own check of the tools that only the user may
-// start; the tools check it first.
-func (b *busImpl) requireUserTurn(t agenttools.TurnInfo) error {
-	if !t.FromUser {
-		return errors.New("só atende pedido do usuário")
+// requireManage is the Bus's own check of the management tools (create_agent,
+// update_agent, create_space, update_space, move_space): a turn the user
+// started, or a caller whose saved definition has gerencia_agentes and
+// gerencia_sem_usuario. The tools check it first; the Bus does not trust them.
+func (b *busImpl) requireManage(caller string, t agenttools.TurnInfo) error {
+	if t.FromUser {
+		return nil
+	}
+	cur, err := b.d.Agents.Load(caller)
+	if err != nil || !cur.GerenciaAgentes || !cur.GerenciaSemUsuario {
+		return errors.New("só atende pedido do usuário, ou agente com gerencia_sem_usuario ligado na definição")
 	}
 	return nil
 }

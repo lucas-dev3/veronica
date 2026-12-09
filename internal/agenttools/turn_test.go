@@ -60,7 +60,7 @@ func (busStub) Send(ctx context.Context, from, ref, text string, expectsReply bo
 	return SendResult{To: ref}, nil
 }
 func (busStub) List(from string) ([]AgentInfo, int, error) { return nil, 0, nil }
-func (busStub) Create(ctx context.Context, in agentdef.Definition, t TurnInfo) (string, error) {
+func (busStub) Create(ctx context.Context, caller string, in agentdef.Definition, t TurnInfo) (string, error) {
 	return in.Key(), nil
 }
 func (busStub) Update(ctx context.Context, caller, ref string, patch Patch, t TurnInfo) (string, error) {

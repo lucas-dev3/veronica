@@ -32,7 +32,7 @@ func (b *recBus) Send(_ context.Context, from, ref, text string, _ bool, _ agent
 	return agenttools.SendResult{To: ref}, nil
 }
 func (b *recBus) List(string) ([]agenttools.AgentInfo, int, error) { return nil, 0, nil }
-func (b *recBus) Create(context.Context, agentdef.Definition, agenttools.TurnInfo) (string, error) {
+func (b *recBus) Create(context.Context, string, agentdef.Definition, agenttools.TurnInfo) (string, error) {
 	return "", nil
 }
 func (b *recBus) Update(context.Context, string, string, agenttools.Patch, agenttools.TurnInfo) (string, error) {

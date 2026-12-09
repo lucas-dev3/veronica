@@ -144,3 +144,48 @@ func TestBusSpaces_List(t *testing.T) {
 		t.Errorf("list = %+v", got)
 	}
 }
+
+// gerencia_sem_usuario opens create/update (agents and spaces) and move to a
+// caller whose SAVED definition has it with gerencia_agentes; the Bus reads
+// the definition itself, so a tool that skipped its check changes nothing.
+func TestBusManage_GerenciaSemUsuarioChecksTheSavedDefinition(t *testing.T) {
+	e, _, _, b := adminEnv(t)
+	ctx := context.Background()
+	in := agentdef.Definition{Name: "criado", Path: "criado", Instructions: "i", Tools: []string{"read_file"}}
+	calls := map[string]func(caller string) error{
+		"create_agent": func(c string) error { _, err := b.Create(ctx, c, in, byAgent); return err },
+		"update_agent": func(c string) error {
+			_, err := b.Update(ctx, c, "alfa", agenttools.Patch{Description: strp("x")}, byAgent)
+			return err
+		},
+		"create_space": func(c string) error {
+			_, err := b.CreateSpace(ctx, c, agentdef.Space{Path: "s-" + strings.ReplaceAll(c, "/", "-")}, byAgent)
+			return err
+		},
+		"move_space": func(c string) error {
+			_, err := b.MoveSpace(ctx, c, "dest-"+strings.ReplaceAll(c, "/", "-"), "metro", byAgent)
+			return err
+		},
+	}
+	e.saveAt(t, "sem", func(d *agentdef.Definition) { d.GerenciaAgentes = true })
+	e.saveAt(t, "com", func(d *agentdef.Definition) { d.GerenciaAgentes, d.GerenciaSemUsuario = true, true })
+	e.saveAt(t, "so-flag", func(d *agentdef.Definition) { d.GerenciaSemUsuario = true }) // without gerencia_agentes
+	for name, fn := range calls {
+		for _, c := range []string{"sem", "so-flag", "ninguem"} {
+			if err := fn(c); err == nil || !strings.Contains(err.Error(), "gerencia_sem_usuario") {
+				t.Errorf("%s as %s: err = %v, want the refusal", name, c, err)
+			}
+		}
+	}
+	e.space(t, agentdef.Space{Path: "dest-com"})
+	for name, fn := range calls {
+		if err := fn("com"); err != nil {
+			t.Errorf("%s as com: %v", name, err)
+		}
+	}
+	// the deleting switch is separate
+	e.space(t, agentdef.Space{Path: "vazio2"})
+	if _, err := b.DeleteSpace(ctx, "com", "vazio2", byAgent); err == nil {
+		t.Error("gerencia_sem_usuario opened delete_space")
+	}
+}

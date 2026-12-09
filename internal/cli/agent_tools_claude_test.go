@@ -149,7 +149,7 @@ func managerTurn(t *testing.T, ti agenttools.TurnInfo) (*claudeEnv, string) {
 // the TurnInfo reaches the tool through the MCP call's context.
 func TestClaudeTools_CreateAgentRefusedInDeliveryTurn(t *testing.T) {
 	e, got := managerTurn(t, agenttools.TurnInfo{TurnID: 3, FromUser: false, Chains: []uint64{1}, Hops: 1})
-	want := "create_agent: só atende pedido do usuário: este turno não foi iniciado por uma mensagem do usuário"
+	want := "create_agent: só atende pedido do usuário, ou agente com gerencia_sem_usuario ligado na definição"
 	if got != want {
 		t.Fatalf("tool result = %q, want %q", got, want)
 	}

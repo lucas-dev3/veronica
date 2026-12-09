@@ -105,6 +105,13 @@ type Definition struct {
 	// GerenciaAgentes. Set by the /new and /edit forms or by hand in the YAML;
 	// create_agent and update_agent cannot set it.
 	ApagaAgentesSemUsuario bool `yaml:"apaga_agentes_sem_usuario,omitempty"`
+	// GerenciaSemUsuario lets the agent call create_agent, update_agent,
+	// create_space, update_space and move_space in a turn the user did not
+	// start (one that came from another agent); it still needs
+	// GerenciaAgentes. Deleting has its own switch (ApagaAgentesSemUsuario).
+	// Set by the /new and /edit forms or by hand in the YAML; the agent
+	// tools cannot set it.
+	GerenciaSemUsuario bool `yaml:"gerencia_sem_usuario,omitempty"`
 	// MCP lists the external MCP servers (names from mcp.yaml) whose
 	// read-only tools the agent gets. Only the user sets it: the agent
 	// tools never do.

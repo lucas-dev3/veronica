@@ -367,7 +367,7 @@ type createBus struct {
 	created []agentdef.Definition
 }
 
-func (b *createBus) Create(_ context.Context, d agentdef.Definition, _ agenttools.TurnInfo) (string, error) {
+func (b *createBus) Create(_ context.Context, _ string, d agentdef.Definition, _ agenttools.TurnInfo) (string, error) {
 	b.created = append(b.created, d)
 	return d.Key(), nil
 }

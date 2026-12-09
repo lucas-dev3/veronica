@@ -180,7 +180,7 @@ func TestWiring_DeliveryTurnRefusesCreateAgent(t *testing.T) {
 	if len(b) != 2 {
 		t.Fatalf("b made %d requests", len(b))
 	}
-	want := "create_agent: só atende pedido do usuário: este turno não foi iniciado por uma mensagem do usuário"
+	want := "create_agent: só atende pedido do usuário, ou agente com gerencia_sem_usuario ligado na definição"
 	if res := toolResults(b[1]); len(res) != 1 || res[0] != want {
 		t.Fatalf("b's create_agent result = %q", res)
 	}

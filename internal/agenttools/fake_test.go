@@ -74,7 +74,7 @@ func (f *fakeBus) List(from string) ([]AgentInfo, int, error) {
 	return f.listRes, f.listTotal, f.listErr
 }
 
-func (f *fakeBus) Create(_ context.Context, in agentdef.Definition, t TurnInfo) (string, error) {
+func (f *fakeBus) Create(_ context.Context, _ string, in agentdef.Definition, t TurnInfo) (string, error) {
 	f.createCalls = append(f.createCalls, createCall{in, t})
 	if f.createErr != nil {
 		return "", f.createErr
