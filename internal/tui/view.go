@@ -201,6 +201,8 @@ func (m *model) statusLine(w int) string {
 		s = seg{m.flowNewStatusHint(), m.th.Muted}
 	case m.status == "" && m.mode == modeList && m.pane == paneMCP && m.mcpLogin != nil:
 		s = seg{mcpLoginKeysHint, m.th.Muted}
+	case m.status == "" && m.mode == modeList && m.pane == paneMCP && m.mcpOnCatalog:
+		s = seg{mcpCatalogHint, m.th.Muted}
 	case m.status == "" && m.mode == modeList && m.pane == paneMCP:
 		s = seg{mcpKeysHint, m.th.Muted}
 	case m.status == "" && m.mode == modeList && m.pane == paneVoice:
