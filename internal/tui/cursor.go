@@ -24,8 +24,14 @@ const (
 
 	altScreenOn, altScreenOff = "\x1b[?1049h", "\x1b[?1049l"
 	barShape, ownShape        = "\x1b[5 q", "\x1b[0 q" // blinking bar; the user's own
-	showCursor                = "\x1b[?25h"
-	hideCursor                = "\x1b[?25l"
+	// Autowrap (DECAWM) is off while the screen is open: a terminal that
+	// measures a line wider than the layout did would wrap it, and the
+	// wrap scrolls the whole screen (the title leaves, the input goes
+	// below the edge). Without wrap the overflow only covers the cells
+	// at the end of that line.
+	autowrapOff, autowrapOn = "\x1b[?7l", "\x1b[?7h"
+	showCursor              = "\x1b[?25h"
+	hideCursor              = "\x1b[?25l"
 )
 
 // Cursor is where the terminal cursor belongs on the screen.
@@ -98,17 +104,17 @@ func NewCursorOutput(f *os.File, c *Cursor) *CursorOutput {
 
 // Write writes p and then puts the cursor in place. Outside the alternate
 // screen (before, after, and while an external program runs) p goes through
-// untouched and the user's cursor shape is restored.
+// untouched and the user's cursor shape and autowrap are restored.
 func (o *CursorOutput) Write(p []byte) (int, error) {
 	var b bytes.Buffer
 	b.Write(p)
 	switch {
 	case bytes.Contains(p, []byte(altScreenOff)):
 		o.alt = false
-		b.WriteString(ownShape)
+		b.WriteString(ownShape + autowrapOn)
 	case bytes.Contains(p, []byte(altScreenOn)):
 		o.alt = true
-		b.WriteString(barShape)
+		b.WriteString(barShape + autowrapOff)
 	}
 	if o.alt {
 		if row, col, ok := o.cursor.pos(); ok {
