@@ -249,7 +249,7 @@ func TestRunStepClaudeCodeFreshSession(t *testing.T) {
 	if sid == "" || sid == "sessao-do-agente" || argValue(run.Args, "--resume") != "" {
 		t.Fatalf("args = %q", run.Args)
 	}
-	if argValue(run.Args, "--system-prompt") != "Ajude." {
+	if argValue(run.Args, "--append-system-prompt") != "Ajude." {
 		t.Fatalf("args = %q", run.Args)
 	}
 	// list_agents is not served to a step; read_file is

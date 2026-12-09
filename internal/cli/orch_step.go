@@ -66,7 +66,7 @@ func (b *orchBackend) runStep(ctx context.Context, def agentdef.Definition, inpu
 	// of the MCP servers it lists. Nobody watches a step and its result
 	// feeds the next ones: an unavailable server fails it before the model
 	// is called, instead of running without the tools.
-	def, reg := withSkills(skillsHome(d, acct), def, agentTools(d, def.Workdir))
+	def, reg := withSkills(skillsHome(d, acct), withProjectDoc(def), agentTools(d, def.Workdir))
 	def, reg, mcpSet := connectMCP(ctx, d.MCP, def, reg)
 	defer mcpSet.close()
 	if err := ctx.Err(); err != nil {
@@ -106,7 +106,7 @@ func (b *orchBackend) claudeStep(ctx context.Context, def agentdef.Definition, a
 	}
 	onUsage, onLimits := usageOpts(b.d, acct, def.Key(), def.Model)
 	runner := claudecode.NewRunner(claudecode.Options{
-		Bin: bin, Env: env, Workdir: def.Workdir, System: def.Instructions, Model: def.Model,
+		Bin: bin, Env: env, Workdir: def.Workdir, System: def.Instructions, AppendSystem: true, Model: def.Model,
 		Server:  srv, // no ResumeID: claude starts a new session; no Sink
 		OnUsage: onUsage, OnLimits: onLimits,
 	})

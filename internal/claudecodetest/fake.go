@@ -60,6 +60,8 @@ type Scenario struct {
 	Child           bool // spawn a child (same process group) that ignores SIGTERM
 
 	AuthStatus string // stdout of `auth status`; "" = logged in with an account
+
+	NoSnapshotFlag bool // --help does not list --system-prompt-snapshot (an older claude)
 }
 
 // Turn is the output of one user message. Unless Raw, the fake wraps Steps in
@@ -225,6 +227,15 @@ func runFake(path string, args []string) int {
 	}
 	if len(args) >= 1 && args[0] == "--version" {
 		fmt.Println(FakeVersion)
+		return 0
+	}
+	if len(args) == 1 && args[0] == "--help" {
+		fmt.Println("Usage: claude [options]\n  --system-prompt <prompt>")
+		// The real help is over 20 KB, and the flag below comes late in it.
+		fmt.Print(strings.Repeat("  --some-other-option <value>\n", 700))
+		if !f.s.NoSnapshotFlag {
+			fmt.Println("  --system-prompt-snapshot <on|off>")
+		}
 		return 0
 	}
 	return f.headless()

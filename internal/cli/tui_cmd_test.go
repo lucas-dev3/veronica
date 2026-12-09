@@ -481,7 +481,7 @@ func TestOpenScreen_NewFormsCreateSpaceAndAgent(t *testing.T) {
 		for _, k := range []tea.KeyType{tea.KeyEnter, tea.KeyDown, tea.KeyEnter} {
 			m, _ = m.Update(tea.KeyMsg{Type: k})
 		}
-		for i := 0; i < 2; i++ { // to Instruções
+		for i := 0; i < 3; i++ { // to Instruções
 			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
 		}
 		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("faça")})

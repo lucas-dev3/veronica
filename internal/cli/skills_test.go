@@ -73,7 +73,7 @@ func TestClaudeStep_OffersAccountSkillsThroughMCPAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := e.rec(t).Last()
-	sys := argValue(run.Args, "--system-prompt")
+	sys := argValue(run.Args, "--append-system-prompt")
 	if !strings.HasPrefix(sys, "Ajude.") || !strings.Contains(sys, "\n- oi: desc oi") {
 		t.Fatalf("system prompt = %q", sys)
 	}
@@ -98,7 +98,7 @@ func TestClaudeStep_WithoutSkillsKeepsPromptAndTools(t *testing.T) {
 	if _, err := stepBackend(t, e.d).RunStep(context.Background(), def, "oi"); err != nil {
 		t.Fatal(err)
 	}
-	if sys := argValue(e.rec(t).Last().Args, "--system-prompt"); sys != "Ajude." {
+	if sys := argValue(e.rec(t).Last().Args, "--append-system-prompt"); sys != "Ajude." {
 		t.Fatalf("system prompt = %q", sys)
 	}
 	_, reg := withSkills(t.TempDir(), agentdef.Definition{}, agentTools(e.d, ""))

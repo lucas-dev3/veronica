@@ -80,6 +80,9 @@ func JoinPath(space, name string) string {
 	return space + "/" + name
 }
 
+// Efforts are the reasoning levels of Definition.Effort, lowest first.
+var Efforts = []string{"low", "medium", "high", "xhigh", "max"}
+
 // Definition describes an agent.
 type Definition struct {
 	Name         string   `yaml:"name"`
@@ -89,6 +92,9 @@ type Definition struct {
 	Tools        []string `yaml:"tools"`
 	Workdir      string   `yaml:"workdir"`
 	Backend      string   `yaml:"backend,omitempty"`
+	// Effort is how much the model reasons before answering (one of
+	// Efforts); "" keeps the default. Only the claude-code backend uses it.
+	Effort string `yaml:"effort,omitempty"`
 	// Provider is the id of the provider account the agent runs on; ""
 	// means the built-in account of its backend (see EffectiveProvider).
 	Provider string `yaml:"provider,omitempty"`
@@ -190,6 +196,9 @@ func (d Definition) Validate(knownTools []string) error {
 	}
 	if d.EffectiveBackend() == BackendClaudeCode && d.Model != "" && !claudeModelRe.MatchString(d.Model) {
 		return fmt.Errorf("agent %q: invalid model %q for backend %s: must match %s", d.Name, d.Model, BackendClaudeCode, claudeModelRe)
+	}
+	if d.Effort != "" && !slices.Contains(Efforts, d.Effort) {
+		return fmt.Errorf("agent %q: nível de raciocínio (effort) inválido %q: use %s", d.Name, d.Effort, strings.Join(Efforts, ", "))
 	}
 	if strings.ContainsAny(d.Responsabilidade, "\r\n") {
 		return fmt.Errorf("agent %q: responsabilidade não pode conter quebra de linha", d.Name)
