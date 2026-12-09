@@ -526,11 +526,14 @@ type model struct {
 	mcpStates   map[string]MCPStatus
 	mcpChecking map[string]bool
 	mcpSel      int
-	mcpGen      int
-	mcpConfirm  string
-	mcpBusy     bool
-	mcpLogin    *mcpLoginRun
-	mcpLoginSeq int
+	// The catalog: the offer selected and whether it has the keyboard.
+	mcpOffer     int
+	mcpOnCatalog bool
+	mcpGen       int
+	mcpConfirm   string
+	mcpBusy      bool
+	mcpLogin     *mcpLoginRun
+	mcpLoginSeq  int
 
 	confirmQuit bool  // /quit asked "(s/n)" and waits for the answer
 	closing     bool  // Close is running; the program quits when it returns

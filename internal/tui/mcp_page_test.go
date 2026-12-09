@@ -428,6 +428,11 @@ func TestSlashCommands_MCPHiddenInChat(t *testing.T) {
 	}
 }
 
+// installedBox is v from the installed accounts on.
+func installedBox(v string) string {
+	return v[max(0, strings.Index(v, "Instalados")):]
+}
+
 // rowOf is the index of the first line of v holding s, or -1.
 func rowOf(v, s string) int {
 	for i, line := range strings.Split(v, "\n") {
@@ -440,7 +445,7 @@ func rowOf(v, s string) int {
 
 func TestMCPPage_GroupsTwoAccounts(t *testing.T) {
 	m := openMCP(t, mcpModel(t, newFakeMCP("Metro", "pontoverde"), 120, 30))
-	v := m.View()
+	v := installedBox(m.View())
 	head := rowOf(v, "Atlassian")
 	if head < 0 || rowOf(v, "●   Metro") != head+1 || rowOf(v, "●   pontoverde") != head+2 {
 		t.Fatalf("no group:\n%s", v)
@@ -456,7 +461,7 @@ func TestMCPPage_GroupsTwoAccounts(t *testing.T) {
 
 func TestMCPPage_NoHeaderForSingleAccount(t *testing.T) {
 	m := openMCP(t, mcpModel(t, newFakeMCP("Metro"), 120, 30))
-	if v := m.View(); rowOf(v, "Atlassian") >= 0 || rowOf(v, "● Metro") < 0 {
+	if v := installedBox(m.View()); rowOf(v, "Atlassian") >= 0 || rowOf(v, "● Metro") < 0 {
 		t.Fatalf("header for one account:\n%s", v)
 	}
 }

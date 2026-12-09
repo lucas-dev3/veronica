@@ -52,6 +52,16 @@ type MCPManager interface {
 // for a Grafana, its address ("" otherwise).
 type MCPServer struct{ Name, Service, URL string }
 
+// mcpOfferInfo is one server of the catalog: what an account of it gives and
+// how it logs in.
+type mcpOfferInfo struct{ service, about, login, url string }
+
+// mcpOffers is the catalog of the page, in the order shown.
+var mcpOffers = []mcpOfferInfo{
+	{"Atlassian", "Jira e Confluence", "pelo navegador (l, depois de adicionar)", mcpclient.AtlassianURL},
+	{"Grafana", "painéis, métricas, logs e alertas", "token de conta de serviço", "o do seu Grafana"},
+}
+
 // mcpGrouped is the services with two accounts or more, shown as a group.
 func mcpGrouped(list []MCPServer) map[string]bool {
 	n, out := map[string]int{}, map[string]bool{}
@@ -97,10 +107,12 @@ const (
 	mcpURLHint       = "por exemplo https://empresa.grafana.net"
 	mcpTokenHint     = "token de conta de serviço; crie com o papel Viewer"
 	mcpClearText     = "http: o token trafega sem criptografia"
-	mcpEmpty         = "nenhum servidor; a adiciona a Atlassian, g adiciona um Grafana"
+	mcpEmpty         = "nenhuma conta; escolha um servidor em Disponíveis e aperte Enter"
 	mcpChecking      = "verificando…"
 	mcpUnchecked     = "não verificado"
-	mcpKeysHint      = "↑↓ · a adiciona · g Grafana · n renomeia · l login · s sai · d apaga · r verifica · Esc"
+	mcpKeysHint      = "↑↓ · Tab disponíveis · n renomeia · l login · s sai · d apaga · r verifica · Esc"
+	mcpCatalogHint   = "↑↓ escolhem · Enter adiciona uma conta · Tab instalados · Esc"
+	mcpNotAccount    = "essa tecla vale nas contas instaladas; Tab vai para elas"
 	mcpLoginKeysHint = "login em andamento · u mostra a URL para copiar · o abre o navegador · Esc cancela"
 	mcpLoginBusy     = "login em andamento; Esc cancela"
 	mcpBusy          = "aguarde a alteração em andamento"
@@ -201,6 +213,7 @@ func (m *model) openMCP() tea.Cmd {
 	m.mcpChecking = map[string]bool{}
 	m.mcpSel = 0
 	m.mcpReload("")
+	m.mcpOffer, m.mcpOnCatalog = 0, len(m.mcpList) == 0
 	var cmds []tea.Cmd
 	for _, n := range m.mcpList {
 		cmds = append(cmds, m.mcpCheckCmd(n))
@@ -295,11 +308,23 @@ func (m *model) mcpKey(k tea.KeyMsg) (tea.Cmd, bool) {
 		m.mcpCancelLogin()
 		m.setStatus("login cancelado", false)
 		return nil, true
+	case tea.KeyTab, tea.KeyShiftTab:
+		// A login keeps the keyboard on its account.
+		if m.mcpLogin == nil {
+			m.mcpOnCatalog = !m.mcpOnCatalog || len(m.mcpList) == 0
+		}
+		return nil, true
 	case tea.KeyUp:
-		m.mcpSel = max(0, m.mcpSel-1)
+		m.mcpMove(-1)
 		return nil, true
 	case tea.KeyDown:
-		m.mcpSel = max(0, min(len(m.mcpList)-1, m.mcpSel+1))
+		m.mcpMove(1)
+		return nil, true
+	case tea.KeyEnter:
+		if !m.mcpOnCatalog || m.mcpLogin != nil {
+			return nil, false
+		}
+		m.mcpAdd(mcpOffers[m.mcpOffer].service)
 		return nil, true
 	case tea.KeyRunes:
 		if k.Paste || k.Alt || len(k.Runes) != 1 {
@@ -327,21 +352,21 @@ func (m *model) mcpKey(k tea.KeyMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 	}
-	if r == "a" || r == "g" {
-		if m.mcpBusy {
-			m.setStatus(mcpBusy, true)
-			return nil, true
-		}
-		if r == "g" {
-			m.openMCPGrafana()
-		} else {
-			m.openMCPForm()
-		}
+	switch r {
+	case "a":
+		m.mcpAdd("Atlassian")
+		return nil, true
+	case "g":
+		m.mcpAdd("Grafana")
 		return nil, true
 	}
 	name, ok := m.mcpSelected()
 	if !ok {
 		return nil, false
+	}
+	if m.mcpOnCatalog && strings.Contains("rnlsd", r) {
+		m.setStatus(mcpNotAccount, false)
+		return nil, true
 	}
 	switch r {
 	case "r":
@@ -370,6 +395,36 @@ func (m *model) mcpKey(k tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	return nil, false
+}
+
+// mcpMove moves the selection by d, crossing from one container to the
+// other at their ends.
+func (m *model) mcpMove(d int) {
+	switch {
+	case m.mcpLogin != nil:
+	case m.mcpOnCatalog:
+		if i := m.mcpOffer + d; i >= len(mcpOffers) && len(m.mcpList) > 0 {
+			m.mcpOnCatalog, m.mcpSel = false, 0
+		} else {
+			m.mcpOffer = max(0, min(len(mcpOffers)-1, i))
+		}
+	case m.mcpSel+d < 0:
+		m.mcpOnCatalog, m.mcpOffer = true, len(mcpOffers)-1
+	default:
+		m.mcpSel = max(0, min(len(m.mcpList)-1, m.mcpSel+d))
+	}
+}
+
+// mcpAdd shows the form of a new account of service.
+func (m *model) mcpAdd(service string) {
+	switch {
+	case m.mcpBusy:
+		m.setStatus(mcpBusy, true)
+	case service == "Grafana":
+		m.openMCPGrafana()
+	default:
+		m.openMCPForm()
+	}
 }
 
 // mcpMutate runs logout or remove off Update.
@@ -551,10 +606,12 @@ func (m *model) mcpDone(msg mcpDoneMsg) tea.Cmd {
 	switch msg.what {
 	case mcpFormGrafana, mcpFormToken:
 		m.mcpReload(msg.name)
+		m.mcpOnCatalog = false
 		m.setStatus("token de "+name+" salvo", false)
 		return m.mcpCheckCmd(msg.name)
 	case "add":
 		m.mcpReload(msg.name)
+		m.mcpOnCatalog = false
 		m.setStatus("servidor "+name+" adicionado; aperte l para fazer o login", false)
 		return m.mcpCheckCmd(msg.name)
 	case "rename":
@@ -572,6 +629,7 @@ func (m *model) mcpDone(msg mcpDoneMsg) tea.Cmd {
 	case "remove":
 		m.mcpReload("")
 		delete(m.mcpStates, msg.name)
+		m.mcpOnCatalog = len(m.mcpList) == 0
 		m.setStatus("servidor "+name+" apagado", false)
 	}
 	return nil
@@ -710,25 +768,79 @@ func (p *urlPrinter) Run() error {
 	return err
 }
 
-// mcpView is the page in w x h: the servers and the details of the
-// selected one (or of the login under way).
+// mcpView is the page in w x h: the boxes of the catalog, of the installed
+// accounts and of the details of the selection. A login, and a short screen,
+// show one box only: the one that has the keyboard, with the details in it.
 func (m *model) mcpView(w, h int) []string {
 	if h <= 0 {
 		return nil
 	}
 	cw := max(0, w-3)
-	rows := m.mcpRows(cw, max(1, h/3))
-	secs := []boxSection{{title: "Servidores MCP", rows: rows, n: len(rows)}}
-	if rest := h - 2 - len(rows) - 1; rest >= 1 {
-		title := "Detalhes"
-		if l := m.mcpLogin; l != nil {
-			title = "Login · " + oneLine(l.name)
-		} else if n, ok := m.mcpSelected(); ok {
-			title += " · " + oneLine(n)
+	top := len(mcpOffers) + 2
+	if m.mcpLogin == nil && h-top >= 7 {
+		rows := m.mcpRows(cw, max(1, (h-top)/3))
+		mid := len(rows) + 2
+		if rest := h - top - mid; rest >= 3 {
+			out := m.th.boxFocus([2]string{"Disponíveis"}, m.mcpCatalogRows(cw), w, top, m.mcpOnCatalog)
+			out = append(out, m.th.boxFocus([2]string{"Instalados"}, rows, w, mid, !m.mcpOnCatalog)...)
+			return append(out, m.th.boxFocus([2]string{m.mcpDetailsTitle()}, m.mcpDetails(cw, rest-2), w, rest, false)...)
 		}
-		secs = append(secs, boxSection{title: title, rows: m.mcpDetails(cw, rest), n: rest})
+	}
+	title, rows := "Instalados", []string(nil)
+	if m.mcpOnCatalog {
+		title, rows = "Disponíveis", m.mcpCatalogRows(cw)
+	} else {
+		rows = m.mcpRows(cw, max(1, h/3))
+	}
+	secs := []boxSection{{title: title, rows: rows, n: len(rows)}}
+	if rest := h - 2 - len(rows) - 1; rest >= 1 {
+		secs = append(secs, boxSection{title: m.mcpDetailsTitle(), rows: m.mcpDetails(cw, rest), n: rest})
 	}
 	return m.th.boxSections(secs, w, h, true)
+}
+
+// mcpDetailsTitle names what the details are of.
+func (m *model) mcpDetailsTitle() string {
+	if l := m.mcpLogin; l != nil {
+		return "Login · " + oneLine(l.name)
+	}
+	if m.mcpOnCatalog {
+		return "Detalhes · " + mcpOffers[m.mcpOffer].service
+	}
+	if n, ok := m.mcpSelected(); ok {
+		return "Detalhes · " + oneLine(n)
+	}
+	return "Detalhes"
+}
+
+// mcpCatalogRows is one line per server of the catalog, with how many
+// accounts of it are installed.
+func (m *model) mcpCatalogRows(w int) []string {
+	out := make([]string, len(mcpOffers))
+	for i, o := range mcpOffers {
+		n := 0
+		for _, s := range m.mcpServers {
+			if s.Service == o.service {
+				n++
+			}
+		}
+		count := "nenhuma conta"
+		switch {
+		case n == 1:
+			count = "1 conta"
+		case n > 1:
+			count = fmt.Sprintf("%d contas", n)
+		}
+		countW := min(14, w/3)
+		nameW := min(12, max(0, w-countW))
+		aboutW := max(0, w-nameW-countW)
+		if i == m.mcpOffer && m.mcpOnCatalog {
+			out[i] = m.th.Selected.Render(fit(fit(o.service, nameW)+fit(o.about, aboutW)+count, w))
+			continue
+		}
+		out[i] = renderSegs([]seg{{fit(o.service, nameW), lipgloss.NewStyle()}, {fit(o.about, aboutW), m.th.Muted}, {fit(count, countW), m.th.Muted}}, w)
+	}
+	return out
 }
 
 func (m *model) mcpStateOf(name string) (string, lipgloss.Style) {
@@ -773,7 +885,7 @@ func (m *model) mcpRows(w, visible int) []string {
 		state, st := m.mcpStateOf(srv.Name)
 		dotW := min(2, w)
 		dot := renderSegs([]seg{{"● ", st}}, dotW)
-		if i == m.mcpSel {
+		if i == m.mcpSel && !m.mcpOnCatalog {
 			sel = len(lines)
 			lines = append(lines, dot+m.th.Selected.Render(fit(fit(name, nameW)+" "+state, w-dotW)))
 			continue
@@ -804,6 +916,16 @@ func (m *model) mcpDetails(w, h int) []string {
 			out = append(out, m.th.Accent.Render(fit(r, w)))
 		}
 		return out
+	}
+	if m.mcpOnCatalog {
+		o := mcpOffers[m.mcpOffer]
+		return []string{
+			field("Serviço", o.about, lipgloss.NewStyle()),
+			field("Login", o.login, lipgloss.NewStyle()),
+			field("URL", o.url, lipgloss.NewStyle()),
+			field("Acesso", "somente leitura", lipgloss.NewStyle()),
+			m.th.Muted.Render(fit("Enter adiciona uma conta", w)),
+		}
 	}
 	name, ok := m.mcpSelected()
 	if !ok {
