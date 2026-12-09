@@ -66,6 +66,8 @@ func (f *fakeBusManager) Alter(path string, fn func() (string, error)) (string, 
 
 func (f *fakeBusManager) Refresh() error { f.refreshes++; return nil }
 
+func (f *fakeBusManager) Note(path, text string) error { return nil }
+
 // MSG-01, MSG-02, MSG-20: a short name and a full path deliver to the
 // resolved agent, with the sender, the text, the chains and one more hop.
 func TestBusSend_DeliversToResolvedPath(t *testing.T) {

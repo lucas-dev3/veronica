@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/lucas-dev3/veronica/internal/agentdef"
 	"github.com/lucas-dev3/veronica/internal/agenttools"
 	"github.com/lucas-dev3/veronica/internal/ask"
+	"github.com/lucas-dev3/veronica/internal/audit"
 	"github.com/lucas-dev3/veronica/internal/orchestrator"
 )
 
@@ -20,6 +22,7 @@ type busManager interface {
 	List() []orchestrator.Summary
 	Alter(path string, fn func() (newPath string, err error)) (string, error)
 	Refresh() error
+	Note(path, text string) error
 	Ask(path string, turnID uint64, qs []ask.Question) error
 }
 
@@ -32,6 +35,10 @@ var _ busManager = (*orchestrator.Manager)(nil)
 type busImpl struct {
 	d   Deps
 	mgr busManager
+	// now is the clock of the update records (nil: time.Now); audit opens
+	// the audit log they are written to (nil: no permanent record).
+	now   func() time.Time
+	audit func() (audit.Logger, error)
 }
 
 // maxListedAgents caps List.
