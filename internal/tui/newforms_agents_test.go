@@ -43,18 +43,18 @@ func TestNewAgentForm_MessagingBoxesStartFalaOnGerenciaOff(t *testing.T) {
 	m := agentFormModel(t, newFake(), Options{CreateAgent: (&agentRecorder{}).create})
 	i := fieldIndex(t, m, FieldAgents)
 	fl := mm(t, m).form.fields[i]
-	if fl.kind != fChecks || !fl.optional || len(fl.opts) != 2 {
+	if fl.kind != fChecks || !fl.optional || len(fl.opts) != 3 {
 		t.Fatalf("field: kind %v optional %v opts %v", fl.kind, fl.optional, fl.opts)
 	}
 	if fl.opts[0].label != "fala com agentes" || fl.opts[1].label != "gerencia agentes" {
 		t.Errorf("labels: %v", fl.opts)
 	}
-	if !fl.checked[fl.opts[0].value] || fl.checked[fl.opts[1].value] {
+	if !fl.checked[fl.opts[0].value] || fl.checked[fl.opts[1].value] || fl.checked[fl.opts[2].value] {
 		t.Errorf("start state: %v", fl.checked)
 	}
 	m = focusField(t, m, FieldAgents)
 	v := strings.Join(plainLines(m), "\n")
-	for _, want := range []string{"[x] fala com agentes", "[ ] gerencia agentes"} {
+	for _, want := range []string{"[x] fala com agentes", "[ ] gerencia agentes", "[ ] apaga agentes sem pedido seu"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("form view missing %q:\n%s", want, v)
 		}
@@ -149,5 +149,16 @@ func TestNewAgentForm_MessagingBoxesKeepExactSize(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// "apaga agentes sem pedido seu" checked writes apaga_agentes_sem_usuario: true.
+func TestNewAgentForm_CheckedApagaWritesTrue(t *testing.T) {
+	d, file := savedAgent(t, func(m tea.Model) tea.Model { return toggle(t, m, FieldAgents, agentsApaga) })
+	if !d.ApagaAgentesSemUsuario || d.GerenciaAgentes {
+		t.Errorf("def: apaga %v gerencia %v", d.ApagaAgentesSemUsuario, d.GerenciaAgentes)
+	}
+	if !strings.Contains(file, "apaga_agentes_sem_usuario: true") {
+		t.Errorf("file:\n%s", file)
 	}
 }

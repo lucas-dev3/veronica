@@ -124,6 +124,32 @@ func (b *busImpl) Update(_ context.Context, caller, ref string, patch agenttools
 	return b.alter(path, def)
 }
 
+// Delete removes the agent ref on behalf of caller through ScreenDelete, so
+// it is refused under the same conditions as Update (running, messages
+// waiting, open in another veronica), and also when the target is caller.
+// Outside a user turn the caller's saved definition must have
+// apaga_agentes_sem_usuario (and gerencia_agentes) on.
+func (b *busImpl) Delete(_ context.Context, caller, ref string, history bool, t agenttools.TurnInfo) (string, error) {
+	if !t.FromUser {
+		// The tool checked this already; the Bus does not trust it alone.
+		cur, err := b.d.Agents.Load(caller)
+		if err != nil || !cur.GerenciaAgentes || !cur.ApagaAgentesSemUsuario {
+			return "", errors.New("só atende pedido do usuário, ou agente com apaga_agentes_sem_usuario ligado na definição")
+		}
+	}
+	path, err := b.resolve(ref)
+	if err != nil {
+		return "", err
+	}
+	if path == caller {
+		return "", errors.New("não é possível apagar a si mesmo; peça ao usuário ou a outro agente gerente")
+	}
+	if err := b.ScreenDelete(path, history); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
 // ScreenUpdate is the /edit form's save: def, the form's whole content for
 // the agent at path, is checked as Update checks (the field errors stay
 // tui.FieldErrors, for the form) and saved the same way, so the agent must

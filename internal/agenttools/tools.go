@@ -25,12 +25,13 @@ var catalog = []entry{
 	{"list_agents", talks, newListAgents},
 	{"create_agent", manages, newCreateAgent},
 	{"update_agent", manages, newUpdateAgent},
+	{deleteAgentName, manages, newDeleteAgent},
 	{ask.ToolName, always, newAskUser},
 }
 
 // Tools returns the tools self may have: send_message and list_agents when it
-// talks to agents (fala_com_agentes, on by default), create_agent and
-// update_agent when it manages agents (gerencia_agentes, off by default),
+// talks to agents (fala_com_agentes, on by default), create_agent,
+// update_agent and delete_agent when it manages agents (gerencia_agentes, off by default),
 // and always ask_user.
 // Every tool is bound to self as the sender and to b.
 func Tools(self agentdef.Definition, b Bus) []tools.Tool {

@@ -29,16 +29,17 @@ const (
 	FieldMCP          = "mcp"
 	FieldInstructions = "instrucoes"
 	FieldWorkdir      = "pasta"
-	// FieldAgents is the checks field of the two agent messaging switches.
+	// FieldAgents is the checks field of the agent switches.
 	FieldAgents = "agentes"
 	FieldPath   = "caminho"
 )
 
 // Options of the FieldAgents checks: "fala com agentes" starts checked and
-// "gerencia agentes" unchecked.
+// "gerencia agentes" and "apaga sem pedido" unchecked.
 const (
 	agentsFala     = "fala"
 	agentsGerencia = "gerencia"
+	agentsApaga    = "apaga"
 )
 
 // FieldError is a validation or save error of a form, shown next to the
@@ -209,7 +210,7 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 				mcpOpts = append(mcpOpts, formOpt{s, oneLine(s) + " (não cadastrado)"})
 			}
 		}
-		checkedAgents = map[string]bool{agentsFala: cur.EffectiveFala(), agentsGerencia: cur.GerenciaAgentes}
+		checkedAgents = map[string]bool{agentsFala: cur.EffectiveFala(), agentsGerencia: cur.GerenciaAgentes, agentsApaga: cur.ApagaAgentesSemUsuario}
 		hasSpace := false
 		for _, o := range spaceOpts {
 			hasSpace = hasSpace || o.value == cur.Space
@@ -231,7 +232,7 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 		{key: FieldTools, label: "Ferramentas", kind: fChecks, optional: true, opts: toolOpts, checked: checkedTools, hint: "Espaço marca ou desmarca"},
 		{key: FieldInstructions, label: "Instruções", kind: fMulti, height: 5, value: instrVal},
 		{key: FieldWorkdir, label: "Pasta de trabalho", kind: fText, optional: true, value: workVal, hint: "vazio = pasta atual ao abrir o chat"},
-		{key: FieldAgents, label: "Agentes", kind: fChecks, optional: true, opts: []formOpt{{agentsFala, "fala com agentes"}, {agentsGerencia, "gerencia agentes"}},
+		{key: FieldAgents, label: "Agentes", kind: fChecks, optional: true, opts: []formOpt{{agentsFala, "fala com agentes"}, {agentsGerencia, "gerencia agentes"}, {agentsApaga, "apaga agentes sem pedido seu"}},
 			checked: checkedAgents, hint: "Espaço marca ou desmarca"},
 	}
 	if len(mcpOpts) > 0 {
@@ -453,6 +454,7 @@ func agentFromValues(v map[string]string, choices map[string]providers.ModelChoi
 			def.FalaComAgentes = &off
 		}
 		def.GerenciaAgentes = slices.Contains(on, agentsGerencia)
+		def.ApagaAgentesSemUsuario = slices.Contains(on, agentsApaga)
 	}
 	if other := strings.TrimSpace(v[FieldOtherModel]); other != "" {
 		if err := agentdef.CheckModel(def.Backend, other); err != nil {
