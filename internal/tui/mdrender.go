@@ -17,7 +17,9 @@ type styledLine []seg
 
 // mdStyles are the theme styles the Markdown renderer picks from.
 type mdStyles struct {
-	plain, head, mark, quote, code, inlineCode, rule lipgloss.Style
+	plain, head, mark, quote, inlineCode, rule lipgloss.Style
+	title, subhead                             lipgloss.Style // headings of level 1 and 3+
+	code, keyword, str, comment, number        lipgloss.Style // inside code blocks
 }
 
 func newMdStyles(th theme) mdStyles {
@@ -26,9 +28,15 @@ func newMdStyles(th theme) mdStyles {
 		head:       th.Accent.Bold(true),
 		mark:       th.Accent,
 		quote:      th.Muted,
-		code:       th.Muted,
 		inlineCode: th.Warn,
 		rule:       th.Muted,
+		title:      th.Accent.Bold(true).Underline(true),
+		subhead:    th.Bold,
+		code:       lipgloss.NewStyle(),
+		keyword:    th.Accent,
+		str:        th.OK,
+		comment:    th.Muted,
+		number:     th.Warn,
 	}
 }
 
@@ -37,14 +45,23 @@ const mdRuleMax = 20
 
 // mdHeadingMark starts a heading line: "►", not the emoji-capable "▶" (see
 // stateSymbol), since the chat side column follows on the same rows.
-const mdHeadingMark = "► "
+// mdSubheadMark starts the headings of level 3 and below.
+const (
+	mdHeadingMark = "► "
+	mdSubheadMark = "› "
+)
+
+// mdCodeBar runs down the left of a code block.
+const mdCodeBar = "│ "
 
 // renderMarkdown lays text out in lines of at most width cells. It knows a
-// small, safe subset of Markdown: headings ("► "), bullets ("• "),
-// numbered items ("N. "; list markers start at column 0, the caller adds
+// small, safe subset of Markdown: headings ("► ", "› " from level 3, each
+// level with its style and a blank line before), bullets ("• "), task items
+// ("☐ ", "✓ "), numbered items ("N. "; list markers start at column 0, the caller adds
 // any indent), block quotes ("▏ "), fenced code blocks (kept
-// verbatim, cut with "…"), horizontal rules and paragraphs wrapped on
-// spaces, with inline **bold**, *italic* and `code`. Continuation lines of
+// verbatim behind a bar, long lines wrapped, colored by language),
+// horizontal rules and paragraphs wrapped on
+// spaces, with inline **bold**, *italic*, ~~struck~~ and `code`. Continuation lines of
 // a block carry the hanging indent of its marker (a quote repeats its bar).
 // Every source line is its own line (soft breaks are kept); runs of blank
 // lines collapse into one, and leading and trailing blank lines are
@@ -91,6 +108,7 @@ type mdRenderer struct {
 	out   []styledLine
 	blank bool   // the last line out is a blank separator
 	fence string // the opening fence while in a code block, else ""
+	lang  string // the language that fence named
 	hang  int    // content column of the last list item, -1 when none
 }
 
@@ -125,10 +143,10 @@ func (r *mdRenderer) line(s string) {
 	if r.fence != "" {
 		if mdFenceClose(s, r.fence) {
 			r.fence = ""
-			r.emit(r.cutLine("┄┄┄", r.st.rule))
+			r.emit(r.cutLine("└", r.st.rule))
 			return
 		}
-		r.emit(r.cutLine(s, r.st.code))
+		r.emit(r.codeLine(s)...)
 		return
 	}
 	t := strings.TrimLeft(s, " ")
@@ -140,8 +158,8 @@ func (r *mdRenderer) line(s string) {
 	block := lead <= 3
 	if block {
 		if fence, info, ok := mdFenceOpen(t); ok {
-			r.fence, r.hang = fence, -1
-			rule := "┄┄┄"
+			r.fence, r.lang, r.hang = fence, info, -1
+			rule := "┌"
 			if info != "" {
 				rule += " " + info
 			}
@@ -150,16 +168,24 @@ func (r *mdRenderer) line(s string) {
 		}
 	}
 	switch {
-	case t[0] == '|': // a row outside a table: plain, cut
+	case t[0] == '|': // a row outside a table: plain, no inline syntax
 		r.hang = -1
-		r.emit(r.cutLine(t, r.st.plain))
+		r.emit(r.wrapLine(t, r.st.plain)...)
 	case block && mdIsRule(t):
 		r.hang = -1
 		r.emit(styledLine{{strings.Repeat("─", min(r.w, mdRuleMax)), r.st.rule}})
 	case block && mdHeading(t) != "":
 		r.hang = -1
-		mark := []seg{{mdHeadingMark, r.st.mark}}
-		r.emit(mdLayout(mark, []seg{{"  ", r.st.plain}}, parseInline(mdHeading(t), r.st.head, r.st.inlineCode, true), r.w)...)
+		r.sep()
+		mark, style := mdHeadingMark, r.st.head
+		switch mdRun(t, 0, '#') {
+		case 1:
+			style = r.st.title
+		case 2:
+		default:
+			mark, style = mdSubheadMark, r.st.subhead
+		}
+		r.emit(mdLayout([]seg{{mark, r.st.mark}}, []seg{{"  ", r.st.plain}}, parseInline(mdHeading(t), style, r.st.inlineCode, true), r.w)...)
 	case block && t[0] == '>':
 		r.hang = -1
 		levels := 0
@@ -171,6 +197,9 @@ func (r *mdRenderer) line(s string) {
 		r.emit(mdLayout(bar, bar, parseInline(t, r.st.quote, r.st.inlineCode, true), r.w)...)
 	default:
 		if marker, rest, ok := mdListItem(t); ok {
+			if marker == "• " {
+				marker, rest = mdTask(rest)
+			}
 			indent := min(lead, r.w/2)
 			first := []seg{{marker, r.st.mark}}
 			if indent > 0 {
@@ -190,8 +219,43 @@ func (r *mdRenderer) line(s string) {
 	}
 }
 
+// wrapLine is s verbatim in style st, on as many lines as it needs.
+func (r *mdRenderer) wrapLine(s string, st lipgloss.Style) []styledLine {
+	return r.verbatim(nil, s, func(text string) []seg { return []seg{{text, st}} })
+}
+
+// codeLine is a line of a code block: behind the bar, colored by language.
+func (r *mdRenderer) codeLine(s string) []styledLine {
+	if strings.TrimSpace(s) == "" {
+		return []styledLine{r.cutLine(strings.TrimSpace(mdCodeBar), r.st.rule)}
+	}
+	return r.verbatim([]seg{{mdCodeBar, r.st.rule}}, s, func(text string) []seg { return mdHighlight(text, r.lang, r.st) })
+}
+
+// verbatim lays s out after prefix keeping its spaces: broken between words
+// when too long, each line with the indentation of s.
+func (r *mdRenderer) verbatim(prefix []seg, s string, paint func(string) []seg) []styledLine {
+	text := strings.TrimLeft(s, " ")
+	indent := append(append([]seg{}, prefix...), mdSpaces(min(len(s)-len(text), r.w/2), r.st.plain)...)
+	return mdLayout(indent, indent, paint(text), r.w)
+}
+
+// mdTask is the marker and the text of a bullet: a box for "[ ] ", a check
+// for "[x] ".
+func mdTask(rest string) (marker, text string) {
+	if len(rest) >= 4 && rest[0] == '[' && rest[2] == ']' && rest[3] == ' ' {
+		switch rest[1] {
+		case ' ':
+			return "☐ ", strings.TrimLeft(rest[4:], " ")
+		case 'x', 'X':
+			return "✓ ", strings.TrimLeft(rest[4:], " ")
+		}
+	}
+	return "• ", rest
+}
+
 // cutLine is s on one line in style st, cut with "…" when wider than the
-// width (code and tables are never wrapped).
+// width: for the rule that opens or closes a code block.
 func (r *mdRenderer) cutLine(s string, st lipgloss.Style) styledLine {
 	if s == "" {
 		return styledLine{}
@@ -326,11 +390,24 @@ type mdKey struct {
 	n int
 }
 
-// parseInline splits s into segs: **bold**/__bold__ and *italic*/_italic_
-// (when emph; emphasis content parses only code and links), `code` and
-// links shown as "texto (url)". Unclosed, intra-word or space-flanked
-// markers are literal text; "\" escapes ASCII punctuation.
+// mdNesting is how deep emphasis may go inside emphasis; a limit keeps the
+// parse linear.
+const mdNesting = 3
+
+// parseInline splits s into segs: **bold**/__bold__, *italic*/_italic_ and
+// ~~struck~~ (when emph, one inside another), `code` and links shown as
+// "texto (url)". Unclosed, intra-word or space-flanked markers are literal
+// text; "\" escapes ASCII punctuation.
 func parseInline(s string, base, code lipgloss.Style, emph bool) []seg {
+	levels := 0
+	if emph {
+		levels = mdNesting
+	}
+	return parseSpans(s, base, code, levels)
+}
+
+// parseSpans is parseInline with the levels of emphasis still allowed.
+func parseSpans(s string, base, code lipgloss.Style, levels int) []seg {
 	p := mdInline{s: s, base: base, code: code, failFrom: map[mdKey]int{}, linkMid: -2, linkEnd: -2}
 	for i := 0; i < len(s); {
 		c := s[i]
@@ -352,16 +429,20 @@ func parseInline(s string, base, code lipgloss.Style, emph bool) []seg {
 			p.buf.WriteString(s[i : i+n])
 			i += n
 			continue
-		case (c == '*' || c == '_') && emph:
+		case (c == '*' || c == '_' || c == '~') && levels > 0:
 			n := mdRun(s, i, c)
-			if n <= 2 && p.canOpen(i, n) {
+			// A single "~" is text, as in ~/pasta.
+			if n <= 2 && (c != '~' || n == 2) && p.canOpen(i, n) {
 				if end := p.closer(i+n+1, n, c); end >= 0 {
 					p.flush()
 					st := base.Italic(true)
-					if n == 2 {
+					switch {
+					case c == '~':
+						st = base.Strikethrough(true)
+					case n == 2:
 						st = base.Bold(true)
 					}
-					p.out = append(p.out, parseInline(s[i+n:end], st, code, false)...)
+					p.out = append(p.out, parseSpans(s[i+n:end], st, code, levels-1)...)
 					i = end + n
 					continue
 				}
