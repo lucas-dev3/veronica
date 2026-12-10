@@ -114,7 +114,7 @@ func TestRestyle_PanesHaveBoxesAndTitles(t *testing.T) {
 
 func TestRestyle_ConversationBoxed(t *testing.T) {
 	asciiRenderer(t)
-	m := restyleModel(t, 120, 24)
+	m := restyleModel(t, 120, 40)
 	m, _ = typeLine(m, "/chat vendas")
 	v := m.View()
 	lines := strings.Split(v, "\n")
@@ -132,7 +132,7 @@ func TestRestyle_ConversationBoxed(t *testing.T) {
 	for _, w := range []string{"Você", "oi", "olá", "conciliar extrato de novembro", "→ Read extrato.csv", "São 42 lançamentos."} {
 		// The conversation box ends at convW (the right column follows).
 		l := lineWith(v, w)
-		if cw := chatGeometry(120, 24).convW; l == "" || cellRange(l, cw-1, cw) != "│" {
+		if cw := chatGeometry(120, 40).convW; l == "" || cellRange(l, cw-1, cw) != "│" {
 			t.Errorf("%q not inside the box: %q\n%s", w, l, v)
 		}
 	}

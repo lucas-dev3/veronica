@@ -197,12 +197,8 @@ func liveBlocks(lines []orchestrator.Line, total uint64) []chatBlock {
 
 // Sizes of the conversation screen.
 const (
-	chatTimeW     = 8  // "[hh:mm]" and a space
-	chatWhoMax    = 14 // widest who column
-	chatGap       = 2  // between the who column and the text
+	chatMsgGap    = 2  // blank rows between messages
 	chatListInd   = 2  // indent of the Markdown list items
-	chatColumnsW  = 50 // narrower message areas stack who over the text
-	chatStackInd  = 2  // text indent of the stacked layout
 	chatTitleMinH = 12 // below this the title bar is dropped
 	chatBoxMinW   = 30 // below this the conversation has no borders
 	chatInputBoxH = 8  // from this height (and chatBoxMinW) the input is boxed
@@ -302,23 +298,6 @@ func (m *model) chatName() string {
 	return oneLine(name)
 }
 
-// msgCols is the column layout of the messages in cw cells.
-type msgCols struct {
-	stacked      bool // who on its own row, the text below it
-	whoW         int
-	textX, textW int
-}
-
-func (m *model) msgColumns(cw int) msgCols {
-	name := m.chatName()
-	whoW := min(chatWhoMax, max(lipgloss.Width("Você"), lipgloss.Width(name)+2))
-	if cw < chatColumnsW {
-		return msgCols{stacked: true, whoW: whoW, textX: min(chatStackInd, cw), textW: max(0, cw-chatStackInd)}
-	}
-	x := chatTimeW + whoW + chatGap
-	return msgCols{whoW: whoW, textX: x, textW: cw - x}
-}
-
 // --- rows -------------------------------------------------------------------
 
 // chatRowEntry is the cached layout of one block.
@@ -359,14 +338,12 @@ func (m *model) blockRows(i, cw int) []string {
 // mdListMarker matches the marker of a rendered list item.
 var mdListMarker = regexp.MustCompile(`^(• |\d+[.)] )$`)
 
-// layoutBlock lays block b out in rows of cw cells: "[hh:mm] who  text"
-// with the text wrapped under the text column (or, stacked, who on its
-// own row and the text indented below it).
+// layoutBlock lays block b out in rows of cw cells: "[hh:mm] who", a blank
+// row and the text at the left edge.
 func (m *model) layoutBlock(b chatBlock, cw int) []string {
 	if cw <= 0 {
 		return nil
 	}
-	c := m.msgColumns(cw)
 	plain := lipgloss.NewStyle()
 	var lines []styledLine
 	for pi, p := range b.parts {
@@ -384,8 +361,8 @@ func (m *model) layoutBlock(b chatBlock, cw int) []string {
 					if src != "" {
 						segs = append(segs, linkSegs(" "+src, plain)...)
 					}
-					for _, l := range mdLayout(nil, nil, segs, c.textW) {
-						lines = append(lines, mdClamp(l, c.textW))
+					for _, l := range mdLayout(nil, nil, segs, cw) {
+						lines = append(lines, mdClamp(l, cw))
 					}
 					continue
 				}
@@ -393,26 +370,26 @@ func (m *model) layoutBlock(b chatBlock, cw int) []string {
 					lines = append(lines, styledLine{})
 					continue
 				}
-				for _, l := range mdLayout(nil, nil, linkSegs(src, plain), c.textW) {
-					lines = append(lines, mdClamp(l, c.textW))
+				for _, l := range mdLayout(nil, nil, linkSegs(src, plain), cw) {
+					lines = append(lines, mdClamp(l, cw))
 				}
 			}
 		case p.kind == partText:
-			lines = append(lines, m.agentText(b.key+":"+fmt.Sprint(pi), p.text, c.textW)...)
+			lines = append(lines, m.agentText(b.key+":"+fmt.Sprint(pi), p.text, cw)...)
 		case p.kind == partTool:
 			if s, ok := agentToolSummary(p.name, p.text); ok {
-				lines = append(lines, styledLine{{"→ ", m.th.Accent}, {clip(s, c.textW), m.th.Label}})
+				lines = append(lines, styledLine{{"→ ", m.th.Accent}, {clip(s, cw), m.th.Label}})
 				break
 			}
-			segs := []seg{{"→ ", m.th.Accent}, {clip(p.name, c.textW), m.th.Label}}
-			if s := clip(compactJSON(p.text), c.textW); s != "" {
+			segs := []seg{{"→ ", m.th.Accent}, {clip(p.name, cw), m.th.Label}}
+			if s := clip(compactJSON(p.text), cw); s != "" {
 				segs = append(segs, seg{" " + s, m.th.Muted})
 			}
 			lines = append(lines, styledLine(segs))
 		case p.kind == partToolErr:
-			lines = append(lines, styledLine{{"✗ falha: " + clip(p.text, c.textW), m.th.Err}})
+			lines = append(lines, styledLine{{"✗ falha: " + clip(p.text, cw), m.th.Err}})
 		case p.kind == partInfo:
-			lines = append(lines, styledLine{{"· " + clip(p.text, c.textW), m.th.Muted}})
+			lines = append(lines, styledLine{{"· " + clip(p.text, cw), m.th.Muted}})
 		case p.kind == partAsk:
 			for _, src := range strings.Split(p.text, "\n") {
 				style := m.th.Muted
@@ -423,14 +400,18 @@ func (m *model) layoutBlock(b chatBlock, cw int) []string {
 					lines = append(lines, styledLine{})
 					continue
 				}
-				for _, l := range mdLayout(nil, nil, []seg{{mdSanitize(src), style}}, c.textW) {
-					lines = append(lines, mdClamp(l, c.textW))
+				// The options keep their indent under the question.
+				src = mdSanitize(src)
+				text := strings.TrimLeft(src, " ")
+				ind := mdSpaces(len(src)-len(text), plain)
+				for _, l := range mdLayout(ind, ind, []seg{{text, style}}, cw) {
+					lines = append(lines, mdClamp(l, cw))
 				}
 			}
 		case p.kind == partErr:
 			// Wrapped, not cut: what to do about it is usually at the end.
-			for _, l := range mdLayout(nil, nil, []seg{{"✗ " + mdSanitize(clip(p.text, 8*c.textW)), m.th.Err}}, c.textW) {
-				lines = append(lines, mdClamp(l, c.textW))
+			for _, l := range mdLayout(nil, nil, []seg{{"✗ " + mdSanitize(clip(p.text, 8*cw)), m.th.Err}}, cw) {
+				lines = append(lines, mdClamp(l, cw))
 			}
 		}
 	}
@@ -438,31 +419,14 @@ func (m *model) layoutBlock(b chatBlock, cw int) []string {
 	if !b.at.IsZero() {
 		stamp = b.at.In(m.now().Location()).Format("15:04")
 	}
-	who := []seg{{fit("Você", c.whoW), m.th.You}}
-	switch {
-	case !b.user:
-		who = []seg{{fit("◆ "+m.chatName(), c.whoW), m.th.AgentColor(m.chat).Bold(true)}}
+	who := seg{"Você", m.th.You}
+	if !b.user {
+		who = seg{"◆ " + m.chatName(), m.th.AgentColor(m.chat).Bold(true)}
 	}
-	head := append([]seg{{"[" + stamp + "]", m.th.Muted}, {" ", plain}}, who...)
-	cont := []seg{{strings.Repeat(" ", c.textX), plain}}
-	var out []string
-	if c.stacked {
-		out = append(out, renderSegs(head, cw))
-		for _, l := range lines {
-			out = append(out, renderSegs(append(append([]seg(nil), cont...), l...), cw))
-		}
-		return out
-	}
-	head = append(head, seg{strings.Repeat(" ", chatGap), plain})
-	if len(lines) == 0 {
-		lines = []styledLine{{}}
-	}
-	for i, l := range lines {
-		pre := cont
-		if i == 0 {
-			pre = head
-		}
-		out = append(out, renderSegs(append(append([]seg(nil), pre...), l...), cw))
+	head := renderSegs([]seg{{"[" + stamp + "]", m.th.Muted}, {" ", plain}, who}, cw)
+	out := []string{head, strings.Repeat(" ", cw)}
+	for _, l := range lines {
+		out = append(out, renderSegs(l, cw))
 	}
 	return out
 }
@@ -584,7 +548,7 @@ func (m *model) agentText(key, text string, w int) []styledLine {
 }
 
 // chatTail is at least need of the newest rows of the conversation in cw
-// cells, oldest first, with one blank row between blocks (all of them
+// cells, oldest first, with chatMsgGap blank rows between blocks (all of them
 // when there are fewer). It builds only the blocks it needs.
 func (m *model) chatTail(cw, need int) []string {
 	var chunks [][]string
@@ -593,8 +557,10 @@ func (m *model) chatTail(cw, need int) []string {
 	blank := strings.Repeat(" ", max(0, cw))
 	for i := n - 1; i >= 0 && got < need; i-- {
 		if i < n-1 {
-			chunks = append(chunks, []string{blank})
-			got++
+			for range chatMsgGap {
+				chunks = append(chunks, []string{blank})
+				got++
+			}
 		}
 		r := m.blockRows(i, cw)
 		chunks = append(chunks, r)
@@ -658,7 +624,7 @@ func (m *model) markLive() {
 // user is scrolled up, counting them for the "↓ N novas" hint. The marked
 // block is the one holding the last line seen by markLive (absolute line
 // chatMarkTotal-1): it counts the rows it grew by, and the blocks after it
-// count whole (each with its blank row). Blocks that dropped off the front
+// count whole (each with the blank rows before it). Blocks that dropped off the front
 // of the buffer do not count, and only the blocks from the marked one on
 // are looked at.
 func (m *model) followNew() {
@@ -677,7 +643,7 @@ func (m *model) followNew() {
 			}
 			d += r
 			if i > 0 {
-				d++
+				d += chatMsgGap
 			}
 		}
 		m.chatOff += d
@@ -731,7 +697,7 @@ func (m *model) jumpAgent(d int) {
 	for i := n - 1; i >= 0; i-- {
 		below += len(m.blockRows(i, g.cw))
 		if i < n-1 {
-			below++
+			below += chatMsgGap
 		}
 		if b := m.blockAt(i); b.user {
 			continue
@@ -753,7 +719,7 @@ func (m *model) jumpAgent(d int) {
 		for i := n - 1; i >= 0; i-- {
 			below += len(m.blockRows(i, g.cw))
 			if i < n-1 {
-				below++
+				below += chatMsgGap
 			}
 			if b := m.blockAt(i); !b.user {
 				best = below

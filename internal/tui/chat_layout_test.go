@@ -147,28 +147,29 @@ func TestChatLayout_MessageColumnsAndHangingIndent(t *testing.T) {
 	}
 	// Who column: max(len("Você"), len("atlas")+2) = 7 cells; text at
 	// 2 (border, pad) + 8 + 7 + 2 = 19.
-	const textX = 19
-	if c := cellOf(lines[u], "Pode me dar"); c != textX {
-		t.Errorf("user text at cell %d, want %d: %q", c, textX, lines[u])
+	// The time and who are on a row of their own; after a blank row the text
+	// starts at the left edge and uses the width.
+	const textX = 2 // the border and its padding
+	inBox := func(s string) string {
+		return strings.TrimSpace(strings.Trim(cellRange(s, 0, chatGeometry(120, 40).convW), "│"))
 	}
-	// The long question wraps under the text column.
-	if next := lines[u+1]; cellOf(next, "pendente") < 0 || strings.TrimSpace(cellRange(next, 1, textX)) != "" {
-		t.Errorf("continuation row not indented to the text column: %q", next)
+	if strings.Contains(lines[u], "Pode me dar") || inBox(lines[u+1]) != "" || cellOf(lines[u+2], "Pode me dar") != textX {
+		t.Errorf("user message:\n%q\n%q\n%q", lines[u], lines[u+1], lines[u+2])
 	}
 	a := rowWithText(lines, "[13:49] ◆ atlas")
-	if a < 0 || cellOf(lines[a], "Claro!") != textX {
-		t.Errorf("agent row: %q", lines[max(0, a)])
+	if a < 0 || strings.Contains(lines[a], "Claro!") || inBox(lines[a+1]) != "" || cellOf(lines[a+2], "Claro!") != textX {
+		t.Fatalf("agent rows:\n%s", strings.Join(lines, "\n"))
 	}
-	// One blank row between messages (in the conversation box; the right
+	// Two blank rows between messages (in the conversation box; the right
 	// column is beside it from 110 columns).
-	if a < 2 || strings.TrimSpace(strings.Trim(cellRange(lines[a-1], 0, chatGeometry(120, 40).convW), "│")) != "" {
-		t.Errorf("no blank row before the agent message")
+	if a < 3 || inBox(lines[a-1]) != "" || inBox(lines[a-2]) != "" || inBox(lines[a-3]) == "" {
+		t.Errorf("want two blank rows before the agent message:\n%s", strings.Join(lines, "\n"))
 	}
 
 	profileRenderer(t, termenv.TrueColor)
 	m = chatModel(t, chatFake(), 120, 40)
 	v := m.View()
-	if !strings.Contains(v, m.th.You.Render("Você   ")) {
+	if !strings.Contains(v, m.th.You.Render("Você")) {
 		t.Errorf("Você not in the You style")
 	}
 	if m.th.You.Render("x") == "x" || m.th.You.Render("x") != lipgloss.NewStyle().Bold(true).Foreground(colYellow).Render("x") {
@@ -203,7 +204,7 @@ func TestChatLayout_MarkdownRenderedForAssistantOnly(t *testing.T) {
 	sn.HistoryLoaded, sn.Lines = 2, nil
 	f.snaps[chatPath] = sn
 	lines := viewLines(chatModel(t, f, 120, 30))
-	const textX = 19
+	const textX = 2
 	if rowWithText(lines, "# não é título **x**") < 0 {
 		t.Errorf("user text must stay literal:\n%s", strings.Join(lines, "\n"))
 	}
@@ -247,7 +248,7 @@ func TestChatLayout_ToolLinesAndFailures(t *testing.T) {
 	}
 	// The tool rows sit in the text column.
 	lines := strings.Split(v, "\n")
-	if r := rowWithText(lines, "→ ler_arquivo"); cellOf(lines[r], "→") != 19 {
+	if r := rowWithText(lines, "→ ler_arquivo"); cellOf(lines[r], "→") != 2 {
 		t.Errorf("tool row not in the text column: %q", lines[r])
 	}
 }
@@ -328,9 +329,9 @@ func TestChatScroll_FollowsEndAndStopsWhenScrolledUp(t *testing.T) {
 			t.Fatalf("view moved on new content:\nbefore %q\nafter  %q", before[i], after[i])
 		}
 	}
-	// nova-2 is one row plus the blank row before it.
+	// nova-2 is its header, a blank row, its text and the two rows before.
 	// One cell of padding between the hint and the border.
-	if last := after[len(after)-1]; !strings.HasSuffix(last, "↓ 2 novas │") {
+	if last := after[len(after)-1]; !strings.HasSuffix(last, "↓ 5 novas │") {
 		t.Errorf("no new-rows hint on the last row: %q", last)
 	}
 	if strings.Contains(strings.Join(after, "\n"), "nova-2") {
@@ -360,7 +361,7 @@ func TestChatScroll_PageHomeEndKeys(t *testing.T) {
 	}
 	tm = key(tm, tea.KeyHome)
 	rows := boxRows(tm, 24)
-	if !strings.Contains(rows[0], "msg-000") {
+	if !strings.Contains(rows[0], "Você") || !strings.Contains(rows[2], "msg-000") {
 		t.Errorf("Home must show the first message at the top:\n%s", strings.Join(rows, "\n"))
 	}
 	top := tm.(*model).chatOff
@@ -398,7 +399,7 @@ func TestChatKeys_TabJumpsBetweenAgentMessagesOnlyWithEmptyInput(t *testing.T) {
 	// Shift+Tab: the previous agent message starts at the top of the box.
 	tm = key(tm, tea.KeyShiftTab)
 	rows := boxRows(tm, 24)
-	if !strings.Contains(rows[0], "◆ atlas") || !strings.Contains(rows[0], "resposta") {
+	if !strings.Contains(rows[0], "◆ atlas") || !strings.Contains(rows[2], "resposta") {
 		t.Fatalf("Shift+Tab: first row %q", rows[0])
 	}
 	first := rows[0]
@@ -432,7 +433,7 @@ func TestChatKeys_TabAtTheEndGoesToTheStartOfTheNewestAgentMessage(t *testing.T)
 	var tm tea.Model = chatModel(t, f, 80, 24)
 	tm = key(tm, tea.KeyTab)
 	rows := boxRows(tm, 24)
-	if !strings.Contains(rows[0], "◆ atlas") || !strings.Contains(rows[0], "msg-019") {
+	if !strings.Contains(rows[0], "◆ atlas") || !strings.Contains(rows[2], "msg-019") {
 		t.Fatalf("Tab at the end: first row %q", rows[0])
 	}
 	off := tm.(*model).chatOff
@@ -446,7 +447,7 @@ func TestChatKeys_TabAtTheEndGoesToTheStartOfTheNewestAgentMessage(t *testing.T)
 	}
 	// Shift+Tab is unchanged: the previous agent message.
 	tm = key(tm, tea.KeyShiftTab)
-	if rows = boxRows(tm, 24); !strings.Contains(rows[0], "msg-017") {
+	if rows = boxRows(tm, 24); !strings.Contains(rows[2], "msg-017") {
 		t.Errorf("Shift+Tab: first row %q", rows[0])
 	}
 }
@@ -800,8 +801,9 @@ func TestChatScroll_FullRingKeepsViewAndCountsNewRows(t *testing.T) {
 			t.Fatalf("view moved with a full ring:\nbefore %q\nafter  %q", before[i], after[i])
 		}
 	}
-	// Each new block: a blank row and its rows (1 for a question, 2 for a reply).
-	if last := after[len(after)-1]; !strings.HasSuffix(last, "↓ 10 novas │") {
+	// Each new block: two blank rows, its header, a blank row and its text
+	// rows (1 for a question, 2 for a reply).
+	if last := after[len(after)-1]; !strings.HasSuffix(last, "↓ 22 novas │") {
 		t.Errorf("hint: %q", last)
 	}
 	// Surviving blocks keep their cached layout: only the 4 new blocks
