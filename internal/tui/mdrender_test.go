@@ -74,7 +74,7 @@ func TestMarkdown_HeadingsListsAndNumbered(t *testing.T) {
 	text := "# Progresso\n### Três ###\n####### sete\n- um\n* dois\n+ três\n• quatro\n1. primeiro\n2) segundo\n10. décimo"
 	got := renderMarkdown(text, 40, th)
 	mdEqual(t, got, []string{
-		"► Progresso", "► Três", "####### sete",
+		"► Progresso", "", "› Três", "####### sete",
 		"• um", "• dois", "• três", "• quatro",
 		"1. primeiro", "2. segundo", "10. décimo",
 	})
@@ -120,20 +120,29 @@ func TestMarkdown_InlineBoldItalicCode(t *testing.T) {
 	}
 }
 
-func TestMarkdown_FencedCodeKeptVerbatimAndCut(t *testing.T) {
+func TestMarkdown_FencedCodeKeptVerbatimAndWrapped(t *testing.T) {
 	th := colorTheme(t)
 	text := "texto\n```go\nfunc main() {\n\tif **x** {\n\n}\n```\ndepois\n~~~\nabcdefghijklmnop\n~~~"
 	got := renderMarkdown(text, 20, th)
 	mdEqual(t, got, []string{
-		"texto", "┄┄┄ go", "func main() {", "    if **x** {", "", "}", "┄┄┄", "depois",
-		"┄┄┄", "abcdefghijklmnop", "┄┄┄",
+		"texto", "┌ go", "│ func main() {", "│     if **x** {", "│", "│ }", "└", "depois",
+		"┌", "│ abcdefghijklmnop", "└",
 	})
-	if s := mdFind(t, got, "    if **x** {"); s.st.GetForeground() != th.Muted.GetForeground() || s.st.GetBold() {
-		t.Fatalf("código sem o estilo Muted ou com ênfase")
+	for _, l := range got {
+		for _, s := range l {
+			if s.st.GetBold() {
+				t.Fatalf("código com ênfase: %q", s.text)
+			}
+		}
 	}
-	cut := renderMarkdown("```\nabcdefghijklmnop\n  你好你好你好\n```", 10, th)
-	mdEqual(t, cut, []string{"┄┄┄", "abcdefghi…", "  你好你…", "┄┄┄"})
-	mdCheckWidth(t, cut, 10)
+	long := renderMarkdown("```\nabcdefghijklmnop\n  你好你好你好\n```", 10, th)
+	mdEqual(t, long, []string{"┌", "│ abcdefgh", "│ ijklmnop", "│   你好你", "│   好你好", "└"})
+	mdCheckWidth(t, long, 10)
+	// A long line of text breaks between words, keeping its indentation.
+	text = "```\n  defendo  esta ideia porque ela resolve o problema\n```"
+	wrapped := renderMarkdown(text, 20, th)
+	mdEqual(t, wrapped, []string{"┌", "│   defendo  esta", "│   ideia porque ela", "│   resolve o", "│   problema", "└"})
+	mdCheckWidth(t, wrapped, 20)
 	// a fence-like line with backticks in its info string is inline code
 	mdEqual(t, renderMarkdown("```x``` ok", 20, th), []string{"x ok"})
 }
@@ -213,8 +222,8 @@ func TestMarkdown_PartialStreamingSyntaxIsPlain(t *testing.T) {
 		}
 	}
 	got := renderMarkdown("antes\n```go\nx := 1\ny := **2", 40, th)
-	mdEqual(t, got, []string{"antes", "┄┄┄ go", "x := 1", "y := **2"})
-	if s := mdFind(t, got, "y := **2"); s.st.GetForeground() != th.Muted.GetForeground() {
+	mdEqual(t, got, []string{"antes", "┌ go", "│ x := 1", "│ y := **2"})
+	if s := mdFind(t, got, "2"); s.st.GetForeground() != th.Warn.GetForeground() {
 		t.Fatalf("cerca aberta não renderizada como código")
 	}
 }
@@ -490,5 +499,5 @@ func TestMarkdown_LinksAsTextAndHTMLPlain(t *testing.T) {
 		}
 	}
 	got = renderMarkdown("| coluna longa | outra coluna |", 12, th)
-	mdEqual(t, got, []string{"| coluna lo…"})
+	mdEqual(t, got, []string{"| coluna", "longa |", "outra coluna", "|"})
 }

@@ -151,8 +151,8 @@ func TestIntegration_ChatShowsSavedHistoryBeforeAnyMessage(t *testing.T) {
 		b.hist["alfa"] = append(b.hist["alfa"], textMsg(role, fmt.Sprintf("salva-%03d", i)))
 	}
 	mgr := newRealManager(t, b, orchestrator.Options{}, "alfa")
-	// Tall enough for all 200 messages (each one row plus a blank row).
-	m := sized(t, New(mgr, Options{}), 120, 500)
+	// Tall enough for all 200 messages (five rows each, gaps included).
+	m := sized(t, New(mgr, Options{}), 120, 1400)
 
 	m, cmd := typeLine(m, "/chat alfa")
 	if v := m.View(); !strings.Contains(v, "abrindo alfa…") {

@@ -64,8 +64,8 @@ func TestChat_EnterOpensConversationWithLast200HistoryMessages(t *testing.T) {
 	sn.HistoryLoaded = len(hist)
 	f.snaps["alfa"] = sn
 
-	// Tall enough for all 200 messages (each one row plus a blank row).
-	m := sized(t, New(f, Options{}), 120, 500)
+	// Tall enough for all 200 messages (five rows each, gaps included).
+	m := sized(t, New(f, Options{}), 120, 1400)
 	m = openChat(t, m)
 	v := m.View()
 	// 301 messages: the last 200 are msg-101..msg-299 plus the tool result.
