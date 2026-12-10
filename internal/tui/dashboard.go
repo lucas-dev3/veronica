@@ -655,10 +655,11 @@ func (m *model) box(titles [2]string, w, h int, rows []string) []string {
 // cw. want is the width of the widest role tag, 0 when no agent has a role.
 // The state takes its longest word ("✗ com falha"), the activity (spinner
 // and last tool) 9 to 14 cells, the role what its tags need up to 30% of
-// the free cells (and 22), and the task the rest. Without roles, or when
+// the free cells (and 22; with wide, when the table has the whole row, 40%
+// and 48), and the task the rest. Without roles, or when
 // the table is too narrow, there is no role column; a narrower table shows
 // only the names.
-func tableCols(cw, want int) [6]int {
+func tableCols(cw, want int, wide bool) [6]int {
 	cw = max(0, cw)
 	stateW, timeW := 11, 6
 	if cw < 45 {
@@ -675,7 +676,11 @@ func tableCols(cw, want int) [6]int {
 	}
 	f-- // the gap of the role column
 	nameW := f * 26 / 100
-	roleW := min(max(want, 6), f*30/100, 22) // 6: "função"
+	share, most := 30, 22
+	if wide {
+		share, most = 40, 48
+	}
+	roleW := min(max(want, 6), f*share/100, most) // 6: "função"
 	return [6]int{nameW, roleW, stateW, f - nameW - roleW - actW, timeW, actW}
 }
 
@@ -802,7 +807,7 @@ func (m *model) treeWindow(vis []int, room int) int {
 // with tree connectors; a collapsed group shows only its header.
 func (m *model) dashTable(w, h int) []string {
 	n, cw := max(0, h-2), max(0, w-3)
-	cols := tableCols(cw, m.roleWant(cw))
+	cols := tableCols(cw, m.roleWant(cw), m.dashOff)
 	plain := lipgloss.NewStyle()
 	rows := make([]string, 0, n)
 	hd := m.th.Header
