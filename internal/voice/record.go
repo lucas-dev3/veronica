@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -23,6 +24,9 @@ type Recording interface {
 	// Phrases gives the file of each phrase as the speaker pauses, to give
 	// to Transcribe. It closes after the last one.
 	Phrases() <-chan string
+	// Draft is the file of the phrase still being said, to give to
+	// TranscribeDraft; false when there is nothing new to read.
+	Draft() (string, bool)
 	// Done closes when the recorder has exited, by itself (the time limit or
 	// a failure) or after Stop or Cancel.
 	Done() <-chan struct{}
@@ -73,7 +77,7 @@ func (s *Service) Start() (Recording, error) {
 		defer s.jobs.Done()
 		err := r.cmd.Wait() // after it, nothing else writes to split
 		close(r.done)
-		r.split.flush()
+		r.split.end()
 		r.err = r.failure(err)
 		close(r.phrases)
 	}()
@@ -101,10 +105,23 @@ func (r *recording) failure(err error) error {
 
 // save writes a phrase to a private temporary file and hands it over.
 func (r *recording) save(pcm []byte) {
-	dir, err := os.MkdirTemp("", "veronica-voz-")
+	path, err := r.write(pcm)
 	if err != nil {
 		r.saveErr = err
 		return
+	}
+	select {
+	case r.phrases <- path:
+	default:
+		r.s.drop(filepath.Dir(path))
+	}
+}
+
+// write puts pcm in a private temporary file.
+func (r *recording) write(pcm []byte) (string, error) {
+	dir, err := os.MkdirTemp("", "veronica-voz-")
+	if err != nil {
+		return "", err
 	}
 	r.s.run.Lock()
 	if r.s.temps == nil {
@@ -114,15 +131,22 @@ func (r *recording) save(pcm []byte) {
 	r.s.run.Unlock()
 	path := filepath.Join(dir, "fala.wav")
 	if err := os.WriteFile(path, wav(pcm), 0o600); err != nil {
-		r.saveErr = err
 		r.s.drop(dir)
-		return
+		return "", err
 	}
-	select {
-	case r.phrases <- path:
-	default:
-		r.s.drop(dir)
+	return path, nil
+}
+
+func (r *recording) Draft() (string, bool) {
+	if r.stopped.Load() {
+		return "", false
 	}
+	pcm, ok := r.split.draft(func() bool { return len(r.phrases) > 0 })
+	if !ok {
+		return "", false
+	}
+	path, err := r.write(pcm)
+	return path, err == nil
 }
 
 func (r *recording) Phrases() <-chan string { return r.phrases }
@@ -170,6 +194,42 @@ func (s *Service) drop(dir string) {
 // Transcribe turns the recording into one line of text, "" when nothing was
 // said. The recording is removed, whatever happens.
 func (s *Service) Transcribe(ctx context.Context, wav string) (string, error) {
+	return s.transcribe(ctx, wav, false)
+}
+
+// TranscribeDraft is Transcribe for the text shown while the phrase is still
+// being said: with the base model, when downloaded and smaller than the
+// chosen one, since speed matters more than accuracy there.
+func (s *Service) TranscribeDraft(ctx context.Context, wav string) (string, error) {
+	return s.transcribe(ctx, wav, true)
+}
+
+// audioContext is the audio context (-ac) for a WAV file of size bytes:
+// whisper looks only at as much audio as there is, which is several times
+// faster than its fixed 30 s. It has 50 units per second and 1500 in all.
+// Too little makes it repeat itself, hence the margin and the floor.
+func audioContext(size int64) int {
+	return int(min(max((size-44)/(rate*2/50)+256, 384), 1500))
+}
+
+// threads is how many whisper runs on; its own default is 4.
+func threads() int { return min(runtime.NumCPU(), 8) }
+
+// draftModel is the model of the drafts, given the chosen one.
+func (s *Service) draftModel(chosen string) string {
+	base, ok := s.model("base")
+	if !ok {
+		return chosen
+	}
+	b, err := os.Stat(s.path(base))
+	c, cerr := os.Stat(chosen)
+	if err != nil || cerr != nil || !isFile(s.path(base)) || b.Size() >= c.Size() {
+		return chosen
+	}
+	return s.path(base)
+}
+
+func (s *Service) transcribe(ctx context.Context, wav string, draft bool) (string, error) {
 	defer s.drop(filepath.Dir(wav))
 	ctx, done, err := s.job(ctx)
 	if err != nil {
@@ -180,7 +240,15 @@ func (s *Service) Transcribe(ctx context.Context, wav string) (string, error) {
 	if m := st.Missing(); st.Transcriber == "" || st.ModelPath == "" {
 		return "", errors.New(m)
 	}
-	cmd := exec.CommandContext(ctx, st.Transcriber, "-m", st.ModelPath, "-f", wav, "-l", st.Language, "-nt", "-np")
+	model := st.ModelPath
+	if draft {
+		model = s.draftModel(model)
+	}
+	args := []string{"-m", model, "-f", wav, "-l", st.Language, "-nt", "-np", "-t", fmt.Sprint(threads())}
+	if fi, err := os.Stat(wav); err == nil {
+		args = append(args, "-ac", fmt.Sprint(audioContext(fi.Size())))
+	}
+	cmd := exec.CommandContext(ctx, st.Transcriber, args...)
 	var out strings.Builder
 	var stderr tail
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = &out, &stderr, time.Second

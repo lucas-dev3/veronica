@@ -63,7 +63,7 @@ var commandSpecs = []commandSpec{
 	{"providers", "/providers", "gerencia as contas de provedores", argNone},
 	{"usage", "/usage", "mostra limites e uso por conta", argNone},
 	{"mcp", "/mcp", "gerencia os servidores MCP", argNone},
-	{"voice", "/voice", "prepara o ditado por voz (Ctrl+R na conversa)", argNone},
+	{"voice", "/voice", "prepara o ditado por voz (segure espaço na conversa)", argNone},
 	{"sound", "/sound", "liga ou desliga o som de término", argNone},
 	{"move", "/move <agente> <espaço|->", "move o agente para o espaço (- = solto)", argAgentAndSpace},
 	{"runs", "/runs", "mostra as execuções recentes", argNone},

@@ -137,7 +137,8 @@ type Options struct {
 	// MCP manages the external MCP servers of the /mcp page. Nil means
 	// /mcp is unavailable.
 	MCP MCPManager
-	// Voice is the local dictation (Ctrl+R in a conversation, /voice). Nil
+	// Voice is the local dictation (holding space or Ctrl+R in a conversation,
+	// /voice). Nil
 	// means it is unavailable.
 	Voice Voice
 	// NoAnimation keeps the mascot still on its first idle frame and never
@@ -562,6 +563,7 @@ type model struct {
 	flowBack       pane
 	confirmFlowDel string
 	dict           dictation      // see dictate.go
+	hold           spaceHold      // see hold.go
 	vp             voicePageState // see voice_page.go
 	// asks is the progress on each agent's pending question (ask.go).
 	asks map[string]*askState
@@ -840,6 +842,8 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case dictPhraseMsg:
 		return m, m.dictPhrase(msg)
+	case holdReleaseMsg:
+		return m, m.holdRelease(msg)
 	case dictEndMsg:
 		m.dictEnd(msg)
 		return m, nil
@@ -1123,6 +1127,9 @@ func (m *model) handleKey(k tea.KeyMsg) tea.Cmd {
 			m.input = append(m.input[:cur-1], m.input[cur:]...)
 		}
 	case tea.KeySpace:
+		if m.mode == modeChat && m.opts.Voice != nil {
+			return m.spaceKey()
+		}
 		m.insert([]rune{' '})
 	case tea.KeyRunes:
 		m.insert(k.Runes)

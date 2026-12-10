@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -24,12 +25,16 @@ type Voice interface {
 	Download(ctx context.Context, id string, progress func(done, total int64)) error
 	Start() (voice.Recording, error)
 	Transcribe(ctx context.Context, wav string) (string, error)
+	TranscribeDraft(ctx context.Context, wav string) (string, error)
 }
 
 const voiceUnavailable = "o ditado por voz não está disponível nesta tela"
 
 // transcribeTimeout bounds one transcription.
 const transcribeTimeout = 5 * time.Minute
+
+// draftEvery is how often the phrase being said is looked at.
+const draftEvery = 300 * time.Millisecond
 
 // dictation is the one of the open conversation: the microphone is open and
 // phrases arrive, or it is closed and the last ones are being transcribed.
@@ -41,7 +46,15 @@ type dictation struct {
 	cancel context.CancelFunc
 	closed bool // the microphone is closed
 	heard  bool // some text arrived
+	byHold bool // the space bar is held: releasing it stops
 	start  time.Time
+
+	// The draft of the phrase being said, as it is in the message at
+	// draftAt. edited: the user changed it, so the rest of that phrase is
+	// not written.
+	draft   []rune
+	draftAt int
+	edited  bool
 }
 
 // recording reports that the microphone is open.
@@ -51,9 +64,10 @@ type (
 	dictDoneMsg   struct{ gen int } // the recorder exited
 	dictTickMsg   struct{ gen int }
 	dictPhraseMsg struct {
-		gen  int
-		text string
-		err  error
+		gen   int
+		text  string
+		err   error
+		draft bool // of a phrase still being said
 	}
 	dictEndMsg struct { // the last phrase was delivered
 		gen int
@@ -91,19 +105,39 @@ func (m *model) dictStart() tea.Cmd {
 	})
 }
 
-// dictNext waits for the next phrase and transcribes it, off Update. One at
-// a time, so the text arrives in the order it was said.
+// dictNext waits for the next phrase, or for something new in the one
+// being said, and transcribes it, off Update. One at a time, so the text
+// arrives in the order it was said.
 func (m *model) dictNext() tea.Cmd {
 	v, rec, gen, parent := m.opts.Voice, m.dict.rec, m.dict.gen, m.dict.ctx
 	return func() tea.Msg {
-		wav, ok := <-rec.Phrases()
-		if !ok {
-			return dictEndMsg{gen: gen, err: rec.Err()}
+		look := time.NewTicker(draftEvery)
+		defer look.Stop()
+		for {
+			var wav string
+			var draft, ok bool
+			select {
+			case wav, ok = <-rec.Phrases():
+				if !ok {
+					return dictEndMsg{gen: gen, err: rec.Err()}
+				}
+			case <-look.C:
+				if wav, ok = rec.Draft(); !ok {
+					continue
+				}
+				draft = true
+			case <-parent.Done():
+				return nil
+			}
+			transcribe := v.Transcribe
+			if draft {
+				transcribe = v.TranscribeDraft
+			}
+			ctx, cancel := context.WithTimeout(parent, transcribeTimeout)
+			defer cancel()
+			text, err := transcribe(ctx, wav)
+			return dictPhraseMsg{gen: gen, text: text, err: err, draft: draft}
 		}
-		ctx, cancel := context.WithTimeout(parent, transcribeTimeout)
-		defer cancel()
-		text, err := v.Transcribe(ctx, wav)
-		return dictPhraseMsg{gen: gen, text: text, err: err}
 	}
 }
 
@@ -139,6 +173,7 @@ func dictKeys(k tea.KeyMsg) bool {
 func (m *model) dictKey(k tea.KeyMsg) tea.Cmd {
 	switch {
 	case k.Type == tea.KeyEsc || k.Type == tea.KeyCtrlC:
+		m.dictWrite("", false) // the draft goes; finished phrases stay
 		cmd := m.dictCancel()
 		m.setStatus("ditado cancelado", false)
 		return cmd
@@ -150,30 +185,87 @@ func (m *model) dictKey(k tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
-// dictPhrase puts a phrase at the cursor, never sending it, and waits for
-// the next one.
+// dictPhrase writes a phrase, or its draft, never sending it, and waits
+// for what comes next.
 func (m *model) dictPhrase(msg dictPhraseMsg) tea.Cmd {
 	if msg.gen != m.dict.gen || m.dict.agent == "" {
 		return nil
 	}
-	if msg.err != nil {
+	text := strings.TrimSpace(oneLine(msg.text))
+	switch {
+	case msg.draft:
+		// A failed or empty guess changes nothing: the phrase still comes.
+		if msg.err == nil && text != "" {
+			m.dictWrite(text, true)
+		}
+	case msg.err != nil:
 		cmd := m.dictCancel()
 		m.setStatus("ditado: "+oneLine(msg.err.Error()), true)
 		return cmd
-	}
-	if text := strings.TrimSpace(oneLine(msg.text)); text != "" {
-		m.dict.heard = true
-		if cur := m.cursor(); cur > 0 && !unicode.IsSpace(m.input[cur-1]) {
-			text = " " + text
-		}
-		// As typing does: a recalled message that changes is the draft now.
-		if m.recall > 0 && len(m.draft) > 0 {
-			m.older = append([]rune(nil), m.draft...)
-		}
-		m.recall, m.sugSel, m.sugOff = 0, 0, 0
-		m.insert([]rune(text))
+	default:
+		m.dictWrite(text, false)
 	}
 	return m.dictNext()
+}
+
+// dictWrite puts text in place of the draft, or at the cursor when there is
+// none; as a new draft when draft, for good otherwise. A draft the user
+// edited is theirs: nothing more of its phrase is written.
+func (m *model) dictWrite(text string, draft bool) {
+	d := &m.dict
+	if d.edited {
+		d.edited = draft
+		return
+	}
+	n := len(d.draft)
+	at, cur := d.draftAt, m.cursor()
+	if n > 0 && (at+n > len(m.input) || !slices.Equal(m.input[at:at+n], d.draft)) {
+		// Moved by typing before it, or edited.
+		i := strings.LastIndex(string(m.input), string(d.draft))
+		if i < 0 {
+			d.draft, d.edited = nil, draft
+			return
+		}
+		at = len([]rune(string(m.input)[:i]))
+	}
+	d.draft = nil
+	if n == 0 && text == "" {
+		return
+	}
+	// The cursor follows the end of the draft; elsewhere it stays put.
+	follow := n == 0 || cur == at+n
+	if n == 0 {
+		at = cur
+	} else {
+		m.input = slices.Delete(m.input, at, at+n)
+		if cur > at {
+			cur = max(at, cur-n)
+		}
+	}
+	// As typing does: a recalled message that changes is the draft now.
+	if m.recall > 0 && len(m.draft) > 0 {
+		m.older = append([]rune(nil), m.draft...)
+	}
+	m.recall, m.sugSel, m.sugOff = 0, 0, 0
+	m.back = len(m.input) - at
+	if text != "" {
+		d.heard = true
+		if at > 0 && !unicode.IsSpace(m.input[at-1]) {
+			text = " " + text
+		}
+	}
+	before := len(m.input)
+	m.insert([]rune(text))
+	added := len(m.input) - before
+	if draft {
+		d.draft, d.draftAt = slices.Clone(m.input[at:at+added]), at
+	}
+	if !follow {
+		if cur > at {
+			cur += added
+		}
+		m.back = len(m.input) - cur
+	}
 }
 
 // dictEnd closes the dictation after its last phrase.
@@ -200,5 +292,9 @@ func (m *model) dictLine() string {
 		return "transcrevendo… · Esc cancela"
 	}
 	s := int(m.now().Sub(m.dict.start) / time.Second)
-	return fmt.Sprintf("● gravando %d:%02d · Ctrl+R para parar · Esc cancela", s/60, s%60)
+	stop := "Ctrl+R para parar"
+	if m.dict.byHold {
+		stop = "solte o espaço para parar"
+	}
+	return fmt.Sprintf("● gravando %d:%02d · %s · Esc cancela", s/60, s%60, stop)
 }

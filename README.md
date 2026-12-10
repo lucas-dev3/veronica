@@ -216,11 +216,20 @@ Fale em vez de digitar. A transcrição é feita na sua máquina pelo
 
 Na conversa:
 
-- `Ctrl+R` começa a gravar; `Ctrl+R` ou `Enter` param; `Esc` cancela;
-- o texto vai aparecendo **por frases**: a cada pausa o trecho é transcrito
-  enquanto você continua falando (alguns segundos de atraso);
-- ele entra na caixa, no cursor, e **não é enviado**: revise e aperte Enter;
+- **segure a barra de espaço** para gravar e **solte** para parar. A gravação
+  começa depois de cerca de meio segundo: espere o `● gravando` para falar.
+  Um toque continua digitando espaço;
+- `Ctrl+R` também começa e para, sem precisar segurar; `Enter` para e `Esc`
+  cancela;
+- o texto vai aparecendo **enquanto você fala**, como rascunho (1 a 2 segundos
+  de atraso): as palavras podem mudar até a próxima pausa, quando a frase é
+  transcrita de novo, por completo;
+- ele entra na caixa, no cursor, e **não é enviado**: revise e aperte Enter.
+  Se você editar um rascunho, o seu texto fica;
 - cada gravação vai até 2 minutos.
+
+Com o modelo `base` também baixado, ele faz o rascunho (mais rápido) e o
+modelo escolhido faz a frase final.
 
 O idioma padrão é português (`i` na tela `/voice` alterna `pt`, `en`, `auto`).
 Os modelos ficam em `~/.local/share/veronica/models/`. A gravação é um arquivo
