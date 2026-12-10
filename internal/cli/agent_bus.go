@@ -112,7 +112,8 @@ func (b *busImpl) List(from string) ([]agenttools.AgentInfo, int, error) {
 		total++
 		if len(out) < maxListedAgents {
 			out = append(out, agenttools.AgentInfo{Path: s.Path, Space: s.Space,
-				Responsabilidade: s.Responsabilidade, State: string(s.State)})
+				Responsabilidade: s.Responsabilidade, Description: s.Description,
+				State: string(s.State)})
 		}
 	}
 	return out, total, nil

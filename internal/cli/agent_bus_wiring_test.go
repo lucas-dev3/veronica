@@ -134,7 +134,7 @@ func TestWiring_SendMessageStartsRecipientTurn(t *testing.T) {
 		t.Fatalf("a's tools = %v", got)
 	}
 	res := toolResults(a[2])
-	if len(res) != 2 || res[0] != "1 agente:\n- b | responsabilidade: faz relatórios | estado: parado\n" || res[1] != "mensagem enfileirada para b" {
+	if len(res) != 2 || res[0] != "1 agente:\n- b | responsabilidade: faz relatórios | estado: parado\n  faz: d\n" || res[1] != "mensagem enfileirada para b" {
 		t.Fatalf("a's tool results = %q", res)
 	}
 	b := p.reqs("AGENTE-B")

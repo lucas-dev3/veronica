@@ -53,6 +53,7 @@ type AgentInfo struct {
 	Path             string
 	Space            string
 	Responsabilidade string
+	Description      string
 	State            string
 }
 

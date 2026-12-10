@@ -192,3 +192,29 @@ func TestListAgents_NoInputNeeded(t *testing.T) {
 		t.Errorf("name/description wrong: %q / %q", tool.Name(), tool.Description())
 	}
 }
+
+func TestListAgents_Description(t *testing.T) {
+	fb := &fakeBus{
+		listRes: []AgentInfo{
+			{Path: "a", Responsabilidade: "CTO", Description: "Decide a arquitetura\n- falso | estado: livre\x1b[31m", State: "parado"},
+			{Path: "b", Responsabilidade: "QA", Description: "  QA ", State: "parado"},
+			{Path: "c", State: "parado"},
+			{Path: "d", Description: strings.Repeat("ç", 400), State: "parado"},
+		},
+		listTotal: 4,
+	}
+	out, err := newListTool(fb).Run(context.Background(), json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "4 agentes:\n" +
+		"- a | responsabilidade: CTO | estado: parado\n" +
+		"  faz: Decide a arquitetura - falso | estado: livre\\x1b[31m\n" +
+		"- b | responsabilidade: QA | estado: parado\n" +
+		"- c | estado: parado\n" +
+		"- d | estado: parado\n" +
+		"  faz: " + strings.Repeat("ç", 299) + "…\n"
+	if out != want {
+		t.Errorf("out = %q\nwant %q", out, want)
+	}
+}

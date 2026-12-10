@@ -82,7 +82,7 @@ func (*createAgent) Schema() json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{` +
 		`"name":{"type":"string","description":"Nome do agente: letras minúsculas, números e hífen, até 40 caracteres"},` +
 		`"space":{"type":"string","description":"Espaço (existente) onde criar; vazio para agente avulso"},` +
-		`"description":{"type":"string","description":"Descrição curta"},` +
+		`"description":{"type":"string","description":"O que o agente faz e quando chamá-lo (até 300 caracteres aparecem em list_agents)"},` +
 		`"responsabilidade":{"type":"string","description":"Resumo de uma linha do que o agente responde (até 120 caracteres)"},` +
 		`"instructions":{"type":"string","description":"Instruções do agente"},` +
 		`"model":{"type":"string","description":"Modelo, obrigatório: um de list_models, escolhido pela função do agente"},` +
