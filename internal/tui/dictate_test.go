@@ -31,6 +31,7 @@ func newRec() *fakeRec {
 func (r *fakeRec) Done() <-chan struct{}  { return r.done }
 func (r *fakeRec) Phrases() <-chan string { return r.phrases }
 func (r *fakeRec) Err() error             { return r.err }
+func (r *fakeRec) Draft() (string, bool)  { return "", false }
 func (r *fakeRec) say(text string)        { r.phrases <- text }
 
 // end is the recorder exiting, by itself or stopped.
@@ -89,6 +90,10 @@ func (f *fakeVoice) Transcribe(ctx context.Context, wav string) (string, error) 
 		return "", ctx.Err()
 	}
 	return wav, f.err
+}
+
+func (f *fakeVoice) TranscribeDraft(ctx context.Context, wav string) (string, error) {
+	return f.Transcribe(ctx, wav)
 }
 
 // msgs runs cmd and the commands it batches; one that waits is left behind.

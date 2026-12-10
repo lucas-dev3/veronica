@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 	"slices"
+	"sync"
 )
 
 // The splitter cuts the audio of a recording (16 kHz mono, 16 bits little
@@ -22,6 +23,7 @@ const (
 	maxPhrase  = 1000 // 20 s: whisper reads 30 s at a time
 	leadIn     = 15   // 0.3 s kept from before the speech
 	minSpeech  = 8    // 0.16 s: less than this is a click
+	draftStep  = 25   // 0.5 s of new speech is worth a new draft
 
 	// A frame is speech when its level passes noiseFactor times the quietest
 	// of the last noiseSpan frames, within these bounds.
@@ -36,6 +38,9 @@ type splitter struct {
 	emit  func(pcm []byte)
 	total int // bytes written
 
+	mu      sync.Mutex // Write and end against draft
+	drafted int        // voiced when the last draft was taken
+
 	rest   []byte    // less than a frame
 	phrase []byte    // the current one
 	voiced int       // frames of speech in it
@@ -44,6 +49,8 @@ type splitter struct {
 }
 
 func (s *splitter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.total += len(p)
 	s.rest = append(s.rest, p...)
 	for len(s.rest) >= frameBytes {
@@ -87,7 +94,27 @@ func (s *splitter) flush() {
 		end := len(s.phrase) - max(0, s.silent-leadIn)*frameBytes
 		s.emit(slices.Clone(s.phrase[:end]))
 	}
-	s.phrase, s.voiced, s.silent = nil, 0, 0
+	s.phrase, s.voiced, s.silent, s.drafted = nil, 0, 0, 0
+}
+
+// end flushes what is left once nothing else is written.
+func (s *splitter) end() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.flush()
+}
+
+// draft is a copy of the phrase being said, when it has enough speech that
+// the last draft did not. Not while waiting reports a finished phrase not
+// yet taken: its text comes first.
+func (s *splitter) draft(waiting func() bool) ([]byte, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if waiting() || s.voiced-s.drafted < draftStep {
+		return nil, false
+	}
+	s.drafted = s.voiced
+	return slices.Clone(s.phrase), true
 }
 
 // rms is the level of a frame.
