@@ -51,3 +51,18 @@ func TestDashboardSide_SmallScreenExplainsAndChangesNothing(t *testing.T) {
 		t.Fatal("a toggle on a small screen must not hide the column later")
 	}
 }
+
+func TestDashboardSide_ClosedWidensRoleColumn(t *testing.T) {
+	f := panelFake()
+	role := "responsável por conciliar as contas do mês" // 42 cells
+	f.summaries[0].Responsabilidade = role
+	var m tea.Model = dashModel(t, f, Options{}, 160, 50)
+	shown := func() bool { return strings.Contains(strings.Join(plainLines(m), "\n"), role) }
+	if shown() {
+		t.Fatal("with the column open the role should be cut")
+	}
+	m = press1(m, tea.KeyCtrlB)
+	if !shown() {
+		t.Errorf("with the column closed the whole role should fit:\n%s", strings.Join(plainLines(m), "\n"))
+	}
+}

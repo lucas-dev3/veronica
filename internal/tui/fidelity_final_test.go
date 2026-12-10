@@ -213,7 +213,7 @@ func TestTableCols_TaskGetsTheRoomAndSumHolds(t *testing.T) {
 	for _, w := range []int{100, 120, 160, 300} {
 		h := 30
 		cw := computeLayout(w, h).LeftW - 3
-		c := tableCols(cw, 0)
+		c := tableCols(cw, 0, false)
 		if c[2] != 11 {
 			t.Errorf("w=%d: state column %d, want 11", w, c[2])
 		}
@@ -224,14 +224,14 @@ func TestTableCols_TaskGetsTheRoomAndSumHolds(t *testing.T) {
 			t.Errorf("w=%d: task column %d starved (cols %v)", w, c[3], c)
 		}
 	}
-	if c := tableCols(69, 0); c != [6]int{16, 0, 11, 23, 6, 9} {
+	if c := tableCols(69, 0, false); c != [6]int{16, 0, 11, 23, 6, 9} {
 		t.Errorf("120x30 columns without roles %v", c)
 	}
-	if c := tableCols(69, 20); c != [6]int{12, 14, 11, 12, 6, 9} {
+	if c := tableCols(69, 20, false); c != [6]int{12, 14, 11, 12, 6, 9} {
 		t.Errorf("120x30 columns with roles %v", c)
 	}
 	for cw := 0; cw <= 320; cw++ {
-		c := tableCols(cw, cw%30)
+		c := tableCols(cw, cw%30, false)
 		s := 0
 		n := 0
 		for _, x := range c {
