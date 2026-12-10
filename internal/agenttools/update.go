@@ -35,7 +35,7 @@ func (updateAgent) Schema() json.RawMessage {
 		`"agent":{"type":"string","description":"Agente a alterar: caminho espaço/agente ou nome curto sem ambiguidade"},` +
 		`"name":{"type":"string","description":"Novo nome (renomeia)"},` +
 		`"space":{"type":"string","description":"Novo espaço (existente); vazio torna o agente avulso"},` +
-		`"description":{"type":"string","description":"Nova descrição"},` +
+		`"description":{"type":"string","description":"Nova descrição: o que o agente faz e quando chamá-lo (até 300 caracteres aparecem em list_agents)"},` +
 		`"responsabilidade":{"type":"string","description":"Nova responsabilidade (uma linha, até 120 caracteres)"},` +
 		`"instructions":{"type":"string","description":"Novas instruções"},` +
 		`"model":{"type":"string","description":"Novo modelo, um de list_models, escolhido pela função do agente"},` +

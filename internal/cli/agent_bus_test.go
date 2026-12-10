@@ -176,7 +176,7 @@ func summaries(paths ...string) []orchestrator.Summary {
 	var out []orchestrator.Summary
 	for _, p := range paths {
 		sp, name := agentdef.SplitPath(p)
-		out = append(out, orchestrator.Summary{Name: name, Path: p, Space: sp, Responsabilidade: "resp " + name, State: orchestrator.StateIdle})
+		out = append(out, orchestrator.Summary{Name: name, Path: p, Space: sp, Responsabilidade: "resp " + name, Description: "desc " + name, State: orchestrator.StateIdle})
 	}
 	return out
 }
@@ -191,8 +191,8 @@ func TestBusList_OmitsCallerWithFields(t *testing.T) {
 		t.Fatalf("List = %v, %d, %v", items, total, err)
 	}
 	want := []agenttools.AgentInfo{
-		{Path: "acme/a", Space: "acme", Responsabilidade: "resp a", State: "parado"},
-		{Path: "metro/bot", Space: "metro", Responsabilidade: "resp bot", State: "trabalhando"},
+		{Path: "acme/a", Space: "acme", Responsabilidade: "resp a", Description: "desc a", State: "parado"},
+		{Path: "metro/bot", Space: "metro", Responsabilidade: "resp bot", Description: "desc bot", State: "trabalhando"},
 	}
 	if !reflect.DeepEqual(items, want) {
 		t.Fatalf("items = %+v", items)

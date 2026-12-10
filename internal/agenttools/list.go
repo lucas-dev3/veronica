@@ -14,6 +14,9 @@ import (
 // maxListAgents caps the agents list_agents returns.
 const maxListAgents = 100
 
+// maxDescriptionRunes caps each agent's description in list_agents.
+const maxDescriptionRunes = 300
+
 type listAgents struct {
 	self agentdef.Definition
 	bus  Bus
@@ -26,7 +29,7 @@ func newListAgents(self agentdef.Definition, b Bus) tools.Tool {
 func (listAgents) Name() string { return "list_agents" }
 
 func (listAgents) Description() string {
-	return "Lista os outros agentes da Veronica (até 100) com caminho, espaço, responsabilidade e estado. " +
+	return "Lista os outros agentes da Veronica (até 100) com caminho, espaço, responsabilidade, estado e o que cada um faz. " +
 		"Use para descobrir o destino de send_message. Você não aparece na lista."
 }
 
@@ -73,10 +76,17 @@ func (t listAgents) Run(ctx context.Context, _ json.RawMessage) (string, error) 
 		if sp := oneLine(a.Space); sp != "" {
 			fmt.Fprintf(&b, " | espaço: %s", sp)
 		}
-		if r := oneLine(a.Responsabilidade); r != "" {
+		r := oneLine(a.Responsabilidade)
+		if r != "" {
 			fmt.Fprintf(&b, " | responsabilidade: %s", r)
 		}
 		fmt.Fprintf(&b, " | estado: %s\n", oneLine(a.State))
+		if d := oneLine(a.Description); d != "" && d != r {
+			if runes := []rune(d); len(runes) > maxDescriptionRunes {
+				d = string(runes[:maxDescriptionRunes-1]) + "…"
+			}
+			fmt.Fprintf(&b, "  faz: %s\n", d)
+		}
 	}
 	return b.String(), nil
 }
