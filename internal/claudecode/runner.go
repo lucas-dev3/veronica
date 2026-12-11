@@ -97,6 +97,22 @@ func NewRunner(o Options) *Runner {
 		controlTimeout: 10 * time.Second, interruptWait: 2 * time.Second, termWait: 2 * time.Second}
 }
 
+// Steers reports whether a message can join a turn that runs
+// (runtime.Hooks.Steer): the installed claude must write a user message back
+// when it reads it, which is how Run knows the turn took the message.
+func (r *Runner) Steers() bool {
+	return hasFlag(r.o.Bin, r.env(), replayFlag)
+}
+
+// env is the environment of the claude process.
+func (r *Runner) env() []string {
+	env := r.o.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	return SanitizedEnv(env)
+}
+
 // SessionID is the Claude Code session id seen in the events ("" before).
 func (r *Runner) SessionID() string {
 	r.mu.Lock()
@@ -127,6 +143,7 @@ type line struct {
 }
 
 type proc struct {
+	replays  bool // started with --replay-user-messages: a turn can take a message
 	cmd      *exec.Cmd
 	stdin    io.WriteCloser
 	lines    chan line
@@ -224,16 +241,15 @@ func (r *Runner) start(def agentdef.Definition) (*proc, error) {
 		}
 	}
 
-	env := r.o.Env
-	if env == nil {
-		env = os.Environ()
-	}
-	env = SanitizedEnv(env)
+	env := r.env()
 	args := r.args(def, cfg, resume, p.freshID)
 	// Without this a resumed conversation keeps the system prompt recorded on
 	// its first turn, and edits to the agent are ignored.
 	if hasSnapshotFlag(r.o.Bin, env) {
-		args = append(args, "--system-prompt-snapshot", "off")
+		args = append(args, snapshotFlag, "off")
+	}
+	if p.replays = hasFlag(r.o.Bin, env, replayFlag); p.replays {
+		args = append(args, replayFlag)
 	}
 	cmd := exec.Command(r.o.Bin, args...)
 	cmd.Dir = first(r.o.Workdir, def.Workdir)
@@ -627,8 +643,37 @@ func (r *Runner) turn(ctx context.Context, p *proc, def agentdef.Definition, inp
 	var cancelled bool
 	var interruptDeadline <-chan time.Time
 	done := ctx.Done()
+
+	// A message that arrives for the turn (h.Steer) is written to claude
+	// only while a tool call runs: claude then shows it to the model next to
+	// the tool's result, in this turn. Written while the model writes its
+	// answer, it would start a turn of its own after this one.
+	running := map[string]bool{}  // top-level tool calls without a result
+	unread := map[string]string{} // uuid → text of the steers claude did not read yet
+	var carried llm.Usage         // spent by results that did not end the turn
+	steer := func() error {
+		if !p.replays || h.Steer == nil || cancelled || len(running) == 0 {
+			return nil
+		}
+		for _, text := range h.Steer() {
+			id, err := newUUID()
+			if err != nil {
+				return err
+			}
+			unread[id] = text
+			m := map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": text}}
+			if err := p.send(m); err != nil {
+				return fmt.Errorf("claudecode: could not send the message to claude: %w", err)
+			}
+		}
+		return nil
+	}
 	for {
 		select {
+		case <-h.SteerReady:
+			if err := steer(); err != nil {
+				return abort(err)
+			}
 		case l, ok := <-p.lines:
 			if !ok {
 				if cancelled {
@@ -677,6 +722,15 @@ func (r *Runner) turn(ctx context.Context, p *proc, def agentdef.Definition, inp
 				if cancelled {
 					return produced, joinSave(ctx.Err(), flush(llm.Usage{}))
 				}
+				if len(unread) > 0 && !res.IsError {
+					// The tool ended just before the message got there, and
+					// the model answered without it. claude reads it in a turn
+					// of its own, at once: it is read here as the rest of
+					// this one, so the caller's turn still took the message.
+					carried = addUsage(carried, spent)
+					continue
+				}
+				spent = addUsage(carried, spent)
 				spent.ContextWindow = contextWindow(tu.Windows, first(r.o.Model, def.Model))
 				ferr := flush(spent)
 				if res.IsError {
@@ -690,12 +744,34 @@ func (r *Runner) turn(ctx context.Context, p *proc, def agentdef.Definition, inp
 					}
 				}
 			default:
-				if ev.Type == "assistant" && (len(ev.ParentToolUseID) == 0 || string(ev.ParentToolUseID) == "null") {
+				top := len(ev.ParentToolUseID) == 0 || string(ev.ParentToolUseID) == "null"
+				if ev.Type == "assistant" && top {
 					if n, ok := ev.callContext(); ok {
 						ctxUsed = n
 					}
 				}
+				if text, ok := unread[ev.UUID]; ok && ev.Type == "user" && ev.IsReplay {
+					// claude read the steer: from here it is part of the conversation.
+					delete(unread, ev.UUID)
+					if err := asm.note(text); err != nil {
+						return abort(err)
+					}
+					continue
+				}
+				if m, err := ev.message(); err == nil && top {
+					for _, b := range m.Blocks {
+						switch {
+						case ev.Type == "assistant" && b.Type == "tool_use" && b.ID != "":
+							running[b.ID] = true
+						case ev.Type == "user" && b.Type == "tool_result":
+							delete(running, b.ToolUseID)
+						}
+					}
+				}
 				if err := asm.feed(ev); err != nil {
+					return abort(err)
+				}
+				if err := steer(); err != nil {
 					return abort(err)
 				}
 			}
@@ -714,6 +790,16 @@ func (r *Runner) turn(ctx context.Context, p *proc, def agentdef.Definition, inp
 			return abort(ctx.Err())
 		}
 	}
+}
+
+// addUsage is the sum of the tokens and cost of a and b.
+func addUsage(a, b llm.Usage) llm.Usage {
+	a.InputTokens += b.InputTokens
+	a.OutputTokens += b.OutputTokens
+	a.CacheReadTokens += b.CacheReadTokens
+	a.CacheWriteTokens += b.CacheWriteTokens
+	a.CostUSD += b.CostUSD
+	return a
 }
 
 // joinSave adds the failure to save the turn's final message to err, the

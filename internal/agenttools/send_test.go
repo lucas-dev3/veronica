@@ -251,3 +251,121 @@ func TestSendMessage_ExpectsReplyDefaultsToTrueAndPassesThrough(t *testing.T) {
 		}
 	}
 }
+
+// MSG-66: a list in "to" is one request to several agents, sent with
+// Bus.SendAll; the result says the answers come together.
+func TestSendMessage_ListSendsToAllInOneCall(t *testing.T) {
+	fb := &fakeBus{}
+	turn := TurnInfo{TurnID: 9, Chains: []uint64{3}}
+	out, err := newSendTool(fb).Run(WithTurn(context.Background(), turn),
+		sendInput(t, map[string]any{"to": []string{"qa", " time/ops ", "docs"}, "text": "é seguro publicar?"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []sendAllCall{{From: "time/dev", Refs: []string{"qa", "time/ops", "docs"}, Text: "é seguro publicar?", Turn: turn, ExpectsReply: true}}
+	if !reflect.DeepEqual(fb.sendAllCalls, want) || len(fb.sendCalls) != 0 {
+		t.Fatalf("SendAll calls = %+v (Send %+v), want %+v", fb.sendAllCalls, fb.sendCalls, want)
+	}
+	if out != "mensagem enfileirada para qa, time/ops e docs; as respostas chegam juntas, em um turno só, quando todos terminarem" {
+		t.Fatalf("result = %q", out)
+	}
+}
+
+// MSG-66: a notice to several agents promises no answers.
+func TestSendMessage_ListOfNoticesPromisesNoAnswers(t *testing.T) {
+	fb := &fakeBus{sendAllRes: sentTo([]string{"time/qa", "time/ops"})}
+	out, err := newSendTool(fb).Run(context.Background(),
+		sendInput(t, map[string]any{"to": []string{"qa", "ops"}, "text": "publicado", "expectsReply": false}))
+	if err != nil || out != "mensagem enfileirada para time/qa e time/ops" {
+		t.Fatalf("result = %q, %v", out, err)
+	}
+	if len(fb.sendAllCalls) != 1 || fb.sendAllCalls[0].ExpectsReply {
+		t.Fatalf("SendAll calls = %+v", fb.sendAllCalls)
+	}
+}
+
+// MSG-66: a list of one is the plain send.
+func TestSendMessage_ListOfOneIsAPlainSend(t *testing.T) {
+	fb := &fakeBus{}
+	out, err := newSendTool(fb).Run(context.Background(), sendInput(t, map[string]any{"to": []string{"qa"}, "text": "oi"}))
+	if err != nil || out != "mensagem enfileirada para qa" {
+		t.Fatalf("result = %q, %v", out, err)
+	}
+	if len(fb.sendCalls) != 1 || fb.sendCalls[0].Ref != "qa" || len(fb.sendAllCalls) != 0 {
+		t.Fatalf("Send = %+v, SendAll = %+v", fb.sendCalls, fb.sendAllCalls)
+	}
+}
+
+// MSG-66: bad lists are refused before the Bus.
+func TestSendMessage_BadListsAreRefused(t *testing.T) {
+	many := make([]string, 33)
+	for i := range many {
+		many[i] = "a" + strings.Repeat("x", i)
+	}
+	for _, tc := range []struct {
+		name string
+		to   any
+		want string
+	}{
+		{"empty list", []string{}, `campo obrigatório "to" ausente`},
+		{"blank item", []string{"qa", " "}, "destinatário vazio"},
+		{"repeated", []string{"qa", "ops", "qa"}, "destinatário repetido: qa"},
+		{"self", []string{"qa", "time/dev"}, "a si mesmo"},
+		{"too many", many, "33 destinatários; o limite é 32"},
+		{"wrong type", 7, `"to" deve ser um texto ou uma lista de textos`},
+	} {
+		fb := &fakeBus{}
+		_, err := newSendTool(fb).Run(context.Background(), sendInput(t, map[string]any{"to": tc.to, "text": "oi"}))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
+		}
+		if len(fb.sendCalls)+len(fb.sendAllCalls) != 0 {
+			t.Errorf("%s: the Bus was reached", tc.name)
+		}
+	}
+}
+
+// MSG-66: the schema takes a text or a list, and the description says so.
+func TestSendMessage_SchemaAndDescriptionOfferTheList(t *testing.T) {
+	tool := newSendTool(&fakeBus{})
+	if s := string(tool.Schema()); !json.Valid(tool.Schema()) || !strings.Contains(s, `"anyOf"`) || !strings.Contains(s, `"maxItems":32`) {
+		t.Errorf("schema = %s", s)
+	}
+	for _, want := range []string{"vários agentes", "lista", "chegam juntas"} {
+		if !strings.Contains(tool.Description(), want) {
+			t.Errorf("description misses %q", want)
+		}
+	}
+}
+
+// MSG-66: the result of send_message says when the message will be read:
+// in the turn that runs, or only after it.
+func TestSendMessage_ResultSaysWhenTheMessageIsRead(t *testing.T) {
+	for state, want := range map[SendState]string{
+		SendQueued:     "mensagem enfileirada para time/qa",
+		SendSteered:    "entra no turno em andamento",
+		SendBehindUser: "time/qa está ocupado com um pedido do usuário",
+		SendBehind:     "será lida quando o turno atual dele terminar",
+		SendHeld:       "chega junto com as respostas dos outros agentes",
+	} {
+		fb := &fakeBus{sendRes: SendResult{To: "time/qa", State: state}}
+		out, err := newSendTool(fb).Run(context.Background(), json.RawMessage(`{"to":"qa","text":"oi"}`))
+		if err != nil || !strings.Contains(out, want) {
+			t.Errorf("state %v: %q, %v; want %q", state, out, err, want)
+		}
+	}
+	fb := &fakeBus{sendAllRes: []SendResult{{To: "time/qa", State: SendSteered}, {To: "time/ops", State: SendBehindUser}, {To: "time/docs"}}}
+	out, err := newSendTool(fb).Run(context.Background(), json.RawMessage(`{"to":["qa","ops","docs"],"text":"oi"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"mensagem enfileirada para time/qa, time/ops e time/docs", "time/qa está trabalhando e lê a mensagem no turno em andamento",
+		"time/ops está ocupado com um pedido do usuário"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("result %q misses %q", out, want)
+		}
+	}
+	if strings.Contains(out, "time/docs está") {
+		t.Errorf("result %q says something about a free agent", out)
+	}
+}

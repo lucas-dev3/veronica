@@ -31,6 +31,16 @@ func (b *recBus) Send(_ context.Context, from, ref, text string, _ bool, _ agent
 	b.sends = append(b.sends, from+" -> "+ref+": "+text)
 	return agenttools.SendResult{To: ref}, nil
 }
+func (b *recBus) SendAll(_ context.Context, from string, refs []string, text string, _ bool, _ agenttools.TurnInfo) ([]agenttools.SendResult, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.sends = append(b.sends, from+" -> "+strings.Join(refs, ",")+": "+text)
+	out := make([]agenttools.SendResult, len(refs))
+	for i, r := range refs {
+		out[i] = agenttools.SendResult{To: r}
+	}
+	return out, nil
+}
 func (b *recBus) List(string) ([]agenttools.AgentInfo, int, error) { return nil, 0, nil }
 func (b *recBus) Create(context.Context, string, agentdef.Definition, agenttools.TurnInfo) (string, error) {
 	return "", nil

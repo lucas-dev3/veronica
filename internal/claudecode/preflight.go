@@ -97,15 +97,25 @@ func Version(ctx context.Context, bin string, env []string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// snapshotFlags remembers, per binary, whether its --help lists
-// --system-prompt-snapshot.
-var snapshotFlags sync.Map // bin -> bool
+// replayFlag makes claude write a user message back when it reads it; the
+// Runner needs that to send a message in the middle of a turn.
+const (
+	snapshotFlag = "--system-prompt-snapshot"
+	replayFlag   = "--replay-user-messages"
+)
 
-// hasSnapshotFlag reports whether bin knows --system-prompt-snapshot: an
-// older claude refuses to start with a flag it does not know. A --help that
-// fails counts as no and is asked again next time.
-func hasSnapshotFlag(bin string, env []string) bool {
-	if v, ok := snapshotFlags.Load(bin); ok {
+// helpFlags remembers, per binary, the flags its --help was asked about.
+var helpFlags sync.Map // bin + " " + flag -> bool
+
+// hasSnapshotFlag reports whether bin knows --system-prompt-snapshot.
+func hasSnapshotFlag(bin string, env []string) bool { return hasFlag(bin, env, snapshotFlag) }
+
+// hasFlag reports whether the --help of bin lists flag: an older claude
+// refuses to start with a flag it does not know. A --help that fails counts
+// as no and is asked again next time.
+func hasFlag(bin string, env []string, flag string) bool {
+	key := bin + " " + flag
+	if v, ok := helpFlags.Load(key); ok {
 		return v.(bool)
 	}
 	// Not run: it keeps only MaxStatusOutput bytes, and the help is longer.
@@ -119,8 +129,8 @@ func hasSnapshotFlag(bin string, env []string) bool {
 	if err != nil {
 		return false
 	}
-	has := bytes.Contains(out, []byte("--system-prompt-snapshot"))
-	snapshotFlags.Store(bin, has)
+	has := bytes.Contains(out, []byte(flag))
+	helpFlags.Store(key, has)
 	return has
 }
 

@@ -39,6 +39,15 @@ type Hooks struct {
 	// MCP server that is unavailable, say). The Runtime never calls it: the
 	// runner that set up the turn does.
 	OnNotice func(string)
+	// Steer hands over the messages that arrived for the turn while it runs
+	// (from another agent), each one once, as the text the model reads; nil
+	// when there is none. A runner calls it only at a point where the model
+	// reads the message in this same turn: what Steer returned belongs to
+	// the turn. What it never returned is left to the caller.
+	Steer func() []string
+	// SteerReady gets a signal when Steer has something to hand over, for a
+	// runner that cannot ask at each step. Optional, even with Steer.
+	SteerReady <-chan struct{}
 }
 
 // Runtime is the agent loop. Provider and Registry are required.
@@ -162,6 +171,15 @@ func (r *Runtime) Run(ctx context.Context, def agentdef.Definition, history []ll
 		}
 		if stopErr != nil {
 			return produced, stopErr
+		}
+		// Between the tool results and the next model call: a message that
+		// arrived meanwhile joins the turn, as a user message of its own.
+		if h.Steer != nil {
+			for _, s := range h.Steer() {
+				if err := emit(llm.Message{Role: "user", Blocks: []llm.Block{{Text: s}}}); err != nil {
+					return produced, err
+				}
+			}
 		}
 	}
 }

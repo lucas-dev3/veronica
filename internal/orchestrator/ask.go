@@ -188,7 +188,7 @@ func (m *Manager) discardLocked(a *agent) {
 	a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: "pergunta descartada"})
 	for _, to := range waiting {
 		m.chainSeq++
-		err := m.deliverLocked(Message{From: a.def.Key(), To: to, Text: discardedNote,
+		err := m.replyLocked(Message{From: a.def.Key(), To: to, Text: discardedNote,
 			Chains: []uint64{m.chainSeq}})
 		if err != nil {
 			a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: "aviso a " + to + " não entregue: " + err.Error()})

@@ -87,6 +87,9 @@ func TestAgentToolSummary(t *testing.T) {
 	cases := []struct{ name, in, want string }{
 		{"send_message", `{"to":"matematico","text":"Quanto é 10 + 10?"}`, "enviou uma mensagem a matematico"},
 		{"send_message", `not json`, "enviou uma mensagem a outro agente"},
+		{"send_message", `{"to":["qa","time/ops","docs"],"text":"é seguro?"}`, "enviou uma mensagem a qa, time/ops e docs"},
+		{"send_message", `{"to":["qa"],"text":"oi"}`, "enviou uma mensagem a qa"},
+		{"send_message", `{"to":[],"text":"oi"}`, "enviou uma mensagem a outro agente"},
 		{"list_agents", `{}`, "consultou a lista de agentes"},
 		{"create_agent", `{"name":"novo","instructions":"x"}`, "criou o agente novo"},
 		{"update_agent", `{"agent":"a/b","name":"c"}`, "atualizou o agente a/b"},
