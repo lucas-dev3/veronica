@@ -108,6 +108,35 @@ func (a *agent) gotLocked(msgs ...Message) {
 	}
 }
 
+// restoreGotLocked puts back the requests a read in an earlier run of
+// veronica, oldest first, ahead of what it read since.
+func (a *agent) restoreGotLocked(saved []GotRequest) {
+	if len(saved) == 0 {
+		return
+	}
+	now, order := a.got, a.gotOrder
+	a.got, a.gotOrder = map[string]request{}, nil
+	for _, g := range saved {
+		if g.ID == "" || g.From == "" {
+			continue
+		}
+		if _, ok := a.got[g.ID]; !ok {
+			a.gotOrder = append(a.gotOrder, g.ID)
+		}
+		a.got[g.ID] = request{from: g.From, excerpt: g.Excerpt}
+	}
+	for _, id := range order {
+		if _, ok := a.got[id]; !ok {
+			a.gotOrder = append(a.gotOrder, id)
+		}
+		a.got[id] = now[id]
+	}
+	for len(a.gotOrder) > maxGot {
+		delete(a.got, a.gotOrder[0])
+		a.gotOrder = a.gotOrder[1:]
+	}
+}
+
 // resolveReplyLocked checks the ReplyTo of msg, as its sender gave it (ids
 // only): each must be a request the sender got from the agent it now writes
 // to. It fills in how each request starts.

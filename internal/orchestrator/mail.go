@@ -34,6 +34,16 @@ type mailBox struct {
 	// Held are the answers the agent owes and left for when what it waits
 	// for arrives (held.go).
 	Held []HeldDebt `json:",omitempty"`
+	// Got are the requests the agent read, oldest first: it answers each
+	// by id (replyTo), also after veronica closed and opened.
+	Got []GotRequest `json:",omitempty"`
+}
+
+// GotRequest is a request an agent read, as saved: its id, who sent it and
+// how it starts.
+type GotRequest struct {
+	ID, From string
+	Excerpt  string `json:",omitempty"`
 }
 
 // mailGroup is a group (group.go) as saved.
@@ -62,7 +72,10 @@ func (m *Manager) mailSnapshotLocked() []byte {
 			box.Working = slices.Clone(a.delivered)
 		}
 		box.Held = slices.Clone(a.held)
-		if len(box.Inbox)+len(box.Working)+len(box.Held) > 0 {
+		for _, id := range a.gotOrder {
+			box.Got = append(box.Got, GotRequest{ID: id, From: a.got[id].from, Excerpt: a.got[id].excerpt})
+		}
+		if len(box.Inbox)+len(box.Working)+len(box.Held)+len(box.Got) > 0 {
 			f.Agents[path] = box
 		}
 	}
@@ -241,6 +254,7 @@ func (m *Manager) restoreMailLocked(f *mailFile) {
 			continue
 		}
 		a.held = append(a.held, box.Held...)
+		a.restoreGotLocked(box.Got)
 		if len(back) == 0 {
 			continue
 		}
@@ -276,4 +290,6 @@ func (m *Manager) restoreMailLocked(f *mailFile) {
 const requeueNote = noticeHeaderPrefix + " — não é o usuário]\n" +
 	"A Veronica foi fechada enquanto você trabalhava nas mensagens abaixo, e elas estão sendo entregues de novo. " +
 	"Parte do trabalho pode já estar feita e aparecer na conversa acima: confira antes de refazer, continue de onde parou e responda. " +
+	"Não repita uma ação com efeito fora da conversa (enviar, publicar, pagar, apagar) sem confirmar que ela não foi feita; " +
+	"se não der para confirmar, responda parcial a quem pediu, diga o que pode já ter sido feito e deixe a decisão com ele. " +
 	"Elas não serão entregues outra vez."
