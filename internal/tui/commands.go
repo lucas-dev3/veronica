@@ -20,6 +20,8 @@ type Command struct {
 	Agent string // agent argument (short name or path), when the command takes one
 	Rest  string // free text after the agent (the task of /run; the space of /move, "" = loose; the raw inputs of /flow run, see parseFlowInputs)
 	Flow  string // flow argument of the /flow commands, when given
+	// Channel is the channel of /channel. Rest is "-" for "/lead -".
+	Channel string
 }
 
 // argKind describes the arguments a command accepts.
@@ -37,6 +39,7 @@ const (
 	argFlowAndInputs                // a flow, then entrada=valor pairs (/flow run)
 	argSpace                        // exactly one space path
 	argSpaceAndName                 // a space path and its new name
+	argChannel                      // exactly one channel
 )
 
 type commandSpec struct {
@@ -75,6 +78,11 @@ var commandSpecs = []commandSpec{
 	{"flow edit", "/flow edit <fluxo>", "edita o fluxo no $EDITOR", argFlow},
 	{"flow stop", "/flow stop [fluxo]", "para a execução aberta do fluxo (sem nome: a da página ou a única aberta)", argOptionalFlow},
 	{"flow delete", "/flow delete <fluxo>", "apaga o fluxo, depois de confirmar", argFlow},
+	{"new channel", "/new channel", "cria um canal: uma sala com vários agentes (formulário)", argNone},
+	{"channel", "/channel <canal>", "abre a sala do canal (ou Enter na linha # do painel)", argChannel},
+	{"add", "/add <agente>", "(na sala de um canal) põe o agente no canal", argAgent},
+	{"remove", "/remove <agente>", "(na sala de um canal) tira o agente do canal", argAgent},
+	{"lead", "/lead <agente|->", "(na sala de um canal) define o líder (- = sem líder)", argAgent},
 	{"update", "/update", "procura uma versão nova e atualiza", argNone},
 	{"help", "/help", "mostra esta ajuda", argNone},
 	{"quit", "/quit", "sai da Veronica", argNone},
@@ -98,6 +106,7 @@ var hiddenInChat = map[string]bool{
 	"chat": true, "run": true, "new": true, "new space": true,
 	"spaces": true, "space edit": true, "space rename": true, "space delete": true, "providers": true, "usage": true, "mcp": true, "voice": true, "sound": true, "update": true, "runs": true,
 	"flows": true, "flow new": true, "flow run": true, "flow show": true, "flow edit": true, "flow stop": true, "flow delete": true,
+	"new channel": true, "channel": true, "add": true, "remove": true, "lead": true,
 }
 
 // chatOnly are the commands that work only inside an agent's conversation, on
@@ -115,7 +124,7 @@ func specsFor(chat bool) []commandSpec {
 	if !chat {
 		var out []commandSpec
 		for _, s := range commandSpecs {
-			if !chatOnly[s.name] {
+			if !chatOnly[s.name] && !roomOnly[s.name] {
 				out = append(out, s)
 			}
 		}
@@ -179,6 +188,15 @@ func ParseCommandIn(line string, chat bool) (Command, error) {
 	if name == "space" {
 		return parseSpaceCommand(args)
 	}
+	if name == "channel" {
+		if !agentdef.ValidName(args) {
+			return Command{}, errors.New("uso: /channel <canal> (para criar: /new channel)")
+		}
+		return Command{Name: name, Channel: args}, nil
+	}
+	if name == "lead" && args == chLeadNone {
+		return Command{Name: name, Rest: chLeadNone}, nil
+	}
 	spec, ok := findSpec(name)
 	if !ok {
 		return Command{}, fmt.Errorf("%w: /%s", ErrUnknownCommand, ui.SafeText(name))
@@ -198,8 +216,10 @@ func ParseCommandIn(line string, chat bool) (Command, error) {
 			return cmd, nil
 		case "space":
 			return Command{Name: "newspace"}, nil
+		case "channel":
+			return Command{Name: "newchannel"}, nil
 		}
-		return Command{}, errors.New("uso: /new ou /new space")
+		return Command{}, errors.New("uso: /new, /new space ou /new channel")
 	case argAgentAndSpace:
 		space, extra := cutSpace(rest)
 		if chat && agent != "" && space == "" && extra == "" {

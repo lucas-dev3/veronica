@@ -89,6 +89,8 @@ Comandos (digite na linha de baixo e dê Enter):
     /move <agente> <espaço|-> move o agente e o histórico para o espaço (- = solto)
     /runs                    mostra as execuções recentes (de todos os agentes, as mais novas primeiro)
     /logs [agente]           mostra os eventos do agente nesta sessão
+    /new channel             cria um canal, uma sala onde você e vários agentes conversam, num formulário (veja "Canais")
+    /channel <canal>         abre a sala do canal; o mesmo que Enter na linha # do painel
     /flows                   lista os fluxos de trabalho e a última execução de cada (veja "Fluxos de trabalho")
     /flow new|run|show|stop|delete
                              cria, executa, mostra, para ou apaga um fluxo
@@ -330,7 +332,59 @@ Risco, leia antes de ligar `gerencia_agentes`: o agente criado ou alterado pode 
 
 O que você vê: a mensagem entregue não aparece no chat do destinatário (o chat mostra a resposta dele); ela aparece em `/logs` e no painel de logs como `de <remetente> ›` seguido do texto. No chat, a chamada de `send_message`, `list_agents`, `create_agent`, `update_agent`, `delete_agent` ou de uma ferramenta de espaço vira uma linha curta (`→ enviou uma mensagem a <agente>`), sem o JSON. O turno que a mensagem iniciou aparece em `/runs` com `de <remetente>`. Chamadas de `send_message`, `list_agents`, `create_agent`, `update_agent` e `delete_agent` vão para o `audit.jsonl` como qualquer outra ferramenta.
 
-Limites honestos: nada disso foi exercitado com o modelo real, nem no modo conta nem no modo API; os testes usam modelos e um `claude` falsos. Canais (sala compartilhada), apagar agentes por ferramenta e caixa de entrada em disco ficaram de fora.
+Limites honestos: nada disso foi exercitado com o modelo real, nem no modo conta nem no modo API; os testes usam modelos e um `claude` falsos. Apagar agentes por ferramenta ficou de fora. A sala compartilhada está em "Canais", logo abaixo.
+
+## Canais
+
+Um canal é uma sala compartilhada: você e vários agentes na mesma conversa, com a transcrição à vista de todos. Serve para trabalho que passa por mais de um papel (quem levanta, quem revisa, quem decide) sem você carregar o texto de um chat para o outro.
+
+Criar: `/new channel` abre um formulário com o nome, a descrição, a lista dos agentes para marcar (Espaço marca, Ctrl+A marca todos), o líder e as instruções da sala. Ctrl+S salva e já abre a sala; Esc cancela.
+
+No painel, cada canal é uma linha marcada com `#` no fim da árvore de agentes, nas mesmas colunas deles: `# vendas` no nome, `canal` na função, o estado (rodando ou pausado), o líder e a descrição na tarefa, e o número de agentes na atividade. As setas chegam nela e Enter abre a sala; `/channel <canal>` faz o mesmo. Não há página de lista.
+
+Dentro da sala, os comandos valem para aquele canal:
+
+    /add <agente>      põe o agente no canal
+    /remove <agente>   tira o agente do canal (se era o líder, o canal fica sem líder)
+    /lead <agente|->   define o líder, que precisa estar no canal (- deixa sem líder)
+    /edit              abre o formulário do canal preenchido: descrição, agentes, líder e instruções
+    /stop              interrompe o trabalho do canal
+    /delete            apaga o canal e a conversa dele, depois de confirmar (s apaga, n cancela)
+
+`/add`, `/remove` e `/lead` só existem dentro da sala. `/edit`, `/stop` e `/delete` sem nome de agente também valem para o canal selecionado no painel. O nome do canal não muda depois de criado.
+
+Na sala, o que você escreve vai para a transcrição e alguém responde. Quem:
+
+- **`@nome` no começo da mensagem** vai direto para esse membro. Vários nomes (`@ana @ben …`) dão a cada um a sua tarefa, e cada um é avisado de quem mais responde. `@todos` (ou `@everyone`) aciona todos os membros.
+- **Canal com um só membro**: é ele.
+- **Sem `@`**: o líder escolhe. É uma chamada à parte do modelo do líder, sem ferramentas e sem histórico, que só devolve os nomes; a escolha aparece na sala ("chefe encaminhou o pedido a analista") para você corrigir se foi errada. Cumprimento, pedido pouco claro ou fora da área de todos fica com o próprio líder, sem aviso. Resposta inválida do modelo também fica com o líder: um pedido nunca é espalhado para todo mundo por engano.
+- **Canal sem líder** só atende mensagem com `@`; a sala diz isso.
+
+Citar o nome de um membro no meio do texto não aciona ninguém, nem na sua mensagem nem na de um agente.
+
+O texto final do turno de um membro é a resposta dele na sala. Dentro da sala os membros têm ferramentas próprias (elas não existem no chat direto):
+
+- `channel_assign` dá uma parte do trabalho a outro membro, com a tarefa e o resultado esperado. Quem pediu continua dono do pedido: espera, recebe o resultado em mais um turno e só então responde a você.
+- `channel_transfer` passa a tarefa inteira; o novo dono responde.
+- `channel_reply` faz uma pergunta curta sobre uma mensagem de outro membro, que tem um turno só para responder (nesse turno ele não dá trabalho a ninguém).
+- `channel_result` publica o resultado antes do fim do turno, uma vez.
+- `channel_history` lê mensagens antigas da sala.
+
+Com cada tarefa o membro recebe o que a sala disse desde a última leitura dele (até 30 mensagens; o resto ele busca com `channel_history`), uma vez só.
+
+Limites, para a sala não correr solta: cada pedido seu permite até 8 subtarefas (somando as que as subtarefas derem) e 2 perguntas entre membros; no máximo 2 subtarefas do canal rodam ao mesmo tempo, as outras esperam a vez; um membro tem um turno por vez em cada canal. No limite a ferramenta recusa e manda o agente escrever o que falta e deixar você decidir. Também é recusado dar trabalho a si mesmo, a quem não é membro e a um membro que já responde ao mesmo pedido por conta própria. Uma subtarefa que falha não prende o pedido: a sala diz quem falhou e o dono continua sem ela.
+
+**Conversa própria por canal.** Cada agente tem, em cada canal, um histórico separado do chat direto dele (no modo conta, uma sessão do Claude Code separada). O que foi dito na sala não aparece no chat direto e vice-versa, e o agente atende a sala e você ao mesmo tempo. Os turnos da sala contam no limite de turnos em paralelo, e o uso vai para `/usage` no nome do agente. Na sala o agente tem as ferramentas dele, as skills e os MCPs; não tem `send_message` e as outras ferramentas de mensagem entre agentes, que são do chat direto.
+
+Arquivos, em `~/.config/veronica/channels/<canal>/`: `channel.yaml` (nome, descrição, instruções, membros, líder; as instruções entram no começo do prompt de cada membro naquela sala), `messages.jsonl` (a transcrição; cada mensagem tem um número, `#12`, que os agentes usam para se referir a ela), `state.json` (até onde cada membro leu) e `sessions/` (a conversa de cada membro no canal). Até 16 membros por canal.
+
+Limites honestos:
+
+- O trabalho em andamento não sobrevive ao fechamento: a transcrição e as conversas ficam, mas tarefas que rodavam ou esperavam são abandonadas (a sala não avisa ao reabrir). Peça de novo.
+- A sala mostra as mensagens e quem trabalha agora, não o texto chegando nem as chamadas de ferramenta de cada membro.
+- Não há rotinas agendadas no canal, memória do canal, imagens, nem envio para um canal a partir de outra conversa. Um agente não cancela uma subtarefa que deu; o `/stop` da sala para tudo.
+- Só uma Veronica por vez deve usar um canal: a segunda só é recusada enquanto a primeira roda um turno do mesmo membro, e as duas escreveriam na mesma transcrição.
+- Com o modelo real (modo conta, haiku) foram exercitados: o líder escolhendo um membro, um membro delegando com `channel_assign` e juntando o resultado, parar o canal e reabrir a Veronica. `channel_transfer`, `channel_reply`, `@todos`, os limites e o modo API só rodaram com modelos falsos.
 
 ## Fluxos de trabalho
 

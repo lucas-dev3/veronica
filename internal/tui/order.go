@@ -74,7 +74,7 @@ func (m *model) siblingKeys(parent string) []string {
 		if r.depth < depth {
 			break
 		}
-		if r.depth != depth {
+		if r.depth != depth || r.channel != "" {
 			continue
 		}
 		if r.agent < 0 {
@@ -107,6 +107,10 @@ func (m *model) reorder(dir int) {
 		return
 	}
 	var parent, cur, name string
+	if _, ch := m.selectedChannel(); ch {
+		m.setStatus("os canais ficam no fim do painel, em ordem de nome", true)
+		return
+	}
 	if m.headerSelected() {
 		var short string
 		parent, short = agentdef.SplitPath(m.selHdr)

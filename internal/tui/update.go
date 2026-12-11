@@ -113,7 +113,7 @@ func (m *model) updateFound(msg updateFoundMsg) {
 // agent list, with nothing typed and nothing waiting for an answer.
 func (m *model) updatePromptFits() bool {
 	return m.mode == modeList && m.pane == paneAgents && len(m.input) == 0 && !m.askSpace && !m.closing &&
-		!m.confirmQuit && m.confirmDel == "" && m.confirmSpaceDel == "" && m.confirmClear == "" && m.confirmFlowDel == ""
+		!m.confirmQuit && m.confirmDel == "" && m.confirmSpaceDel == "" && m.confirmClear == "" && m.confirmFlowDel == "" && m.confirmChanDel == ""
 }
 
 // updateKey takes "s" and "n" on the update page; every other key goes on.

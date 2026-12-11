@@ -824,6 +824,13 @@ func (m *model) dashTable(w, h int) []string {
 	for _, i := range vis[min(off, len(vis)):min(off+room, len(vis))] {
 		tr := m.rows[i]
 		conn := seg{prefixes[i], m.th.Muted}
+		if tr.channel != "" {
+			c := m.channelCells(tr.channel, stateLabels)
+			rows = append(rows, m.renderCells(cols, [6][]seg{
+				{c.name}, m.channelTag(cols[1]), {c.state}, {{joinDot(c.lead, c.about), m.th.Muted}}, nil, {{c.agents, m.th.Muted}},
+			}, i == selRow))
+			continue
+		}
 		if tr.agent < 0 {
 			arrow, label, counts := m.headerText(tr, cw)
 			segs := []seg{conn, {arrow, m.th.Accent}, {label, m.th.Accent.Bold(true)}, {counts, m.th.Muted}}

@@ -551,7 +551,7 @@ func TestHelpFlowCommandsAreOneRow(t *testing.T) {
 			family++
 		}
 	}
-	if family != 7 || len(commandSpecs) != oldRows+family+9 { // +9: /clear, /space …, /usage, /mcp, /voice, /sound and /update, folded into rows
+	if family != 7 || len(commandSpecs) != oldRows+family+9+5 { // +9: /clear, /space …, /usage, /mcp, /voice, /sound and /update, folded into rows; +5: /new channel and /channel (one row, which /runs and /logs made room for by sharing theirs) and the room's /add, /remove and /lead
 		t.Fatalf("flow specs %d of %d", family, len(commandSpecs))
 	}
 	m := flowModel(t, standardFlows(), 80, 24)

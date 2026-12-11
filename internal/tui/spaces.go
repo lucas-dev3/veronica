@@ -28,6 +28,9 @@ type treeRow struct {
 	count int    // header: agents inside, descendants included
 	// header: agents inside (descendants included) working and waiting.
 	working, waiting int
+	// channel names the channel of a channel row, which is selected and
+	// moved over as a header is, with the key "#name"; "" for other rows.
+	channel string
 }
 
 // key is the header key (the space path); "" for an agent.
@@ -314,6 +317,9 @@ func (m *model) setCollapsed(k string, c bool) {
 
 // toggleSelected collapses or expands the selected header.
 func (m *model) toggleSelected() {
+	if _, ch := m.selectedChannel(); ch {
+		return
+	}
 	if m.headerSelected() {
 		m.setCollapsed(m.selHdr, !m.collapsed[m.selHdr])
 	}

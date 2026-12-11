@@ -66,7 +66,7 @@ func TestSuggest_PrefixFilterAndTwoWordCommand(t *testing.T) {
 		"/ru":     {"/run <agente> <tarefa>", "/runs"},
 		"/RU":     {"/run <agente> <tarefa>", "/runs"},
 		"/runs":   {"/runs"},
-		"/new":    {"/new", "/new space"},
+		"/new":    {"/new", "/new space", "/new channel"},
 		"/new s":  {"/new space"},
 		"/new ":   nil, // /new plus a space: what Enter runs is /new
 		"/new  s": nil,

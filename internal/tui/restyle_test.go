@@ -176,7 +176,7 @@ func TestRestyle_SuggestMenuUsesTheme(t *testing.T) {
 	v = m.View()
 	for name, w := range map[string]string{
 		"rule":      th.BoxBorder.Render("── "),
-		"title":     th.Accent.Bold(true).Render("comandos (+22) "),
+		"title":     th.Accent.Bold(true).Render("comandos (+24) "),
 		"selected":  th.Selected.Render(""),
 		"usage":     th.Label.Render("/chat <agente>"),
 		"hint":      th.Muted.Render("abre a conversa com o agente"),
