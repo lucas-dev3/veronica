@@ -54,13 +54,15 @@ func (e FieldError) Error() string { return e.Msg }
 type formKind int
 
 const (
-	formAgent    formKind = iota
-	formProvider          // a new provider account (/providers, a)
-	formRename            // a provider account's label (/providers, e)
-	formModels            // the model switches of an account (/providers, m)
-	formKey               // the API key of an account (/providers, k)
-	formEdit              // an existing agent (/edit)
-	formMCP               // a new MCP server (/mcp, a)
+	formAgent       formKind = iota
+	formProvider             // a new provider account (/providers, a)
+	formRename               // a provider account's label (/providers, e)
+	formModels               // the model switches of an account (/providers, m)
+	formKey                  // the API key of an account (/providers, k)
+	formEdit                 // an existing agent (/edit)
+	formMCP                  // a new MCP server (/mcp, a)
+	formChannel              // a new channel (/new channel)
+	formChannelEdit          // an existing channel (/edit in its room)
 )
 
 // agentForm reports whether forms of kind k hold an agent's fields.
@@ -276,6 +278,8 @@ func (m *model) closeForm() {
 		back = paneProviders
 	} else if m.formKind == formMCP {
 		back = paneMCP
+	} else if m.formKind == formChannelEdit {
+		back = paneChannel
 	}
 	m.form, m.formChoices, m.modelNotes, m.saving = nil, nil, nil, false
 	m.provModelsWas, m.provModelsStale = nil, false
@@ -285,6 +289,9 @@ func (m *model) closeForm() {
 // selectionSpace is the space of the selected agent or header ("" when
 // loose or nothing is selected).
 func (m *model) selectionSpace() string {
+	if _, ch := m.selectedChannel(); ch {
+		return ""
+	}
 	if m.headerSelected() {
 		return m.selHdr
 	}
@@ -332,6 +339,9 @@ func (m *model) submitForm() tea.Cmd {
 	if kind == formMCP {
 		return m.submitMCPForm(vals)
 	}
+	if kind == formChannel || kind == formChannelEdit {
+		return m.submitChannelForm(vals)
+	}
 	create, choices, keptMCP := m.opts.CreateAgent, m.formChoices, m.formMCP
 	var savedPath string // where an /edit save left the agent
 	if kind == formEdit {
@@ -361,6 +371,10 @@ func (m *model) submitForm() tea.Cmd {
 
 func (m *model) formTitle() string {
 	switch m.formKind {
+	case formChannel:
+		return channelFormTitle
+	case formChannelEdit:
+		return channelEditTitle + " · " + channelMark + oneLine(m.chanEdit)
 	case formMCP:
 		switch {
 		case m.mcpForm == mcpFormGrafana:

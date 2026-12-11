@@ -64,6 +64,8 @@ func openScreen(ctx context.Context, d Deps) (code int) {
 	mgr, agents, closeAudit := screenManager(d, bd)
 	// The flows run their steps on mgr; the generator's completer gets bd.
 	flows, engine := screenFlows(bd, mgr, agents)
+	// The channels run their members' turns on mgr too.
+	channels := screenChannels(bd, mgr)
 	var quitErr error // Close error of /quit, shown only on the lost last frame
 	defer func() {
 		closeCtx, cancel := context.WithTimeout(context.Background(), tuiCloseTimeout)
@@ -71,6 +73,11 @@ func openScreen(ctx context.Context, d Deps) (code int) {
 		// The flow runs stop first, so no step still runs against a
 		// closing Manager; their history lines are written here.
 		flowErr := closeFlows(closeCtx, engine)
+		if channels != nil {
+			if err := channels.Close(closeCtx); err != nil && flowErr == nil {
+				flowErr = fmt.Errorf("encerrando os canais: %w", err)
+			}
+		}
 		closeErr := mgr.Close(closeCtx) // nil when /quit already closed it
 		auditErr := closeAudit()
 		held.flushTo(d.Err)
@@ -103,6 +110,10 @@ func openScreen(ctx context.Context, d Deps) (code int) {
 	opts.DeleteSpace = screenDeleteSpace(d)
 	opts.EditSpace = screenEditSpace(d)
 	opts.EditFlow = screenEditFlow(d)
+	if channels != nil {
+		// Assigned only when set: a nil *channel.Service inside the interface would not be nil.
+		opts.Channels = channels
+	}
 	opts.ClaudeProcs = claudeProcs(mgr)
 	opts.Spaces = agents.Spaces // cached by the Manager's Refresh, no disk read
 	// A login on /mcp ends with the screen, before main waits for the

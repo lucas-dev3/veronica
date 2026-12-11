@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/lucas-dev3/veronica/internal/agentdef"
+	"github.com/lucas-dev3/veronica/internal/channel"
 	"github.com/lucas-dev3/veronica/internal/llm"
 	"github.com/lucas-dev3/veronica/internal/orchestrator"
 	"github.com/lucas-dev3/veronica/internal/providers"
@@ -122,6 +123,9 @@ type Options struct {
 	RenameSpace func(path, newName string) (newPath string, err error)
 	DeleteSpace func(path string) error
 	EditFlow    func(name string) (EditSession, error)
+	// Channels serves the channels: the # rows of the panel, their rooms
+	// and their form. Nil means they are unavailable.
+	Channels ChannelAPI
 	// Spaces lists the spaces with their descriptions; it is read on every
 	// reload of the list (not per frame). Nil means the tree is derived
 	// from the agents' spaces only, without empty spaces or descriptions.
@@ -199,6 +203,7 @@ const (
 	paneMCP                   // /mcp: the external MCP servers
 	paneVoice                 // /voice: the dictation
 	paneUpdate                // /update, or the question about a new version
+	paneChannel               // the room of one channel (chanName)
 )
 
 // CloseErr returns the error of Orchestrator.Close run by /quit, if any.
@@ -354,6 +359,7 @@ func Release(m tea.Model) {
 func (m *model) release() {
 	m.sub.release()
 	m.flowSub.release()
+	m.chanSub.release()
 	m.cancelFlowCtx()
 }
 
@@ -460,6 +466,7 @@ type model struct {
 	formChoices     map[string]providers.ModelChoice
 	editPath        string            // the agent the formEdit form changes
 	helpChat        bool              // /help was asked inside a conversation
+	helpRoom        bool              // /help was asked inside a channel's room
 	back            int               // runes to the right of the prompt cursor
 	order           Order             // the user's order of the tree
 	askSpace        bool              // /new space waits for the name in the input
@@ -562,6 +569,19 @@ type model struct {
 	flowSeenAsk    string // "run/path" of the approval the run page last selected
 	flowBack       pane
 	confirmFlowDel string
+
+	// The channels (Options.Channels): the subscription, the copies View
+	// draws from (their rows close the panel's tree), the room shown and
+	// how far up it is scrolled, the channel the open form edits, and the
+	// channel whose delete awaits an answer.
+	chanSub        *subscription
+	chanList       []channel.Summary
+	chanName       string
+	chanView       channel.View
+	chanOK         bool
+	chanScroll     int
+	chanEdit       string
+	confirmChanDel string
 	dict           dictation      // see dictate.go
 	hold           spaceHold      // see hold.go
 	vp             voicePageState // see voice_page.go
@@ -618,6 +638,7 @@ func New(o Orchestrator, opts Options) tea.Model {
 	if opts.Clock != nil {
 		m.now = opts.Clock
 	}
+	m.subscribeChannels() // before the first reload, which lays their rows
 	m.reload()
 	m.subscribeFlows()
 	if opts.Sound != nil {
@@ -632,7 +653,7 @@ func New(o Orchestrator, opts Options) tea.Model {
 
 // Init starts waiting for orchestrator and flow changes.
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.waitChange(), m.armTick(), m.waitFlows(), m.armStatus(), m.autoUpdateCheck())
+	return tea.Batch(m.waitChange(), m.armTick(), m.waitFlows(), m.waitChannels(), m.armStatus(), m.autoUpdateCheck())
 }
 
 // waitChange blocks on the subscription channel and re-arms on every
@@ -861,6 +882,18 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case soundDoneMsg:
 		m.soundDone(msg)
 		return m, nil
+	case channelsChangedMsg:
+		m.refreshChannels()
+		if m.mode != modeForm {
+			m.reload() // the # rows of the panel
+		}
+		return m, m.waitChannels()
+	case channelFormMsg:
+		m.channelFormDone(msg)
+		return m, nil
+	case channelDeletedMsg:
+		m.channelDeleted(msg)
+		return m, nil
 	case flowDeletedMsg:
 		m.flowDeleted(msg)
 		return m, nil
@@ -903,7 +936,7 @@ func (m *model) wheel(msg tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if m.closing || m.confirmQuit || m.confirmDel != "" || m.confirmSpaceDel != "" ||
-		m.confirmClear != "" || m.confirmFlowDel != "" {
+		m.confirmClear != "" || m.confirmFlowDel != "" || m.confirmChanDel != "" {
 		return nil
 	}
 	if m.mode == modeChat {
@@ -953,12 +986,16 @@ func (m *model) handleKey(k tea.KeyMsg) tea.Cmd {
 		return m.answerSpaceDelete(k)
 	case m.confirmClear != "":
 		return m.answerClear(k)
+	case m.confirmChanDel != "":
+		return m.answerChannelDelete(k)
 	case m.confirmFlowDel != "":
 		return m.answerFlowDelete(k)
 	case m.dict.agent != "" && dictKeys(k):
 		return m.dictKey(k)
 	case m.mode == modeList && m.pane == paneFlowNew && m.opts.Flows != nil:
 		return m.flowNewKey(k)
+	case m.mode == modeList && m.pane == paneChannel && m.opts.Channels != nil && m.channelRoomKey(k):
+		return nil
 	case m.mode == modeList && m.pane == paneFlowRun && k.Type == tea.KeyCtrlC && m.opts.Flows != nil:
 		// On the run page Ctrl+C stops the run shown; it never quits.
 		m.stopFlow(m.flowRunID)
@@ -1097,9 +1134,16 @@ func (m *model) handleKey(k tea.KeyMsg) tea.Cmd {
 				return m.askTyped(p, s, message(line))
 			}
 			return m.send(message(line))
+		case m.mode == modeList && m.pane == paneChannel && trimmed != "" && !strings.HasPrefix(trimmed, "/"):
+			m.channelPost(trimmed)
+			return nil
 		case m.mode == modeList && trimmed == "":
 			// Enter on an empty prompt opens the selected agent, or
 			// collapses/expands the selected header.
+			if name, ok := m.selectedChannel(); ok && m.pane == paneAgents {
+				m.openChannel(name)
+				return nil
+			}
 			if m.headerSelected() {
 				m.toggleSelected()
 				return nil
@@ -1335,6 +1379,13 @@ func (m *model) execute(line string) tea.Cmd {
 		m.setStatus(msg, true)
 		return nil
 	}
+	// Without an agent, /edit, /stop and /delete act on the channel of the
+	// room shown, or on the one selected on the panel.
+	if cmd.Agent == "" && (cmd.Name == "edit" || cmd.Name == "stop" || cmd.Name == "delete") {
+		if name, ok := m.channelTarget(); ok {
+			return m.roomCommand(name, cmd)
+		}
+	}
 	switch cmd.Name {
 	case "":
 		return nil
@@ -1359,7 +1410,7 @@ func (m *model) execute(line string) tea.Cmd {
 		m.setStatus("", false)
 		m.reload()
 	case "help":
-		m.helpChat = m.mode == modeChat
+		m.helpChat, m.helpRoom = m.mode == modeChat, m.inRoom()
 		m.leaveChat()
 		m.pane = paneHelp
 		m.setStatus("", false)
@@ -1418,6 +1469,16 @@ func (m *model) execute(line string) tea.Cmd {
 		return m.spaceCommand(cmd)
 	case "flows", "flow edit", "flow new", "flow run", "flow show", "flow stop", "flow delete":
 		return m.flowCommand(cmd)
+	case "channel":
+		m.openChannelNamed(cmd.Channel)
+	case "newchannel":
+		m.openChannelForm(nil)
+	case "add", "remove", "lead":
+		if !m.inRoom() {
+			m.setStatus(channelNeedsRoom, true)
+			return nil
+		}
+		return m.roomCommand(m.chanName, cmd)
 	case "move":
 		path, ok := m.targetAgent(cmd.Agent)
 		if !ok {
@@ -1589,6 +1650,7 @@ func (m *model) reload() {
 // setList reads the agents and the spaces and lays them out as the tree.
 func (m *model) setList() {
 	m.list, m.rows, m.spaces = buildTreeOrdered(m.o.List(), m.spaceInfos(), m.order)
+	m.rows = append(m.rows, m.channelRows()...)
 }
 
 // selectIndex moves the selection to path when it is listed.

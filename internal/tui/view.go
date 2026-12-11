@@ -115,6 +115,8 @@ func (m *model) pageView(w, h int) []string {
 		out = m.voiceView(w, h)
 	case paneUpdate:
 		out = m.updateView(w, h)
+	case paneChannel:
+		out = m.channelRoomView(w, h)
 	default:
 		out = m.agentsView(w, h)
 	}
@@ -187,6 +189,8 @@ func (m *model) statusLine(w int) string {
 		s = seg{provKeysHint, m.th.Muted}
 	case m.status == "" && m.mode == modeList && m.pane == paneLogs:
 		s = seg{logsKeysHint, m.th.Muted}
+	case m.status == "" && m.mode == modeList && m.pane == paneChannel && m.opts.Channels != nil:
+		s = seg{channelRoomHint, m.th.Muted}
 	case m.status == "" && m.mode == modeList && m.pane == paneFlows && m.opts.Flows != nil:
 		s = seg{flowsKeysHint, m.th.Muted}
 	case m.status == "" && m.mode == modeList && m.pane == paneFlowRun && m.flowRunGraph:
@@ -333,6 +337,14 @@ func (m *model) agentRows(w, visible int) []string {
 		i := vis[k]
 		tr := m.rows[i]
 		indent := strings.Repeat("  ", tr.depth)
+		if tr.channel != "" {
+			c := m.channelCells(tr.channel, narrowStateLabels)
+			out = append(out, line([][]seg{
+				{c.name}, {{joinDot(c.agents, c.about), m.th.Muted}}, {{"canal", m.th.Muted}},
+				{c.state}, {{c.lead, m.th.Muted}}, nil,
+			}, i == sel))
+			continue
+		}
 		if tr.agent < 0 {
 			arrow := "▾ "
 			if m.collapsed[tr.key()] {
@@ -565,6 +577,18 @@ func helpSpecs(specs []commandSpec) []commandSpec {
 	var out []commandSpec
 	folded, spaced := false, false
 	for _, s := range specs {
+		if roomOnly[s.name] || s.name == "channel" {
+			continue // /channel shares the /new channel row; the room's commands are in the room's help
+		}
+		if s.name == "new channel" {
+			s.usage, s.help = "/new channel · /channel <canal>", "cria um canal (sala de agentes); /channel abre a sala, como Enter no #"
+		}
+		// /runs and /logs share a row on the list, so the channels have one.
+		if s.name == "runs" && hasSpec(specs, "logs") {
+			s.usage, s.help = "/runs · /logs [agente]", "execuções recentes; /logs: os eventos desta sessão"
+		} else if s.name == "logs" && hasSpec(specs, "runs") {
+			continue
+		}
 		if s.name == "providers" {
 			s.usage = "/providers|usage|mcp|voice|sound"
 			s.help = "contas; /usage: limites e uso; /mcp; /voice; /sound"
@@ -610,6 +634,9 @@ func hasSpec(specs []commandSpec, name string) bool {
 func (m *model) helpView(w, h int) []string {
 	plain := lipgloss.NewStyle()
 	specs := helpSpecs(specsFor(m.helpChat))
+	if m.helpRoom {
+		specs = roomSpecs
+	}
 	uw, kw := 0, 0
 	for _, s := range specs {
 		uw = max(uw, lipgloss.Width(s.usage))

@@ -41,6 +41,11 @@ func commandSuggestions(input string) []suggestion { return commandSuggestionsIn
 // commandSuggestionsIn is commandSuggestions over the commands of the list
 // page or, with chat, of an agent's conversation.
 func commandSuggestionsIn(input string, chat bool) []suggestion {
+	return commandSuggestionsOf(input, specsFor(chat))
+}
+
+// commandSuggestionsOf is commandSuggestions over specs.
+func commandSuggestionsOf(input string, specs []commandSpec) []suggestion {
 	if !strings.HasPrefix(input, "/") {
 		return nil
 	}
@@ -52,7 +57,7 @@ func commandSuggestionsIn(input string, chat bool) []suggestion {
 		}
 	}
 	var out []suggestion
-	for _, s := range specsFor(chat) {
+	for _, s := range specs {
 		if strings.HasPrefix(s.name, typed) {
 			out = append(out, suggestion{Label: s.usage, Hint: s.help, Insert: "/" + s.name + " "})
 		}
@@ -79,6 +84,12 @@ func (m *model) suggestInput(input string) ([]suggestion, suggestKind, bool) {
 	}
 	if m.mode == modeChat && m.recall > 0 {
 		return nil, sugNone, false // a recalled message: Up and Down walk on
+	}
+	if m.inRoom() { // the room's own commands come first; the others still complete
+		if items := commandSuggestionsOf(input, roomSpecs); len(items) > 0 {
+			_, exact := findSpec(strings.ToLower(strings.TrimSpace(input[1:])))
+			return items, sugCommand, exact
+		}
 	}
 	if items, kind, exact, ok := flowSuggestions(input, m.flowList); ok {
 		return items, kind, exact

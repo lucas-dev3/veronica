@@ -39,7 +39,7 @@ func (m *model) armStatus() tea.Cmd {
 // operation in progress ("…").
 func (m *model) expireStatus(seq int) {
 	pending := m.closing || m.confirmQuit || m.confirmDel != "" || m.confirmSpaceDel != "" ||
-		m.confirmClear != "" || m.confirmFlowDel != "" || m.provConfirm != "" || m.askSpace ||
+		m.confirmClear != "" || m.confirmFlowDel != "" || m.confirmChanDel != "" || m.provConfirm != "" || m.askSpace ||
 		m.mode == modeForm || (m.mode == modeList && m.pane == paneFlowNew) ||
 		strings.HasSuffix(m.status, "…")
 	if seq == m.statusSeq && !pending {
