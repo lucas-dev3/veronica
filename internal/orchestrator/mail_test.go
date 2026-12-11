@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -233,5 +234,56 @@ func TestMail_StoppedMessagesDoNotComeBack(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if inputs, _ := b2.runsOf(t, "x/b"); len(inputs) != 0 {
 		t.Fatalf("x/b ran %q after reopening", inputs)
+	}
+}
+
+// RG-01: the requests an agent read are saved with the mail, so after
+// veronica closes and opens it still answers one by id: the answer reaches
+// the requester tied to its request, not as a loose notice.
+func TestMail_RequestsReadAreAnsweredByIDAfterARestart(t *testing.T) {
+	store := &memMail{}
+	m, b := run(t, store, "x/a", "x/b")
+	if err := m.Deliver(Message{ID: "m1", From: "x/a", To: "x/b", Text: "quanto vendeu em novembro?", ExpectsReply: true, Chains: []uint64{4}}); err != nil {
+		t.Fatal(err)
+	}
+	b.waitStarted(t, "x/b")
+	b.release(t, "x/b", says("vou levantar e te respondo"))
+	b.waitStarted(t, "x/a")
+	b.release(t, "x/a", fakeResult{})
+	waitState(t, m, "x/a", StateDone)
+	quit(t, m)
+	if !strings.Contains(store.text(), `"Got"`) {
+		t.Fatalf("the requests read are not in the mail file:\n%s", store.text())
+	}
+
+	m2, b2 := run(t, store, "x/a", "x/b")
+	if err := m2.Deliver(Message{From: "x/b", To: "x/a", Text: "foram 410", ReplyTo: []Ref{{ID: "m1"}}}); err != nil {
+		t.Fatalf("answer by id after the restart: %v", err)
+	}
+	b2.waitStarted(t, "x/a")
+	in, _ := b2.runsOf(t, "x/a")
+	if !strings.Contains(in[0], `Em resposta ao seu pedido m1 ("quanto vendeu em novembro?")`) || !strings.Contains(in[0], "foram 410") {
+		t.Fatalf("x/a got:\n%s", in[0])
+	}
+	var re *ReplyError
+	if err := m2.Deliver(Message{From: "x/b", To: "x/a", Text: "x", ReplyTo: []Ref{{ID: "m-nada"}}}); !errors.As(err, &re) {
+		t.Fatalf("an id never read: %v", err)
+	}
+	// The table is saved again, with what was read before and after.
+	b2.release(t, "x/a", fakeResult{})
+	waitState(t, m2, "x/a", StateDone)
+	quit(t, m2)
+	if !strings.Contains(store.text(), `"ID":"m1"`) {
+		t.Fatalf("the second save lost the request:\n%s", store.text())
+	}
+}
+
+// RG-02: the note over a request given again after a restart tells the
+// agent not to repeat an action with outside effect it cannot confirm.
+func TestMail_RequeueNoteWarnsAboutRepeatingActions(t *testing.T) {
+	for _, want := range []string{"confira antes de refazer", "Não repita uma ação com efeito fora da conversa", "deixe a decisão com ele"} {
+		if !strings.Contains(requeueNote, want) {
+			t.Errorf("requeueNote misses %q", want)
+		}
 	}
 }
