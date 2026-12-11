@@ -49,6 +49,9 @@ func (m *Manager) Cancel(from, to, id string) (Cancelled, error) {
 		return Cancelled{}, ErrUnknownAgent
 	}
 	res := m.cancelLocked(from, to, id, map[string]bool{from: true})
+	if f, ok := m.agents[from]; ok {
+		m.unwaitLocked(f, to, id) // an answer that waited for this request
+	}
 	m.sweepGroupsLocked() // an agent that no longer owes an answer frees its group
 	m.notifyLocked()
 	return res, nil
@@ -72,7 +75,19 @@ func (m *Manager) cancelLocked(from, to, id string, seen map[string]bool) Cancel
 		}
 		return n
 	}
-	if res.Dropped = count(a.inbox) + count(a.steers); res.Dropped > 0 {
+	// An answer to from that a held for later is no longer owed.
+	for i := range a.held {
+		a.held[i].Requests = slices.DeleteFunc(a.held[i].Requests, func(msg Message) bool {
+			if mine(msg) {
+				res.Dropped++
+				return true
+			}
+			return false
+		})
+	}
+	a.held = slices.DeleteFunc(a.held, func(d HeldDebt) bool { return len(d.Requests) == 0 })
+	if n := count(a.inbox) + count(a.steers); n > 0 {
+		res.Dropped += n
 		a.steers = slices.DeleteFunc(a.steers, mine)
 		m.keepInboxLocked(a, func(msg Message) bool { return !mine(msg) })
 		a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: from + " cancelou um pedido que esperava na fila"})

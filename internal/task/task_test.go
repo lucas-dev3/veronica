@@ -13,6 +13,7 @@ import (
 // fakeRunner runs turns that wait for release and answer with what the
 // test scripted; it records the reports.
 type fakeRunner struct {
+	more    []bool // the "more" of each Report
 	mu      sync.Mutex
 	turns   []string          // "agent|input" of each turn, in start order
 	answers map[string]string // by a piece of the input
@@ -55,9 +56,10 @@ func (f *fakeRunner) Turn(ctx context.Context, agent, dir, system, input string)
 	return "feito", nil
 }
 
-func (f *fakeRunner) Report(agent, label, text string) error {
+func (f *fakeRunner) Report(agent, label, text string, more bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.more = append(f.more, more)
 	if f.repErr != nil {
 		return f.repErr
 	}

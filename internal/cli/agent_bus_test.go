@@ -528,3 +528,5 @@ func TestBusCancel_ResolvesAndReports(t *testing.T) {
 		t.Fatal("unknown agent accepted")
 	}
 }
+
+func (f *fakeBusManager) TaskStarted(string, uint64) {}

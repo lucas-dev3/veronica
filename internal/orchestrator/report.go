@@ -8,7 +8,11 @@ package orchestrator
 // so a result is not lost to a full inbox; reports that wait together are
 // read in one turn. ErrUnknownAgent, ErrBusy (agent being released or
 // moved) and ErrClosed refuse it.
-func (m *Manager) Report(path, label, text string) error {
+//
+// more says that other work of the agent still runs and will report too:
+// an answer the agent holds for that work (held.go) waits for the last
+// report.
+func (m *Manager) Report(path, label, text string, more bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	a, ok := m.agents[path]
@@ -25,7 +29,7 @@ func (m *Manager) Report(path, label, text string) error {
 	// A chain of its own, as a turn of the user has: Stop cuts what the
 	// turn that reads the report sends.
 	m.chainSeq++
-	a.inbox = append(a.inbox, Message{ID: m.newIDLocked(), From: path, To: path, Text: text, Report: label, Chains: []uint64{m.chainSeq}})
+	a.inbox = append(a.inbox, Message{ID: m.newIDLocked(), From: path, To: path, Text: text, Report: label, More: more, Chains: []uint64{m.chainSeq}})
 	if !a.running && !a.hasPending && !a.inboxQueued && !a.holding() {
 		m.scheduleInboxLocked(a)
 	}

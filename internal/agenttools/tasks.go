@@ -31,7 +31,8 @@ const taskGuidance = "## Tarefas em paralelo\n" +
 	"- Faça você mesmo as partes rápidas. Não abra tarefa para o que este turno precisa logo em seguida, nem para mexer nos mesmos arquivos de outra tarefa: " +
 	"as tarefas usam a mesma pasta de trabalho.\n" +
 	"- Peça no brief um resultado compacto. Depois de abrir as tarefas, diga ao usuário em uma frase o que está rodando e encerre o turno: " +
-	"o relatório de cada uma chega sozinho, como uma nova mensagem. Não espere, não consulte e nunca invente o resultado.\n" +
+	"o relatório de cada uma chega sozinho, como uma nova mensagem. Não espere, não consulte e nunca invente o resultado. " +
+	"Se foi outro agente que pediu o trabalho, a resposta a ele fica em espera até o último relatório: envie a ele o resultado final quando chegar.\n" +
 	"- Ao receber um relatório, junte os resultados e responda ao usuário. Use message_task para continuar uma tarefa e close_task para a que não for mais necessária; " +
 	"deixe abertas as que terminaram. Se o usuário mandar parar ou mudar de ideia, feche as tarefas que abriu para aquele pedido.\n" +
 	"- Tarefa é trabalho seu em paralelo. Para o que depende do acesso ou da área de outro agente, use send_message."
