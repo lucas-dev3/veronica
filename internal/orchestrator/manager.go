@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -877,13 +878,20 @@ func (m *Manager) queueUserLocked(a *agent) {
 	m.queue = slices.Insert(m.queue, i, a)
 }
 
-// Stop cancels the running turn of the agent at path, or drops its waiting
-// message, and drops its inbox. It also cuts the chains of that turn and of
-// those inbox messages: every other agent's turn in one of them is cancelled
-// and its inbox loses the messages of those chains (a queued agent left with
-// nothing returns to idle); later messages of a cut chain are refused.
-// Turns and messages of other chains are untouched. Stopping an agent with no
-// turn, waiting message or inbox is a no-op.
+// Stop cancels the running turn of the agent at path and cuts its chains:
+// every other agent's turn in one of them is cancelled and its inbox loses
+// the messages of those chains (a queued agent left with nothing returns to
+// idle); later messages of a cut chain are refused. Turns and messages of
+// other chains are untouched, and so is what waits in the inbox of the agent
+// for another chain: it is read in the next turn.
+//
+// With no turn running, Stop is about what waits: it drops the waiting
+// message of the user and the whole inbox, and cuts the chains of those
+// inbox messages the same way.
+//
+// An agent whose request is dropped unread is told that no answer comes
+// (droppedLocked). Stopping an agent with no turn, waiting message or inbox
+// is a no-op.
 func (m *Manager) Stop(path string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -919,12 +927,34 @@ func (m *Manager) Stop(path string) error {
 			about[from] = a.unansweredLocked(from)
 		}
 	}
-	for _, msg := range slices.Concat(a.inbox, a.steers) {
+	// What goes of what waits: with a turn running, the messages of its
+	// chains; with none, everything.
+	running := a.running
+	turnCut := maps.Clone(cut)
+	drop := func(msg Message) bool { return !running || anyIn(msg.Chains, turnCut) }
+	var unread []Message // requests of other agents dropped before a read them
+	var back []Message   // messages that waited to join the turn and stay
+	for _, msg := range a.steers {
+		switch {
+		case msg.From == "" || msg.Notice: // the user's, or about the turn: gone with it
+		case drop(msg):
+			unread = append(unread, msg)
+		default:
+			back = append(back, msg)
+		}
+	}
+	for _, msg := range a.inbox {
+		if drop(msg) {
+			unread = append(unread, msg)
+		}
+	}
+	for _, msg := range unread {
 		for _, c := range msg.Chains {
 			cut[c] = true
 		}
 	}
 	a.steers = nil
+	a.inbox = append(back, a.inbox...)
 	switch {
 	case a.running:
 		a.pending, a.hasPending, a.pendingShown = "", false, false
@@ -935,7 +965,7 @@ func (m *Manager) Stop(path string) error {
 		a.state = StateIdle
 		a.task = ""
 	}
-	m.keepInboxLocked(a, nil)
+	m.keepInboxLocked(a, func(msg Message) bool { return !drop(msg) })
 	if len(cut) > 0 {
 		if m.stopped == nil {
 			m.stopped = map[uint64]bool{}
@@ -957,8 +987,43 @@ func (m *Manager) Stop(path string) error {
 	}
 	m.sweepGroupsLocked()
 	m.stoppedLocked(a, asked, about)
+	m.droppedLocked(a, unread, cut)
 	m.notifyLocked()
 	return nil
+}
+
+// droppedLocked tells each agent whose request the user's Stop dropped from
+// what waited for a, before a read it, that no answer comes: otherwise it
+// would tell the user it is waiting, for ever. An agent whose own turn the
+// Stop cancelled (it worked in a cut chain) is not told. The notice goes in
+// a chain of its own: the ones the user cut stay cut.
+func (m *Manager) droppedLocked(a *agent, unread []Message, cut map[uint64]bool) {
+	var order []string
+	about := map[string][]Ref{}
+	for _, msg := range unread {
+		if !msg.ExpectsReply || msg.From == "" || msg.Report != "" {
+			continue
+		}
+		if _, seen := about[msg.From]; !seen {
+			order = append(order, msg.From)
+			about[msg.From] = nil
+		}
+		if msg.ID != "" {
+			about[msg.From] = append(about[msg.From], Ref{ID: msg.ID, Excerpt: excerpt(msg.Text)})
+		}
+	}
+	for _, to := range order {
+		r, ok := m.agents[to]
+		if !ok || m.closed || (r.running && anyIn(r.turnInfo.Chains, cut)) {
+			continue
+		}
+		m.chainSeq++
+		msg := Message{From: a.def.Key(), To: to, Text: "o usuário interrompeu " + a.def.Key() + " antes de o pedido ser lido",
+			Chains: []uint64{m.chainSeq}, Failed: true, Stopped: true, ReplyTo: about[to]}
+		if m.checkDeliverLocked(msg, true) == nil {
+			m.acceptLocked(msg)
+		}
+	}
 }
 
 // stoppedLocked tells each agent that waits for an answer of a, whose turn
