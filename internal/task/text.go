@@ -1,6 +1,9 @@
 package task
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // noticeHeader starts what veronica writes to a model in its own name; the
 // orchestrator recognizes it in a saved conversation.
@@ -45,7 +48,11 @@ func resumeInput(title, brief, text string) string {
 func reportText(t Task, answer string, still []string) string {
 	head := noticeHeader + " — relatório de tarefa, não é o usuário]\n" +
 		"A tarefa \"" + t.Title + "\" (taskId " + t.ID + "), que você abriu com start_task, "
-	body := cut(answer, maxReportRunes)
+	body := answer
+	if r := []rune(answer); len(r) > maxReportRunes {
+		body = string(r[:maxReportRunes]) + "\n\n[cortado pela Veronica: a resposta da tarefa passava de " + strconv.Itoa(maxReportRunes) +
+			" caracteres e o resto não está aqui. Se precisar dele, peça à tarefa, com message_task, só a parte que falta.]"
+	}
 	switch t.Outcome {
 	case OutcomeFailed:
 		head += "falhou antes de terminar. O texto abaixo é o erro. Termine você mesmo o que faltou ou abra outra tarefa; leve ao usuário só o que depender dele."

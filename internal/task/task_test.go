@@ -374,8 +374,9 @@ func TestReportCutAndRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "report", func() bool { return len(f.reported()) == 1 })
-	if rep := f.reported()[0]; !strings.Contains(rep, strings.Repeat("a", maxReportRunes)+" […]") || strings.Contains(rep, strings.Repeat("a", maxReportRunes+1)) {
-		t.Fatal("the long answer was not cut at the cap")
+	if rep := f.reported()[0]; !strings.Contains(rep, strings.Repeat("a", maxReportRunes)+"\n\n[cortado pela Veronica: a resposta da tarefa passava de 6000 caracteres") ||
+		!strings.Contains(rep, "peça à tarefa, com message_task, só a parte que falta") || strings.Contains(rep, strings.Repeat("a", maxReportRunes+1)) {
+		t.Fatal("the long answer was not cut at the cap, or the cut is not marked")
 	}
 	f.mu.Lock()
 	f.repErr = errors.New("agente desconhecido")
