@@ -208,7 +208,7 @@ func TestReadme_AgentMessagingSection(t *testing.T) {
 		"`send_message`", "`list_agents`",
 		"caixa de entrada", "as mensagens que estão esperando se perdem quando a Veronica fecha",
 		"20 mensagens", "8000 caracteres",
-		"8 saltos", "a mensagem do usuário zera a contagem",
+		"não conta as mensagens de uma cadeia", "Cada mensagem sua abre uma cadeia nova",
 		"`Stop`", "corta a cadeia inteira",
 		"`fala_com_agentes`", "ligado por padrão", "`fala_com_agentes: false`",
 		"`gerencia_agentes`", "desligado por padrão", "`create_agent`", "`update_agent`",

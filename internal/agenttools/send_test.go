@@ -33,7 +33,7 @@ func newSendTool(b Bus) interface {
 // MSG-01, MSG-08: valid input reaches Bus.Send with the owner as sender.
 func TestSendMessage_ValidCallsBusWithOwnerAsSender(t *testing.T) {
 	fb := &fakeBus{sendRes: SendResult{To: "time/qa"}}
-	turn := TurnInfo{TurnID: 9, Chains: []uint64{3}, Hops: 2}
+	turn := TurnInfo{TurnID: 9, Chains: []uint64{3}}
 	ctx := WithTurn(context.Background(), turn)
 
 	out, err := newSendTool(fb).Run(ctx, sendInput(t, map[string]any{"to": "qa", "text": "rode os testes"}))

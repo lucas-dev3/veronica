@@ -26,7 +26,7 @@ func TestComposeDelivery_EachMessageNamedInArrivalOrder(t *testing.T) {
 
 func TestDeliver_IdleAgentWithFreeSlotStartsTurnAtOnce(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "pode revisar?", Chains: []uint64{4}, Hops: 3}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "pode revisar?", Chains: []uint64{4}}); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/b")
@@ -35,8 +35,8 @@ func TestDeliver_IdleAgentWithFreeSlotStartsTurnAtOnce(t *testing.T) {
 		t.Fatalf("Run input = %q, want sender path, text and the agent notice", inputs)
 	}
 	ti := turns[0]
-	if ti.FromUser || fmt.Sprint(ti.Chains) != "[4]" || ti.Hops != 3 || ti.TurnID == 0 {
-		t.Fatalf("TurnInfo = %+v, want FromUser=false Chains=[4] Hops=3 and a TurnID", ti)
+	if ti.FromUser || fmt.Sprint(ti.Chains) != "[4]" || ti.TurnID == 0 {
+		t.Fatalf("TurnInfo = %+v, want FromUser=false Chains=[4] and a TurnID", ti)
 	}
 	if got := inboxOf(m, "x/b"); len(got) != 0 {
 		t.Fatalf("inbox after the turn started = %+v, want empty", got)
@@ -51,13 +51,13 @@ func TestDeliver_IdleAgentWithFreeSlotStartsTurnAtOnce(t *testing.T) {
 func TestDeliver_NoFreeSlotWaitsThenStartsWithEverything(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{MaxConcurrent: 1}, "x/a", "x/b", "x/c")
 	startBusy(t, m, b, "x/c")
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "um", Chains: []uint64{1}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "um", Chains: []uint64{1}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := stateOf(m, "x/b"); got != StateWaiting {
 		t.Fatalf("state without a slot = %q, want %q", got, StateWaiting)
 	}
-	if err := m.Deliver(Message{From: "x/c", To: "x/b", Text: "dois", Chains: []uint64{2}, Hops: 4}); err != nil {
+	if err := m.Deliver(Message{From: "x/c", To: "x/b", Text: "dois", Chains: []uint64{2}}); err != nil {
 		t.Fatal(err)
 	}
 	m.mu.Lock()
@@ -76,14 +76,14 @@ func TestDeliver_NoFreeSlotWaitsThenStartsWithEverything(t *testing.T) {
 	if len(inputs) != 1 || inputs[0] != hdrA+"\num\n"+replyNote("x/a", false)+"\n\n"+hdrC+"\ndois\n"+replyNote("x/c", false) {
 		t.Fatalf("Run input = %q, want both messages in one turn", inputs)
 	}
-	if ti := turns[0]; ti.FromUser || fmt.Sprint(ti.Chains) != "[1 2]" || ti.Hops != 4 {
-		t.Fatalf("TurnInfo = %+v, want chains [1 2] and hops 4", ti)
+	if ti := turns[0]; ti.FromUser || fmt.Sprint(ti.Chains) != "[1 2]" {
+		t.Fatalf("TurnInfo = %+v, want chains [1 2]", ti)
 	}
 	b.release(t, "x/b", fakeResult{})
 	waitState(t, m, "x/b", StateDone)
 }
 
-func TestSubmit_UserTurnOpensNewChainWithZeroHops(t *testing.T) {
+func TestSubmit_UserTurnOpensNewChain(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
 	// waitStarted drops other agents' start signals, so start one at a time.
 	startBusy(t, m, b, "x/a")
@@ -106,8 +106,8 @@ func TestSubmit_UserTurnOpensNewChainWithZeroHops(t *testing.T) {
 	chains := map[uint64]bool{}
 	ids := map[uint64]bool{}
 	for _, ti := range append(tA, tB...) {
-		if !ti.FromUser || ti.Hops != 0 || len(ti.Chains) != 1 || ti.Chains[0] == 0 || ti.TurnID == 0 {
-			t.Fatalf("user TurnInfo = %+v, want FromUser, Hops 0, one non-zero chain, a TurnID", ti)
+		if !ti.FromUser || len(ti.Chains) != 1 || ti.Chains[0] == 0 || ti.TurnID == 0 {
+			t.Fatalf("user TurnInfo = %+v, want FromUser, one non-zero chain, a TurnID", ti)
 		}
 		chains[ti.Chains[0]] = true
 		ids[ti.TurnID] = true
@@ -138,22 +138,22 @@ func TestSubmit_QueuedUserTurnStillCarriesTurnInfo(t *testing.T) {
 		t.Fatalf("x/b inputs = %q", inB)
 	}
 	ti := tB[0]
-	if !ti.FromUser || ti.Hops != 0 || len(ti.Chains) != 1 || ti.Chains[0] == tA[0].Chains[0] || ti.TurnID == tA[0].TurnID {
+	if !ti.FromUser || len(ti.Chains) != 1 || ti.Chains[0] == tA[0].Chains[0] || ti.TurnID == tA[0].TurnID {
 		t.Fatalf("queued user TurnInfo = %+v (first turn %+v), want a new chain and turn", ti, tA[0])
 	}
 	b.release(t, "x/b", fakeResult{})
 	waitState(t, m, "x/b", StateDone)
 }
 
-func TestDeliver_DeliveryTurnCarriesTheMessageChainsAndHops(t *testing.T) {
+func TestDeliver_DeliveryTurnCarriesTheMessageChains(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "oi", Chains: []uint64{9, 11}, Hops: 8}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "oi", Chains: []uint64{9, 11}}); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/b")
 	_, turns := b.runsOf(t, "x/b")
-	if ti := turns[0]; ti.FromUser || fmt.Sprint(ti.Chains) != "[9 11]" || ti.Hops != 8 || ti.TurnID == 0 {
-		t.Fatalf("TurnInfo = %+v, want FromUser=false Chains=[9 11] Hops=8", ti)
+	if ti := turns[0]; ti.FromUser || fmt.Sprint(ti.Chains) != "[9 11]" || ti.TurnID == 0 {
+		t.Fatalf("TurnInfo = %+v, want FromUser=false Chains=[9 11]", ti)
 	}
 	b.release(t, "x/b", fakeResult{})
 	waitState(t, m, "x/b", StateDone)

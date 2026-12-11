@@ -181,7 +181,7 @@ func TestActivity_QueuedAgentMessageHasItsOwnStartTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "alfa")
-	if err := m.Deliver(Message{From: "alfa", To: "beta", Text: "revise", Chains: []uint64{1}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "alfa", To: "beta", Text: "revise", Chains: []uint64{1}}); err != nil {
 		t.Fatal(err)
 	}
 	if a := activity(m, "beta"); a == nil || !a.Queued || a.Since.IsZero() {
@@ -210,7 +210,7 @@ func TestActivity_MessageQueuedAsATurnEndsHasAStartTime(t *testing.T) {
 	if err := m.Submit("beta", "oi"); err != nil { // waits for the only slot
 		t.Fatal(err)
 	}
-	if err := m.Deliver(Message{From: "beta", To: "alfa", Text: "revise", Chains: []uint64{1}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "beta", To: "alfa", Text: "revise", Chains: []uint64{1}}); err != nil {
 		t.Fatal(err)
 	}
 	b.release(t, "alfa", fakeResult{})

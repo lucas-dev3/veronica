@@ -14,8 +14,8 @@ func TestTurnContext_RoundTrip(t *testing.T) {
 		name string
 		in   TurnInfo
 	}{
-		{"user turn", TurnInfo{TurnID: 1, FromUser: true, Chains: []uint64{7}, Hops: 0}},
-		{"delivery turn with several chains", TurnInfo{TurnID: 2, FromUser: false, Chains: []uint64{1, 2}, Hops: 8}},
+		{"user turn", TurnInfo{TurnID: 1, FromUser: true, Chains: []uint64{7}}},
+		{"delivery turn with several chains", TurnInfo{TurnID: 2, FromUser: false, Chains: []uint64{1, 2}}},
 		{"zero value is still present", TurnInfo{}},
 	}
 	for _, tt := range tests {

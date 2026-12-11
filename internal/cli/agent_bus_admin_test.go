@@ -255,7 +255,7 @@ func TestBusUpdate_RefusesTargetWithInbox(t *testing.T) {
 	}
 	<-started
 	defer close(release)
-	if err := m.Deliver(orchestrator.Message{From: "chefe", To: "bot", Text: "espera", Hops: 1}); err != nil {
+	if err := m.Deliver(orchestrator.Message{From: "chefe", To: "bot", Text: "espera"}); err != nil {
 		t.Fatal(err)
 	}
 	b := &busImpl{d: e.d, mgr: m}

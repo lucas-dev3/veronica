@@ -45,13 +45,14 @@ func (sendMessage) Description() string {
 		"a resposta, se houver, chega depois como uma nova mensagem dele. O remetente é preenchido pela Veronica com o seu caminho e não pode ser informado. " +
 		"O destinatário recebe a mensagem identificada como vinda de um agente, não do usuário. Com expectsReply verdadeiro (o padrão) ele é avisado de que deve responder, " +
 		"e o texto final do turno dele volta a você se ele não usar send_message; use expectsReply false para enviar um resultado, uma resposta ou um aviso que não pede resposta. " +
+		"O destinatário não vê a sua conversa nem a sua memória: escreva uma mensagem que se sustente sozinha, com o objetivo, o pedido completo, o contexto necessário e como é um resultado pronto. " +
 		"Use list_agents para ver os destinos. O texto não pode ser vazio nem passar de 8000 caracteres; não é possível enviar a si mesmo."
 }
 
 func (sendMessage) Schema() json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{` +
 		`"to":{"type":"string","description":"Destino: caminho espaço/agente ou nome curto sem ambiguidade"},` +
-		`"text":{"type":"string","description":"Texto da mensagem (até 8000 caracteres)"},` +
+		`"text":{"type":"string","description":"Texto da mensagem, completo por si só: o destinatário não vê a sua conversa (até 8000 caracteres)"},` +
 		`"expectsReply":{"type":"boolean","description":"Se você espera resposta (padrão true); false para resultado, resposta ou aviso"}},` +
 		`"required":["to","text"]}`)
 }

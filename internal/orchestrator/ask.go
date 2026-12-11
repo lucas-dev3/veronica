@@ -189,7 +189,7 @@ func (m *Manager) discardLocked(a *agent) {
 	for _, to := range waiting {
 		m.chainSeq++
 		err := m.deliverLocked(Message{From: a.def.Key(), To: to, Text: discardedNote,
-			Chains: []uint64{m.chainSeq}, Hops: 1})
+			Chains: []uint64{m.chainSeq}})
 		if err != nil {
 			a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: "aviso a " + to + " não entregue: " + err.Error()})
 		}

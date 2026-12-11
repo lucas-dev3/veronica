@@ -21,7 +21,7 @@ func lastLineText(m *Manager, path string) string { return lastLine(m, path).Tex
 func TestStop_CancelsOwnTurnAndDropsOwnInbox(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
 	startBusy(t, m, b, "x/b")
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "espera", Chains: []uint64{77}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "espera", Chains: []uint64{77}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Stop("x/b"); err != nil {
@@ -45,31 +45,31 @@ func TestStop_CutsTheChainInOtherAgentsButNotDisjointOnes(t *testing.T) {
 	c := chainOf(t, b, "x/a")[0]
 
 	// x/b runs a delivery of chain c.
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "b1", Chains: []uint64{c}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "b1", Chains: []uint64{c}}); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/b")
 	// x/d runs a disjoint chain 999.
-	if err := m.Deliver(Message{From: "x/a", To: "x/d", Text: "d1", Chains: []uint64{999}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/d", Text: "d1", Chains: []uint64{999}}); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/d")
 	// No slot is left: x/c waits with a message of chain c.
-	if err := m.Deliver(Message{From: "x/b", To: "x/c", Text: "c1", Chains: []uint64{c}, Hops: 2}); err != nil {
+	if err := m.Deliver(Message{From: "x/b", To: "x/c", Text: "c1", Chains: []uint64{c}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := stateOf(m, "x/c"); got != StateWaiting {
 		t.Fatalf("x/c state = %q, want waiting", got)
 	}
 	// x/b's inbox: one message of chain c, one of the disjoint chain.
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "b-corta", Chains: []uint64{c}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "b-corta", Chains: []uint64{c}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Deliver(Message{From: "x/d", To: "x/b", Text: "b-fica", Chains: []uint64{999}, Hops: 2}); err != nil {
+	if err := m.Deliver(Message{From: "x/d", To: "x/b", Text: "b-fica", Chains: []uint64{999}}); err != nil {
 		t.Fatal(err)
 	}
 	// x/d's inbox: a disjoint message that must survive.
-	if err := m.Deliver(Message{From: "x/b", To: "x/d", Text: "d-fica", Chains: []uint64{999}, Hops: 2}); err != nil {
+	if err := m.Deliver(Message{From: "x/b", To: "x/d", Text: "d-fica", Chains: []uint64{999}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -126,11 +126,11 @@ func TestStop_IdleAgentWithEmptyInboxTouchesNobody(t *testing.T) {
 	b.release(t, "x/a", fakeResult{})
 	waitState(t, m, "x/a", StateDone)
 	// x/b runs a turn of x/a's (finished) chain; x/c waits with one too.
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "b", Chains: []uint64{c}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "b", Chains: []uint64{c}}); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/b")
-	if err := m.Deliver(Message{From: "x/a", To: "x/c", Text: "c", Chains: []uint64{c}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/c", Text: "c", Chains: []uint64{c}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -146,7 +146,7 @@ func TestStop_IdleAgentWithEmptyInboxTouchesNobody(t *testing.T) {
 	if got := stateOf(m, "x/c"); got != StateWaiting || len(inboxOf(m, "x/c")) != 1 {
 		t.Fatalf("x/c = %q with %d messages, want still waiting with its message", got, len(inboxOf(m, "x/c")))
 	}
-	if err := m.Deliver(Message{From: "x/b", To: "x/a", Text: "ainda vale", Chains: []uint64{c}, Hops: 2}); err != nil {
+	if err := m.Deliver(Message{From: "x/b", To: "x/a", Text: "ainda vale", Chains: []uint64{c}}); err != nil {
 		t.Fatalf("chain c was cut by a no-op Stop: %v", err)
 	}
 	b.release(t, "x/b", fakeResult{})
@@ -164,7 +164,7 @@ func TestStop_TurnWithTwoChainsIsCutByEither(t *testing.T) {
 			// x/b runs one turn with chains {1,2}.
 			startBusy(t, m, b, "x/b")
 			for _, ch := range []uint64{1, 2} {
-				if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: fmt.Sprint(ch), Chains: []uint64{ch}, Hops: 1}); err != nil {
+				if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: fmt.Sprint(ch), Chains: []uint64{ch}}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -174,7 +174,7 @@ func TestStop_TurnWithTwoChainsIsCutByEither(t *testing.T) {
 				t.Fatalf("x/b chains = %s", got)
 			}
 			// x/s runs a turn of only the chain being cut.
-			if err := m.Deliver(Message{From: "x/a", To: "x/s", Text: "s", Chains: []uint64{cut}, Hops: 1}); err != nil {
+			if err := m.Deliver(Message{From: "x/a", To: "x/s", Text: "s", Chains: []uint64{cut}}); err != nil {
 				t.Fatal(err)
 			}
 			b.waitStarted(t, "x/s")
@@ -198,7 +198,7 @@ func TestStop_LateMessageOfACutChainIsRefused(t *testing.T) {
 	}
 	waitState(t, m, "x/a", StateIdle)
 	// A tool call of the cancelled turn that was already in flight.
-	err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "tarde", Chains: []uint64{c}, Hops: 1})
+	err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "tarde", Chains: []uint64{c}})
 	if !errors.Is(err, ErrChainStopped) {
 		t.Fatalf("Deliver of a cut chain = %v, want ErrChainStopped", err)
 	}
@@ -217,7 +217,7 @@ func TestStop_LateMessageOfACutChainIsRefused(t *testing.T) {
 	if c2 == c {
 		t.Fatal("new user turn reused the cut chain")
 	}
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "nova", Chains: []uint64{c2}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "nova", Chains: []uint64{c2}}); err != nil {
 		t.Fatalf("Deliver of a new chain = %v", err)
 	}
 	b.waitStarted(t, "x/b")

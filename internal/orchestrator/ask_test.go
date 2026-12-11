@@ -84,7 +84,7 @@ func askNow(t *testing.T, m *Manager, b *fakeBackend, path string) {
 // delegate sends from → to expecting a reply, and lets to's turn ask.
 func delegate(t *testing.T, m *Manager, b *fakeBackend, from, to string) {
 	t.Helper()
-	if err := m.Deliver(Message{From: from, To: to, Text: "faça", ExpectsReply: true, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: from, To: to, Text: "faça", ExpectsReply: true}); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, to)
@@ -173,7 +173,7 @@ func TestAskThenMoreWork(t *testing.T) {
 func TestAskHoldsInbox(t *testing.T) {
 	m, b, q := askManager(t, 2, "a", "b")
 	askNow(t, m, b, "a")
-	if err := m.Deliver(Message{From: "b", To: "a", Text: "aviso", Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "b", To: "a", Text: "aviso"}); err != nil {
 		t.Fatal(err)
 	}
 	if s, _ := m.Get("a"); s.Inbox != 1 || s.State != StateAsking {
@@ -234,7 +234,7 @@ func TestStopDiscardsQuestion(t *testing.T) {
 	m, b, q := askManager(t, 3, "a", "b", "c")
 	delegate(t, m, b, "b", "a")
 	startBusy(t, m, b, "b")
-	if err := m.Deliver(Message{From: "c", To: "a", Text: "retida", Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "c", To: "a", Text: "retida"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Stop("a"); err != nil {
@@ -387,7 +387,7 @@ func TestMoveAskingAgent(t *testing.T) {
 	m, b, d := newManagerWith(t, Options{MaxConcurrent: 2, Questions: q, Mover: mover}, "a", "b")
 	defs = d
 	askNow(t, m, b, "a")
-	if err := m.Deliver(Message{From: "b", To: "a", Text: "retida", Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "b", To: "a", Text: "retida"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Move("a", ""); err != nil {
@@ -402,7 +402,7 @@ func TestMoveAskingAgent(t *testing.T) {
 func TestClearAskingAgent(t *testing.T) {
 	m, b, q := askManager(t, 2, "a", "b")
 	askNow(t, m, b, "a")
-	if err := m.Deliver(Message{From: "b", To: "a", Text: "retida", Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "b", To: "a", Text: "retida"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Clear("a", func() error { return q.RemoveQuestion("a") }); err != nil {
@@ -418,7 +418,7 @@ func TestDeleteAskingAgent(t *testing.T) {
 	q := newMemQuestions()
 	m, b, defs := newManagerWith(t, Options{MaxConcurrent: 2, Questions: q}, "a", "b")
 	askNow(t, m, b, "a")
-	if err := m.Deliver(Message{From: "b", To: "a", Text: "retida", Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "b", To: "a", Text: "retida"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Alter("a", func() (string, error) { defs.set("b"); return "", nil }); err != nil {
@@ -433,7 +433,7 @@ func TestVanishedAskingAgentIsDropped(t *testing.T) {
 	q := newMemQuestions()
 	m, b, defs := newManagerWith(t, Options{MaxConcurrent: 2, Questions: q}, "a", "b")
 	askNow(t, m, b, "a")
-	if err := m.Deliver(Message{From: "b", To: "a", Text: "retida", Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "b", To: "a", Text: "retida"}); err != nil {
 		t.Fatal(err)
 	}
 	defs.set("b")
