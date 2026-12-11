@@ -241,6 +241,15 @@ func (h *baseHandle) localDef() (agentdef.Definition, *tools.Registry) {
 	def.Tools = append(slices.Clone(h.def.Tools), agenttools.ExtraNames(h.def)...)
 	// Ahead of the instructions, so the agent's own text has the last word.
 	if g := agenttools.Guidance(h.def); g != "" {
+		// The colleagues of its space, as of now: the Manager makes a new
+		// runner when they change.
+		if h.def.Space != "" && h.def.EffectiveFala() { // only these are told of colleagues
+			if others, _, err := bus.List(h.def.Key()); err == nil {
+				if tm := agenttools.Teammates(h.def, others); tm != "" {
+					g += "\n\n" + tm
+				}
+			}
+		}
 		def.Instructions = g + "\n\n" + def.Instructions
 	}
 	return withSkills(h.skillsHome, def, tools.NewRegistry(all...))

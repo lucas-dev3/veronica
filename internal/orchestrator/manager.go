@@ -111,6 +111,9 @@ type agent struct {
 	// runnerGen is Manager.runnerGen when runner's creation started; a
 	// runner of an older generation is never reused (ResetRunners).
 	runnerGen uint64
+	// roster is what the agent's instructions say of its colleagues, as of
+	// the last Refresh (roster.go).
+	roster string
 
 	running    bool // a turn goroutine owns this agent
 	cancel     context.CancelFunc
@@ -433,6 +436,7 @@ func (m *Manager) Refresh() error {
 			stale = append(stale, key)
 		}
 	}
+	rosterChanged := m.rostersLocked()
 	m.restoreMailLocked(mail) // once, now that the agents are known
 	m.sweepGroupsLocked()     // an agent that is gone owes no answer
 	m.notifyLocked()
@@ -444,6 +448,12 @@ func (m *Manager) Refresh() error {
 	// next Refresh or turn start.
 	for _, key := range stale {
 		_ = m.Release(key)
+	}
+	// A runner's instructions name the agent's colleagues of its space
+	// (roster.go): when they changed for an agent that has a runner, the
+	// next turns use new ones.
+	if rosterChanged {
+		m.ResetRunners()
 	}
 	return nil
 }
