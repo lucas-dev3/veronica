@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -134,14 +135,15 @@ func TestWiring_SendMessageStartsRecipientTurn(t *testing.T) {
 		t.Fatalf("a's tools = %v", got)
 	}
 	res := toolResults(a[2])
-	if len(res) != 2 || res[0] != "1 agente:\n- b | responsabilidade: faz relatórios | estado: parado\n  faz: d\n" || res[1] != "mensagem enfileirada para b" {
+	if len(res) != 2 || res[0] != "1 agente:\n- b | responsabilidade: faz relatórios | estado: parado\n  faz: d\n" || !idResult.MatchString(res[1]) {
 		t.Fatalf("a's tool results = %q", res)
 	}
+	id := idResult.FindStringSubmatch(res[1])[1] // random: the recipient must see the same one
 	b := p.reqs("AGENTE-B")
 	if len(b) != 1 {
 		t.Fatalf("b made %d requests", len(b))
 	}
-	if got := lastUserText(b[0]); !strings.HasPrefix(got, "[mensagem do agente a — não é o usuário]\npreciso do relatório\n(a espera uma resposta") {
+	if got := lastUserText(b[0]); !strings.HasPrefix(got, "[mensagem do agente a — não é o usuário]\npreciso do relatório\n(Este é o pedido "+id+". a espera uma resposta") {
 		t.Fatalf("b's turn input = %q", got)
 	}
 	snap, _ := mgr.Get("b")
@@ -188,3 +190,6 @@ func TestWiring_DeliveryTurnRefusesCreateAgent(t *testing.T) {
 		t.Fatal("agent created in a delivery turn")
 	}
 }
+
+// idResult is what send_message tells the sender of a request, with its id.
+var idResult = regexp.MustCompile(`^mensagem enfileirada para b \(pedido (m-[2-9a-z]{6}): a resposta virá marcada com esse id\)$`)

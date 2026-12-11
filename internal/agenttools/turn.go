@@ -47,6 +47,9 @@ type SendResult struct {
 	To string
 	// State is what happened to the message; the zero value is SendQueued.
 	State SendState
+	// ID is the id the message got, "" when the bus gives none. The answer
+	// to a request names it.
+	ID string
 }
 
 // SendState is what happened to an accepted message, so the sender knows
@@ -120,6 +123,10 @@ type Bus interface {
 	// none, and returns their full paths. When from waits for the answers,
 	// they reach it together, in one turn.
 	SendAll(ctx context.Context, from string, refs []string, text string, expectsReply bool, t TurnInfo) ([]SendResult, error)
+	// Reply is Send for an answer: text answers the request replyTo, an id
+	// from got from the agent ref. It expects no reply, and settles that
+	// request only. An id from never got from ref is refused.
+	Reply(ctx context.Context, from, ref, text, replyTo string, t TurnInfo) (SendResult, error)
 	// List returns the agents other than from (at most 100) and the total.
 	List(from string) ([]AgentInfo, int, error)
 	// Create saves a new agent and returns its path.

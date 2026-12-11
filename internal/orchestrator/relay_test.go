@@ -45,7 +45,7 @@ func TestRelay_FinalTextGoesBackToTheSender(t *testing.T) {
 	askAndAnswer(t, m, b, Message{Text: "10 + 10?", ExpectsReply: true, Chains: []uint64{4}}, say("20"))
 	b.waitStarted(t, "x/a")
 	inputs, turns := b.runsOf(t, "x/a")
-	want := hdrB + "\n20\n" + replyNote("x/b", false)
+	want := hdrB + "\nEm resposta ao seu pedido m1 (\"10 + 10?\")\n20\n" + replyNote("x/b", false)
 	if len(inputs) != 1 || inputs[0] != want {
 		t.Fatalf("x/a input = %q, want %q", inputs, want)
 	}
@@ -374,5 +374,108 @@ func TestComposeDelivery_NoteGivesTheReplyFormat(t *testing.T) {
 	fail := composeDelivery([]Message{{From: "x/a", Text: "erro", Failed: true}})
 	if strings.Contains(fail, "Situação: feito") || strings.Contains(fail, "o pedido continua seu") {
 		t.Errorf("failure notice = %q, must keep its own note", fail)
+	}
+}
+
+// twoRequests gives x/b one turn with two requests of x/a, m1 and m2.
+func twoRequests(t *testing.T, m *Manager, b *fakeBackend) {
+	t.Helper()
+	startBusy(t, m, b, "x/b")
+	for _, text := range []string{"quanto vendeu em novembro?", "quanto vendeu em dezembro?"} {
+		if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: text, ExpectsReply: true, Chains: []uint64{4}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.release(t, "x/b", say("ok"))
+	if inputs, _ := ran(t, b, "x/b", 2); !strings.Contains(inputs[1], "Este é o pedido m1. ") || !strings.Contains(inputs[1], `(replyTo "m2")`) {
+		t.Fatalf("x/b input = %q, want both requests with their ids", inputs[1])
+	}
+}
+
+// MSG-75: an answer that names its request settles that one only: the final
+// text of the turn still goes back, as the answer to the other.
+func TestReplyTo_SettlesOnlyTheRequestItNames(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b")
+	twoRequests(t, m, b)
+	if _, err := m.Send(Message{From: "x/b", To: "x/a", Text: "novembro: 410", Chains: []uint64{4}, ReplyTo: []Ref{{ID: "m1"}}}); err != nil {
+		t.Fatal(err)
+	}
+	inputs, _ := ran(t, b, "x/a", 1)
+	if !strings.HasPrefix(inputs[0], hdrB+"\nEm resposta ao seu pedido m1 (\"quanto vendeu em novembro?\")\nnovembro: 410\n") {
+		t.Fatalf("x/a input = %q", inputs[0])
+	}
+	b.release(t, "x/a", say("anotado"))
+	b.release(t, "x/b", say("dezembro: 530"))
+	inputs, _ = ran(t, b, "x/a", 2)
+	if !strings.HasPrefix(inputs[1], hdrB+"\nEm resposta ao seu pedido m2 (\"quanto vendeu em dezembro?\")\ndezembro: 530\n") {
+		t.Fatalf("x/a second input = %q, want the final text as the answer to m2", inputs[1])
+	}
+}
+
+// MSG-75: with every request answered by id, the final text is not relayed
+// on top; a message without replyTo still counts for all of them.
+func TestReplyTo_AllAnsweredLeavesNothingToRelay(t *testing.T) {
+	for _, byID := range []bool{true, false} {
+		m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b", "x/c")
+		startBusy(t, m, b, "x/a") // so the answers wait in its inbox
+		twoRequests(t, m, b)
+		answers := []Message{{Text: "as duas: 410 e 530"}}
+		if byID {
+			answers = []Message{{Text: "410", ReplyTo: []Ref{{ID: "m1"}}}, {Text: "530", ReplyTo: []Ref{{ID: "m2"}}}}
+		}
+		for _, msg := range answers {
+			msg.From, msg.To, msg.Chains = "x/b", "x/a", []uint64{4}
+			if _, err := m.Send(msg); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.release(t, "x/b", say("resumo que não deve ir"))
+		idle(t, m, "x/b")
+		if got := inboxOf(m, "x/a"); len(got) != len(answers) {
+			t.Fatalf("byID %v: x/a inbox = %+v, want only the %d answers", byID, got, len(answers))
+		}
+	}
+}
+
+// MSG-75: replyTo must be a request the sender got from that agent.
+func TestReplyTo_RefusesAnIdItDidNotGetFromThatAgent(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b", "x/c")
+	twoRequests(t, m, b)
+	var re *ReplyError
+	if _, err := m.Send(Message{From: "x/b", To: "x/a", Text: "r", ReplyTo: []Ref{{ID: "m99"}}}); !errors.As(err, &re) || re.From != "" {
+		t.Fatalf("unknown id: err = %v", err)
+	}
+	if _, err := m.Send(Message{From: "x/b", To: "x/c", Text: "r", ReplyTo: []Ref{{ID: "m1"}}}); !errors.As(err, &re) || re.From != "x/a" {
+		t.Fatalf("id of another agent: err = %v", err)
+	}
+	if n := len(inboxOf(m, "x/a")) + len(inboxOf(m, "x/c")); n != 0 {
+		t.Fatalf("%d refused messages were delivered", n)
+	}
+}
+
+// MSG-75: the id still answers in a later turn, and the notice of a turn
+// that failed says which request it is about.
+func TestReplyTo_LaterTurnAndFailureNotice(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b")
+	startBusy(t, m, b, "x/a")
+	twoRequests(t, m, b)
+	if _, err := m.Send(Message{From: "x/b", To: "x/a", Text: "410", Chains: []uint64{4}, ReplyTo: []Ref{{ID: "m1"}}}); err != nil {
+		t.Fatal(err)
+	}
+	b.release(t, "x/b", fakeResult{err: errors.New("banco fora do ar")})
+	idle(t, m, "x/b")
+	got := inboxOf(m, "x/a")
+	if len(got) != 2 || !got[1].Failed || len(got[1].ReplyTo) != 1 || got[1].ReplyTo[0].ID != "m2" {
+		t.Fatalf("x/a inbox = %+v, want the answer to m1 and the notice about m2 only", got)
+	}
+	if text := composeDelivery(got[1:]); !strings.Contains(text, "]\nSobre o seu pedido m2 (\"quanto vendeu em dezembro?\")\nSituação: bloqueado") {
+		t.Fatalf("notice = %q", text)
+	}
+	if err := m.Submit("x/b", "e agora?"); err != nil { // a later turn, of the user
+		t.Fatal(err)
+	}
+	ran(t, b, "x/b", 3)
+	if _, err := m.Send(Message{From: "x/b", To: "x/a", Text: "530, com atraso", ReplyTo: []Ref{{ID: "m2"}}}); err != nil {
+		t.Fatalf("answer by id in a later turn: %v", err)
 	}
 }

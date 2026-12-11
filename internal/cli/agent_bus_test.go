@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 
 // fakeBusManager is a busManager with scripted answers.
 type fakeBusManager struct {
+	ids        int                              // message ids given
 	delivery   map[string]orchestrator.Delivery // what Send reports per agent; missing = Queued
 	mu         sync.Mutex
 	resolve    map[string]string // ref -> path
@@ -95,9 +97,12 @@ func TestBusSend_DeliversToResolvedPath(t *testing.T) {
 			t.Fatalf("Send(%q) = %+v, %v", ref, res, err)
 		}
 	}
-	want := orchestrator.Message{From: "acme/chefe", To: "metro/bot", Text: "faça o relatório", Chains: []uint64{3, 5}, ExpectsReply: true}
-	if len(f.delivered) != 2 || !reflect.DeepEqual(f.delivered[0], want) || !reflect.DeepEqual(f.delivered[1], want) {
-		t.Fatalf("delivered %+v, want twice %+v", f.delivered, want)
+	// MSG-74: each send has an id of its own.
+	want := orchestrator.Message{ID: "m1", From: "acme/chefe", To: "metro/bot", Text: "faça o relatório", Chains: []uint64{3, 5}, ExpectsReply: true}
+	want2 := want
+	want2.ID = "m2"
+	if len(f.delivered) != 2 || !reflect.DeepEqual(f.delivered[0], want) || !reflect.DeepEqual(f.delivered[1], want2) {
+		t.Fatalf("delivered %+v, want %+v and %+v", f.delivered, want, want2)
 	}
 }
 
@@ -173,7 +178,8 @@ func TestBusSend_RealManagerStartsDestinationTurn(t *testing.T) {
 		t.Fatalf("Send = %+v, %v", res, err)
 	}
 	run := fo.waitRun(t, "metro/bot")
-	if !strings.HasPrefix(run.input, "[mensagem do agente chefe — não é o usuário]\nfaça X\n(chefe espera uma resposta") {
+	if !strings.HasPrefix(run.input, "[mensagem do agente chefe — não é o usuário]\nfaça X\n(Este é o pedido m1. chefe espera uma resposta: responda com send_message para chefe (replyTo \"m1\")") ||
+		res.ID != "m1" {
 		t.Fatalf("turn input = %q", run.input)
 	}
 	if ti, ok := agenttools.TurnFrom(run.ctx); !ok || ti.FromUser || !reflect.DeepEqual(ti.Chains, []uint64{1}) {
@@ -322,7 +328,9 @@ func (r *fakeOrchRunner) Close() error { return nil }
 // newBusManager is a real Manager over e's agents and the fake backend.
 func newBusManager(t *testing.T, e *env, b orchestrator.Backend) *orchestrator.Manager {
 	t.Helper()
-	m := orchestrator.New(orchestrator.Options{Backend: b, Agents: &effectiveSource{Store: e.d.Agents}})
+	var ids atomic.Uint64 // m1, m2... in place of the random ids
+	m := orchestrator.New(orchestrator.Options{Backend: b, Agents: &effectiveSource{Store: e.d.Agents},
+		NewID: func() string { return fmt.Sprintf("m%d", ids.Add(1)) }})
 	t.Cleanup(func() {
 		if err := m.Close(context.Background()); err != nil && !errors.Is(err, orchestrator.ErrClosed) {
 			t.Error(err)
@@ -375,12 +383,12 @@ func TestBusSendAll_DeliversOneMessageToEach(t *testing.T) {
 		delivery: map[string]orchestrator.Delivery{"metro/bot": orchestrator.Steered}}
 	b := &busImpl{mgr: f}
 	got, err := b.SendAll(context.Background(), "chefe", []string{"bot", "acme/qa"}, "é seguro?", true, agenttools.TurnInfo{Chains: []uint64{3}})
-	if err != nil || !reflect.DeepEqual(got, []agenttools.SendResult{{To: "metro/bot", State: agenttools.SendSteered}, {To: "acme/qa"}}) {
+	if err != nil || !reflect.DeepEqual(got, []agenttools.SendResult{{To: "metro/bot", State: agenttools.SendSteered, ID: "m1"}, {To: "acme/qa", ID: "m1"}}) {
 		t.Fatalf("SendAll = %v, %v", got, err)
 	}
 	want := []orchestrator.Message{
-		{From: "chefe", To: "metro/bot", Text: "é seguro?", Chains: []uint64{3}, ExpectsReply: true},
-		{From: "chefe", To: "acme/qa", Text: "é seguro?", Chains: []uint64{3}, ExpectsReply: true},
+		{ID: "m1", From: "chefe", To: "metro/bot", Text: "é seguro?", Chains: []uint64{3}, ExpectsReply: true},
+		{ID: "m1", From: "chefe", To: "acme/qa", Text: "é seguro?", Chains: []uint64{3}, ExpectsReply: true}, // one request, one id
 	}
 	if !reflect.DeepEqual(f.delivered, want) {
 		t.Fatalf("delivered %+v, want %+v", f.delivered, want)
@@ -447,8 +455,47 @@ func TestBusSend_ReportsWhatHappenedToTheMessage(t *testing.T) {
 	} {
 		f := &fakeBusManager{resolve: map[string]string{"bot": "metro/bot"}, delivery: map[string]orchestrator.Delivery{"metro/bot": d}}
 		got, err := (&busImpl{mgr: f}).Send(context.Background(), "chefe", "bot", "oi", true, agenttools.TurnInfo{})
-		if err != nil || got != (agenttools.SendResult{To: "metro/bot", State: want}) {
+		if err != nil || got != (agenttools.SendResult{To: "metro/bot", State: want, ID: "m1"}) {
 			t.Errorf("delivery %v: Send = %+v, %v; want state %v", d, got, err, want)
+		}
+	}
+}
+
+// NewID gives m1, m2... as the Manager does.
+func (f *fakeBusManager) NewID() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ids++
+	return fmt.Sprintf("m%d", f.ids)
+}
+
+// MSG-75: Reply sends an answer that names the request and expects no reply.
+func TestBusReply_NamesTheRequest(t *testing.T) {
+	f := &fakeBusManager{resolve: map[string]string{"chefe": "acme/chefe"}}
+	res, err := (&busImpl{mgr: f}).Reply(context.Background(), "metro/bot", "chefe", "feito", "m7", agenttools.TurnInfo{Chains: []uint64{3}})
+	if err != nil || res.To != "acme/chefe" {
+		t.Fatalf("Reply = %+v, %v", res, err)
+	}
+	want := orchestrator.Message{ID: "m1", From: "metro/bot", To: "acme/chefe", Text: "feito", Chains: []uint64{3},
+		ReplyTo: []orchestrator.Ref{{ID: "m7"}}}
+	if len(f.delivered) != 1 || !reflect.DeepEqual(f.delivered[0], want) {
+		t.Fatalf("delivered %+v, want %+v", f.delivered, want)
+	}
+}
+
+// MSG-75: the refusal of a replyTo tells the agent what to do instead.
+func TestBusReply_RefusalsAreForTheAgent(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&orchestrator.ReplyError{ID: "m9"}, `replyTo "m9" não é o id de um pedido que você recebeu`},
+		{&orchestrator.ReplyError{ID: "m9", From: "acme/qa"}, "o pedido m9 veio de acme/qa, não de acme/chefe; responda a acme/qa"},
+	} {
+		f := &fakeBusManager{resolve: map[string]string{"chefe": "acme/chefe"}, deliverErr: tc.err}
+		_, err := (&busImpl{mgr: f}).Reply(context.Background(), "metro/bot", "chefe", "feito", "m9", agenttools.TurnInfo{})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("Reply = %v, want %q", err, tc.want)
 		}
 	}
 }

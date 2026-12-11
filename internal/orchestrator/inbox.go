@@ -34,9 +34,17 @@ var (
 // answered by the Manager again. A chain the agents themselves keep alive
 // ends with the user's Stop.
 type Message struct {
+	// ID names the message, so an answer can say which request it is about
+	// and the sender can tell its requests apart. A request sent to several
+	// agents has one id. Send and SendAll give one to a message without it.
+	ID       string `json:",omitempty"`
 	From, To string
 	Text     string
 	Chains   []uint64
+	// ReplyTo are the requests this message answers. The sender gives the
+	// ids (they must be requests it got from To: ReplyError otherwise); the
+	// Manager fills in how each starts, and sets it on what it sends back.
+	ReplyTo []Ref `json:",omitempty"`
 	// ExpectsReply is true when the sender waits for an answer: the
 	// recipient is told to answer, and its final text is sent back when it
 	// does not. A result or a notice has it false.
@@ -74,8 +82,15 @@ type inboxState struct {
 	// delivered are the messages the current delivery turn answers; nil for
 	// a user turn.
 	delivered []Message
-	// answered are the agents the current turn sent a message to.
+	// answered are the agents the current turn sent a message to without
+	// saying which request it answers: it counts for all of that agent's.
 	answered map[string]bool
+	// answeredIDs are the requests the current turn answered by id.
+	answeredIDs map[string]bool
+	// got are the requests this agent read, by id, oldest first in gotOrder
+	// (msgid.go). It outlives the turn: an answer may come in a later one.
+	got      map[string]request
+	gotOrder []string
 	// finalText is the text the current turn wrote after its last tool call.
 	finalText string
 	// wrote is set once the current turn wrote any text.
@@ -99,6 +114,9 @@ func (m *Manager) Deliver(msg Message) error {
 func (m *Manager) Send(msg Message) (Delivery, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := m.resolveReplyLocked(&msg); err != nil {
+		return 0, err
+	}
 	return m.deliverLocked(msg)
 }
 
@@ -157,6 +175,9 @@ func (m *Manager) checkDeliverLocked(msg Message, full bool) error {
 func (m *Manager) acceptLocked(msg Message) Delivery {
 	a := m.agents[msg.To]
 	msg.Chains = append([]uint64(nil), msg.Chains...)
+	if msg.ID == "" {
+		msg.ID = m.newIDLocked()
+	}
 	if s, ok := m.agents[msg.From]; ok && s.running {
 		for _, c := range s.joined {
 			if !slices.Contains(msg.Chains, c) {
@@ -185,14 +206,27 @@ func (m *Manager) acceptLocked(msg Message) Delivery {
 }
 
 // markAnsweredLocked notes, in the running turn of msg's sender, that it
-// sent msg.To a message: its final text is then not relayed on top.
+// sent msg.To a message: its final text is then not relayed on top. A
+// message that says which requests it answers settles only those; one that
+// does not counts for every request of msg.To.
 func (m *Manager) markAnsweredLocked(msg Message) {
-	if s, ok := m.agents[msg.From]; ok && s.running {
-		if s.answered == nil {
-			s.answered = map[string]bool{}
-		}
-		s.answered[msg.To] = true
+	s, ok := m.agents[msg.From]
+	if !ok || !s.running {
+		return
 	}
+	if len(msg.ReplyTo) > 0 {
+		if s.answeredIDs == nil {
+			s.answeredIDs = map[string]bool{}
+		}
+		for _, r := range msg.ReplyTo {
+			s.answeredIDs[r.ID] = true
+		}
+		return
+	}
+	if s.answered == nil {
+		s.answered = map[string]bool{}
+	}
+	s.answered[msg.To] = true
 }
 
 // scheduleInboxLocked starts a turn with a's whole inbox when a slot is
@@ -259,6 +293,7 @@ func (m *Manager) startInboxLocked(a *agent) {
 	msgs := a.inbox
 	m.startLocked(a, composeDelivery(msgs), deliveryTurn(msgs))
 	a.delivered = msgs
+	a.gotLocked(msgs...)
 	a.inbox = nil
 	a.inboxQueued = false
 	var senders []string
@@ -311,7 +346,7 @@ func composeDelivery(msgs []Message) string {
 		if msg.GroupNote != "" {
 			parts = append(parts, msg.GroupNote)
 		}
-		parts = append(parts, composeMessage(msg, replyNote(msg.From, msg.ExpectsReply)))
+		parts = append(parts, composeMessage(msg, replyNote(msg.From, msg.ExpectsReply, msg.ID)))
 	}
 	return strings.Join(parts, "\n\n")
 }
@@ -323,9 +358,11 @@ func composeDelivery(msgs []Message) string {
 // (situation, result, evidence) and the note is failureNote.
 func composeMessage(msg Message, note string) string {
 	if !msg.Failed {
-		return deliveryHeaderPrefix + msg.From + " — não é o usuário]\n" + msg.Text + "\n" + note
+		return deliveryHeaderPrefix + msg.From + " — não é o usuário]\n" +
+			refLine("Em resposta ao seu pedido", "Em resposta aos seus pedidos", msg.ReplyTo) + msg.Text + "\n" + note
 	}
 	return noticeHeaderPrefix + " sobre o agente " + msg.From + " — escrito pela Veronica, não por " + msg.From + " nem pelo usuário]\n" +
+		refLine("Sobre o seu pedido", "Sobre os seus pedidos", msg.ReplyTo) +
 		"Situação: bloqueado\nResultado: " + msg.From + " não entregou o que você pediu: " + msg.Text + "\nEvidência: nenhuma\n" +
 		failureNote(msg.From, msg.Stopped)
 }
@@ -341,10 +378,17 @@ const retryNote = noticeHeaderPrefix + " — não é o usuário]\n" +
 // (situation, result, evidence). A result or a notice: do not answer; the
 // recipient still owns what it asked for and reports to the user in natural
 // language.
-func replyNote(from string, expectsReply bool) string {
+//
+// id, when given, is the id of a request: the note names it and asks for it
+// back in replyTo, so the answer is tied to this request and to no other.
+func replyNote(from string, expectsReply bool, id ...string) string {
 	if expectsReply {
-		return "(" + from + " espera uma resposta: responda com send_message para " + from +
-			" (expectsReply false), ou termine o turno com a resposta em texto, que será enviada a " + from + ". " +
+		head, call := from+" espera uma resposta", "(expectsReply false)"
+		if len(id) > 0 && id[0] != "" {
+			head, call = "Este é o pedido "+id[0]+". "+from+" espera uma resposta", `(replyTo "`+id[0]+`")`
+		}
+		return "(" + head + ": responda com send_message para " + from +
+			" " + call + ", ou termine o turno com a resposta em texto, que será enviada a " + from + ". " +
 			"Conclua o pedido inteiro antes de responder; se algo falhar, procure a causa e tente outro caminho antes de responder bloqueado. " +
 			"Responda em três linhas: Situação: feito | parcial | bloqueado; Resultado: o que foi obtido; Evidência: arquivo, comando, link ou nenhuma. " +
 			"Quando bloqueado, acrescente Destrava: a única ação que destrava. Não responda só para confirmar o recebimento.)"
@@ -393,7 +437,7 @@ func wroteText(msgs []llm.Message) bool {
 // that reached the agent must not end in silence. It reports whether it did;
 // a turn made of messages already given twice is not tried again.
 func (m *Manager) retryEmptyLocked(a *agent) bool {
-	if m.closed || a.turnInfo.FromUser || len(a.delivered) == 0 || a.wrote || len(a.answered) > 0 ||
+	if m.closed || a.turnInfo.FromUser || len(a.delivered) == 0 || a.wrote || len(a.answered)+len(a.answeredIDs) > 0 ||
 		anyIn(a.turnInfo.Chains, m.stopped) || slices.ContainsFunc(a.delivered, func(msg Message) bool { return msg.Retry }) {
 		return false
 	}
@@ -412,7 +456,7 @@ func (m *Manager) retryEmptyLocked(a *agent) bool {
 func (m *Manager) failedLocked(a *agent, to []string, reason string) {
 	for _, dest := range to {
 		err := m.replyLocked(Message{From: a.def.Key(), To: dest, Text: capRunes(reason, maxRelayRunes),
-			Chains: a.turnInfo.Chains, Failed: true})
+			Chains: a.turnInfo.Chains, Failed: true, ReplyTo: a.unansweredLocked(dest)})
 		if err != nil {
 			a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: "aviso a " + dest + " não entregue: " + err.Error()})
 		}
@@ -434,7 +478,7 @@ func (m *Manager) relayLocked(a *agent) {
 	}
 	for _, to := range a.awaiting() {
 		err := m.replyLocked(Message{From: a.def.Key(), To: to, Text: text,
-			Chains: a.turnInfo.Chains})
+			Chains: a.turnInfo.Chains, ReplyTo: a.unansweredLocked(to)})
 		if err != nil {
 			a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: "resposta a " + to + " não entregue: " + err.Error()})
 		}

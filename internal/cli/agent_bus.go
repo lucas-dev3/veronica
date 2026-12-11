@@ -20,6 +20,7 @@ type busManager interface {
 	Clear(path string, fn func() error) error
 	Resolve(ref string) (string, error)
 	Send(m orchestrator.Message) (orchestrator.Delivery, error)
+	NewID() string
 	SendAll(msgs []orchestrator.Message) ([]orchestrator.Delivery, error)
 	List() []orchestrator.Summary
 	Alter(path string, fn func() (newPath string, err error)) (string, error)
@@ -49,6 +50,15 @@ const maxListedAgents = 100
 // Send resolves ref (a full path or an unambiguous short name), refuses the
 // caller itself and delivers text with the chains of turn.
 func (b *busImpl) Send(_ context.Context, from, ref, text string, expectsReply bool, turn agenttools.TurnInfo) (agenttools.SendResult, error) {
+	return b.send(from, ref, text, expectsReply, "", turn)
+}
+
+// Reply is Send for the answer to the request replyTo: it expects no reply.
+func (b *busImpl) Reply(_ context.Context, from, ref, text, replyTo string, turn agenttools.TurnInfo) (agenttools.SendResult, error) {
+	return b.send(from, ref, text, false, replyTo, turn)
+}
+
+func (b *busImpl) send(from, ref, text string, expectsReply bool, replyTo string, turn agenttools.TurnInfo) (agenttools.SendResult, error) {
 	to, err := b.resolve(ref)
 	if err != nil {
 		return agenttools.SendResult{}, err
@@ -56,13 +66,16 @@ func (b *busImpl) Send(_ context.Context, from, ref, text string, expectsReply b
 	if to == from {
 		return agenttools.SendResult{}, errors.New("não é possível enviar mensagem a si mesmo")
 	}
-	msg := orchestrator.Message{From: from, To: to, Text: text,
+	msg := orchestrator.Message{ID: b.mgr.NewID(), From: from, To: to, Text: text,
 		Chains: append([]uint64(nil), turn.Chains...), ExpectsReply: expectsReply}
+	if replyTo != "" {
+		msg.ReplyTo = []orchestrator.Ref{{ID: replyTo}}
+	}
 	d, err := b.mgr.Send(msg)
 	if err != nil {
 		return agenttools.SendResult{}, deliverError(to, err)
 	}
-	return agenttools.SendResult{To: to, State: sendState(d)}, nil
+	return agenttools.SendResult{To: to, State: sendState(d), ID: msg.ID}, nil
 }
 
 // sendState is what the sender is told about a delivery.
@@ -86,6 +99,7 @@ func sendState(d orchestrator.Delivery) agenttools.SendState {
 func (b *busImpl) SendAll(_ context.Context, from string, refs []string, text string, expectsReply bool, turn agenttools.TurnInfo) ([]agenttools.SendResult, error) {
 	var paths []string
 	var msgs []orchestrator.Message
+	id := b.mgr.NewID() // one request, one id
 	for _, ref := range refs {
 		to, err := b.resolve(ref)
 		switch {
@@ -97,7 +111,7 @@ func (b *busImpl) SendAll(_ context.Context, from string, refs []string, text st
 			return nil, fmt.Errorf("destinatário repetido: %s", to)
 		}
 		paths = append(paths, to)
-		msgs = append(msgs, orchestrator.Message{From: from, To: to, Text: text,
+		msgs = append(msgs, orchestrator.Message{ID: id, From: from, To: to, Text: text,
 			Chains: append([]uint64(nil), turn.Chains...), ExpectsReply: expectsReply})
 	}
 	ds, err := b.mgr.SendAll(msgs)
@@ -110,7 +124,7 @@ func (b *busImpl) SendAll(_ context.Context, from string, refs []string, text st
 	}
 	out := make([]agenttools.SendResult, len(paths))
 	for i, p := range paths {
-		out[i] = agenttools.SendResult{To: p}
+		out[i] = agenttools.SendResult{To: p, ID: id}
 		if i < len(ds) {
 			out[i].State = sendState(ds[i])
 		}
@@ -135,7 +149,13 @@ func (b *busImpl) resolve(ref string) (string, error) {
 
 // deliverError explains a Deliver refusal to the sender.
 func deliverError(to string, err error) error {
+	var re *orchestrator.ReplyError
 	switch {
+	case errors.As(err, &re) && re.From == "":
+		return fmt.Errorf("replyTo %q não é o id de um pedido que você recebeu; use o id que veio na mensagem (\"Este é o pedido ...\"), "+
+			"ou envie a resposta sem replyTo", re.ID)
+	case errors.As(err, &re):
+		return fmt.Errorf("o pedido %s veio de %s, não de %s; responda a %s", re.ID, re.From, to, re.From)
 	case errors.Is(err, orchestrator.ErrInboxFull):
 		return fmt.Errorf("a caixa de entrada de %s está cheia (%d mensagens esperando); tente mais tarde", to, orchestrator.MaxInbox)
 	case errors.Is(err, orchestrator.ErrNoMessaging):

@@ -17,6 +17,8 @@ const guidance = "## Colaboração com outros agentes\n" +
 	"para corrigir ou completar um pedido que você fez, mande só a correção, não o pedido inteiro de novo. " +
 	"O resultado de send_message diz se a mensagem entrou no turno em andamento ou se ficou na fila. " +
 	"Se uma mensagem assim chegar a você, ela soma ao que você está fazendo: aplique-a e continue.\n" +
+	"- Cada pedido tem um id (como m-7k2q9x). Ao responder com send_message, passe em replyTo o id do pedido que você está respondendo; " +
+	"se recebeu mais de um pedido, responda cada um com o seu id. A resposta que chega a você diz a qual dos seus pedidos pertence.\n" +
 	"- O que você delega continua sendo seu: se a resposta vier parcial ou bloqueada, termine o resto você mesmo ou com outro agente, " +
 	"e leve o bloqueio ao usuário só quando for ele quem precisa agir.\n" +
 	"- Ao responder ao pedido de um agente, use três linhas: Situação: feito | parcial | bloqueado; Resultado: o que foi obtido; " +

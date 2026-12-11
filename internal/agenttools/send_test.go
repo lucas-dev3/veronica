@@ -67,8 +67,8 @@ func TestSendMessage_SchemaHasNoSenderField(t *testing.T) {
 		props = append(props, k)
 	}
 	sort.Strings(props)
-	if !reflect.DeepEqual(props, []string{"expectsReply", "text", "to"}) {
-		t.Errorf("properties = %v, want [expectsReply text to]", props)
+	if !reflect.DeepEqual(props, []string{"expectsReply", "replyTo", "text", "to"}) {
+		t.Errorf("properties = %v, want [expectsReply replyTo text to]", props)
 	}
 	req := append([]string(nil), s.Required...)
 	sort.Strings(req)
@@ -367,5 +367,42 @@ func TestSendMessage_ResultSaysWhenTheMessageIsRead(t *testing.T) {
 	}
 	if strings.Contains(out, "time/docs está") {
 		t.Errorf("result %q says something about a free agent", out)
+	}
+}
+
+// MSG-75: replyTo sends an answer: it goes through Reply, expects no reply
+// unless told otherwise, and the result names the request.
+func TestSendMessage_ReplyTo(t *testing.T) {
+	f := &fakeBus{}
+	out, err := newSendMessage(agentdef.Definition{Name: "bot"}, f).Run(context.Background(), json.RawMessage(`{"to":"chefe","text":"410","replyTo":" m7 "}`))
+	if err != nil || out != "resposta ao pedido m7 enviada a chefe" {
+		t.Fatalf("Run = %q, %v", out, err)
+	}
+	if len(f.replies) != 1 || f.replies[0] != "m7" || len(f.sendCalls) != 1 || f.sendCalls[0].ExpectsReply {
+		t.Fatalf("replies %v, sends %+v", f.replies, f.sendCalls)
+	}
+	for in, want := range map[string]string{
+		`{"to":"chefe","text":"410","replyTo":"m7","expectsReply":true}`: "não espera resposta",
+		`{"to":["chefe","qa"],"text":"410","replyTo":"m7"}`:              "só a ele",
+	} {
+		if _, err := newSendMessage(agentdef.Definition{Name: "bot"}, f).Run(context.Background(), json.RawMessage(in)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", in, err, want)
+		}
+	}
+	if len(f.sendCalls) != 1 {
+		t.Fatalf("a refused replyTo was sent: %+v", f.sendCalls)
+	}
+}
+
+// MSG-74: the sender of a request is told its id; a notice has none to show.
+func TestSendMessage_TellsTheIdOfARequest(t *testing.T) {
+	f := &fakeBus{sendRes: SendResult{ID: "m12"}}
+	tool := newSendMessage(agentdef.Definition{Name: "chefe"}, f)
+	out, err := tool.Run(context.Background(), json.RawMessage(`{"to":"bot","text":"faça"}`))
+	if err != nil || out != "mensagem enfileirada para bot (pedido m12: a resposta virá marcada com esse id)" {
+		t.Fatalf("request: %q, %v", out, err)
+	}
+	if out, _ := tool.Run(context.Background(), json.RawMessage(`{"to":"bot","text":"aviso","expectsReply":false}`)); out != "mensagem enfileirada para bot" {
+		t.Fatalf("notice: %q", out)
 	}
 }
