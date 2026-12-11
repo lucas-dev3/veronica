@@ -159,7 +159,7 @@ func (t sendMessage) Run(ctx context.Context, input json.RawMessage) (string, er
 		case SendBehindUser:
 			return dest + " está ocupado com um pedido do usuário: a mensagem fica na fila e só será lida quando esse turno terminar" + id, nil
 		case SendBehind:
-			return dest + " está ocupado: a mensagem fica na fila e será lida quando o turno atual dele terminar" + id, nil
+			return dest + " está ocupado: a mensagem fica na fila e será lida num turno próprio, depois do atual" + id, nil
 		case SendHeld:
 			return "resposta guardada para " + dest + ": ela chega junto com as respostas dos outros agentes do mesmo pedido", nil
 		}

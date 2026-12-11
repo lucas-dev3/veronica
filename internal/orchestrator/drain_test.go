@@ -11,7 +11,9 @@ import (
 	"github.com/lucas-dev3/veronica/internal/session"
 )
 
-func TestFinish_InboxBecomesOneTurnInArrivalOrder(t *testing.T) {
+// SJ-02: what waits in the inbox is read one sender at a time, in the order
+// it arrived.
+func TestFinish_InboxBecomesOneTurnPerSenderInArrivalOrder(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b", "x/c")
 	startBusy(t, m, b, "x/b")
 	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "primeira", Chains: []uint64{1}}); err != nil {
@@ -26,22 +28,27 @@ func TestFinish_InboxBecomesOneTurnInArrivalOrder(t *testing.T) {
 	b.release(t, "x/b", fakeResult{})
 	b.waitStarted(t, "x/b")
 	inputs, turns := b.runsOf(t, "x/b")
-	if len(inputs) != 2 || inputs[1] != hdrA+"\nprimeira\n"+noticeNote("x/a")+"\n\n"+hdrC+"\nsegunda\n"+noticeNote("x/c") {
-		t.Fatalf("inputs = %q, want one turn with both messages in order", inputs)
+	if len(inputs) != 2 || inputs[1] != hdrA+"\nprimeira\n"+noticeNote("x/a") || fmt.Sprint(turns[1].Chains) != "[1]" {
+		t.Fatalf("inputs = %q, want a turn with the message of x/a only", inputs)
+	}
+	if got := inboxOf(m, "x/b"); len(got) != 1 || got[0].From != "x/c" {
+		t.Fatalf("inbox while x/b reads x/a = %+v, want the message of x/c", got)
+	}
+	b.release(t, "x/b", fakeResult{})
+	inputs, turns = ran(t, b, "x/b", 3)
+	if inputs[2] != hdrC+"\nsegunda\n"+noticeNote("x/c") || fmt.Sprint(turns[2].Chains) != "[2 1]" {
+		t.Fatalf("third turn = %q in %v, want the message of x/c", inputs[2], turns[2].Chains)
 	}
 	if got := inboxOf(m, "x/b"); len(got) != 0 {
 		t.Fatalf("inbox after the drain = %+v", got)
 	}
 	ti := turns[1]
-	if ti.FromUser || fmt.Sprint(ti.Chains) != "[1 2]" {
-		t.Fatalf("coalesced TurnInfo = %+v, want chains union [1 2]", ti)
-	}
-	if ti.TurnID == turns[0].TurnID || ti.TurnID == 0 {
-		t.Fatalf("coalesced turn reuses TurnID %d", ti.TurnID)
+	if ti.FromUser || ti.TurnID == turns[0].TurnID || ti.TurnID == 0 || turns[2].TurnID == ti.TurnID {
+		t.Fatalf("delivery TurnInfo = %+v, want a turn of its own, not of the user", ti)
 	}
 	b.release(t, "x/b", fakeResult{})
 	waitState(t, m, "x/b", StateDone)
-	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 2 {
+	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 3 {
 		t.Fatalf("more turns than messages warrant: %q", inputs)
 	}
 }

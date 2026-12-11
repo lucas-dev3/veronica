@@ -63,14 +63,13 @@ func taking(got *[]string, text string) fakeResult {
 	}}
 }
 
-// MSG-65: a message for an agent that works for another agent joins the
-// running turn: no second turn, the model gets it with a note that the work
+// MSG-65: a message of the agent a turn works for joins the running turn: no second turn, the model gets it with a note that the work
 // goes on, and the transcript shows it.
 func TestSteer_MessageJoinsTheRunningTurn(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b", "x/c")
 	steering(b, "x/b")
 	working(t, m, b)
-	if d := send(t, m, Message{From: "x/c", To: "x/b", Text: "é dezembro, não novembro", Chains: []uint64{9}}); d != Steered {
+	if d := send(t, m, Message{From: "x/a", To: "x/b", Text: "é dezembro, não novembro", Chains: []uint64{9}}); d != Steered {
 		t.Fatalf("delivery = %v, want Steered", d)
 	}
 	if n := len(inboxOf(m, "x/b")); n != 0 {
@@ -82,7 +81,7 @@ func TestSteer_MessageJoinsTheRunningTurn(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("the turn took %d messages, want 1", len(got))
 	}
-	for _, want := range []string{"[mensagem do agente x/c — não é o usuário]", "é dezembro, não novembro", "soma ao trabalho em andamento", "x/c não espera resposta"} {
+	for _, want := range []string{"[mensagem do agente x/a — não é o usuário]", "é dezembro, não novembro", "soma ao trabalho em andamento", "x/a não espera resposta"} {
 		if !strings.Contains(got[0], want) {
 			t.Errorf("steer misses %q:\n%s", want, got[0])
 		}
@@ -93,11 +92,11 @@ func TestSteer_MessageJoinsTheRunningTurn(t *testing.T) {
 	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 1 {
 		t.Fatalf("x/b ran %d turns, want one", len(inputs))
 	}
-	if lines := linesOfKind(m, "x/b", LineAgent); len(lines) != 2 || lines[1].From != "x/c" {
+	if lines := linesOfKind(m, "x/b", LineAgent); len(lines) != 2 || lines[1].From != "x/a" {
 		t.Fatalf("agent lines = %+v, want the request and the steer", lines)
 	}
-	if s, _ := m.Get("x/b"); len(s.Runs) != 1 || s.Runs[0].Origin != "x/a, x/c" {
-		t.Fatalf("runs = %+v, want one run from x/a, x/c", s.Runs)
+	if s, _ := m.Get("x/b"); len(s.Runs) != 1 || s.Runs[0].Origin != "x/a" {
+		t.Fatalf("runs = %+v, want one run from x/a", s.Runs)
 	}
 	// x/a asked: it gets the answer, in the chains of both messages. x/c did not.
 	inputs, turns := ran(t, b, "x/a", 1)
@@ -114,14 +113,14 @@ func TestSteer_RequestIsAnsweredByTheTurnItJoined(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b", "x/c")
 	steering(b, "x/b")
 	working(t, m, b)
-	send(t, m, Message{From: "x/c", To: "x/b", Text: "e o total?", ExpectsReply: true, Chains: []uint64{9}})
+	send(t, m, Message{From: "x/a", To: "x/b", Text: "e o total?", ExpectsReply: true, Chains: []uint64{9}})
 	var got []string
 	b.release(t, "x/b", taking(&got, "total 10"))
 	idle(t, m, "x/b")
-	if len(got) != 1 || !strings.Contains(got[0], "x/c espera uma resposta") {
+	if len(got) != 1 || !strings.Contains(got[0], "x/a espera uma resposta") {
 		t.Fatalf("steer = %q", got)
 	}
-	for _, p := range []string{"x/a", "x/c"} {
+	for _, p := range []string{"x/a"} {
 		if inputs, _ := ran(t, b, p, 1); !strings.Contains(inputs[0], "total 10") {
 			t.Errorf("%s got %q, want the answer", p, inputs[0])
 		}
@@ -134,7 +133,7 @@ func TestSteer_LaterMessagesCarryTheChainsOfTheSteer(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b", "x/c", "x/d")
 	steering(b, "x/b")
 	working(t, m, b)
-	send(t, m, Message{From: "x/c", To: "x/b", Text: "use a base nova", Chains: []uint64{9}})
+	send(t, m, Message{From: "x/a", To: "x/b", Text: "use a base nova", Chains: []uint64{9}})
 	b.release(t, "x/b", fakeResult{do: func(h runtime.Hooks) {
 		h.Steer()
 		// the tool call still holds the chains the turn started with
@@ -235,14 +234,14 @@ func TestSteer_StopDropsWaitingSteers(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b", "x/c", "x/d")
 	steering(b, "x/b", "x/d")
 	working(t, m, b)
-	send(t, m, Message{From: "x/c", To: "x/b", Text: "some", Chains: []uint64{4}})
+	send(t, m, Message{From: "x/a", To: "x/b", Text: "some", Chains: []uint64{4}})
 	// x/d works in another chain and has a steer of chain 4 waiting.
 	if err := m.Deliver(Message{From: "x/a", To: "x/d", Text: "outro pedido", ExpectsReply: true, Chains: []uint64{5}}); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/d")
-	send(t, m, Message{From: "x/c", To: "x/d", Text: "da cadeia 4", Chains: []uint64{4}})
-	send(t, m, Message{From: "x/c", To: "x/d", Text: "da cadeia 7", Chains: []uint64{7}})
+	send(t, m, Message{From: "x/a", To: "x/d", Text: "da cadeia 4", Chains: []uint64{4}})
+	send(t, m, Message{From: "x/a", To: "x/d", Text: "da cadeia 7", Chains: []uint64{7}})
 	if err := m.Stop("x/b"); err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +265,7 @@ func TestSteer_ReadySignalsTheRunner(t *testing.T) {
 	var got []string
 	b.release(t, "x/b", fakeResult{do: func(h runtime.Hooks) {
 		go func() {
-			if _, err := m.Send(Message{From: "x/c", To: "x/b", Text: "agora", Chains: []uint64{9}}); err != nil {
+			if _, err := m.Send(Message{From: "x/a", To: "x/b", Text: "agora", Chains: []uint64{9}}); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -281,11 +280,11 @@ func TestSteer_ReadySignalsTheRunner(t *testing.T) {
 }
 
 // MSG-64 with MSG-65: a request sent to several agents joins the turn of
-// the one that works, and its answer still waits for the others.
+// the one that already works for the sender, and its answer still waits for the others.
 func TestSteer_GroupRequestJoinsAndTheAnswersStillComeTogether(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b", "x/c", "x/z")
 	steering(b, "x/b", "x/a")
-	if err := m.Deliver(Message{From: "x/z", To: "x/b", Text: "trabalho longo", Chains: []uint64{2}}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "trabalho longo", Chains: []uint64{2}}); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/b")

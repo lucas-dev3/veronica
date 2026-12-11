@@ -345,7 +345,7 @@ func TestSendMessage_ResultSaysWhenTheMessageIsRead(t *testing.T) {
 		SendQueued:     "mensagem enfileirada para time/qa",
 		SendSteered:    "entra no turno em andamento",
 		SendBehindUser: "time/qa está ocupado com um pedido do usuário",
-		SendBehind:     "será lida quando o turno atual dele terminar",
+		SendBehind:     "será lida num turno próprio, depois do atual",
 		SendHeld:       "chega junto com as respostas dos outros agentes",
 	} {
 		fb := &fakeBus{sendRes: SendResult{To: "time/qa", State: state}}
