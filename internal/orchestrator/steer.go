@@ -146,11 +146,7 @@ func (a *agent) unsteerLocked() {
 // turn: the same header as a delivered message, so the attribution is kept
 // in the session history, and a note that says the work in progress goes on.
 func composeSteer(msg Message) string {
-	note := steerNote(msg.From, msg.ExpectsReply)
-	if msg.Failed {
-		note = failureNote(msg.From)
-	}
-	return deliveryHeaderPrefix + msg.From + " — não é o usuário]\n" + msg.Text + "\n" + note
+	return composeMessage(msg, steerNote(msg.From, msg.ExpectsReply))
 }
 
 // steerNote is the line under a message that joined a running turn.

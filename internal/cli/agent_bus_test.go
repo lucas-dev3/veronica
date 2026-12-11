@@ -304,7 +304,10 @@ func (h *fakeOrchHandle) Close() error { return nil }
 
 type fakeOrchRunner struct{ h *fakeOrchHandle }
 
-func (r *fakeOrchRunner) Run(ctx context.Context, _ agentdef.Definition, _ []llm.Message, input string, _ agentrt.Hooks) ([]llm.Message, error) {
+func (r *fakeOrchRunner) Run(ctx context.Context, _ agentdef.Definition, _ []llm.Message, input string, hk agentrt.Hooks) ([]llm.Message, error) {
+	if hk.OnText != nil {
+		hk.OnText("ok") // streamed, as a real runner does: it is the turn's answer
+	}
 	run := orchRun{path: r.h.def.Key(), def: r.h.def, input: input, ctx: ctx}
 	if r.h.f.onRun != nil {
 		r.h.f.onRun(run)

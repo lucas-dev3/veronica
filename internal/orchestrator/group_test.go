@@ -146,8 +146,10 @@ func TestGroup_StopDropsTheHeldAnswers(t *testing.T) {
 	}
 	idle(t, m, "x/c")
 	time.Sleep(50 * time.Millisecond)
-	if inputs, _ := b.runsOf(t, "x/a"); len(inputs) != 0 || len(inboxOf(m, "x/a")) != 0 {
-		t.Fatalf("x/a got %q (inbox %d) after the chain was cut", inputs, len(inboxOf(m, "x/a")))
+	// x/a hears only that the user stopped x/c (MSG-69), not the held answer.
+	inputs, _ := b.runsOf(t, "x/a")
+	if len(inputs) != 1 || !strings.Contains(inputs[0], "Foi o usuário quem interrompeu x/c") || strings.Contains(inputs[0], "B diz sim") {
+		t.Fatalf("x/a got %q after the chain was cut, want only the notice about x/c", inputs)
 	}
 	m.mu.Lock()
 	n := len(m.groups)
