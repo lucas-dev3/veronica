@@ -15,11 +15,11 @@ func TestComposeDelivery_EachMessageNamedInArrivalOrder(t *testing.T) {
 		{From: "x/a", Text: "primeira\ncom duas linhas"},
 		{From: "x/c", Text: "segunda"},
 	})
-	want := hdrA + "\nprimeira\ncom duas linhas\n" + replyNote("x/a", false) + "\n\n" + hdrC + "\nsegunda\n" + replyNote("x/c", false)
+	want := hdrA + "\nprimeira\ncom duas linhas\n" + noticeNote("x/a") + "\n\n" + hdrC + "\nsegunda\n" + noticeNote("x/c")
 	if got != want {
 		t.Fatalf("composeDelivery =\n%q\nwant\n%q", got, want)
 	}
-	if one := composeDelivery([]Message{{From: "x/a", Text: "oi"}}); one != hdrA+"\noi\n"+replyNote("x/a", false) {
+	if one := composeDelivery([]Message{{From: "x/a", Text: "oi"}}); one != hdrA+"\noi\n"+noticeNote("x/a") {
 		t.Fatalf("one message = %q", one)
 	}
 }
@@ -31,7 +31,7 @@ func TestDeliver_IdleAgentWithFreeSlotStartsTurnAtOnce(t *testing.T) {
 	}
 	b.waitStarted(t, "x/b")
 	inputs, turns := b.runsOf(t, "x/b")
-	if len(inputs) != 1 || inputs[0] != hdrA+"\npode revisar?\n"+replyNote("x/a", false) {
+	if len(inputs) != 1 || inputs[0] != hdrA+"\npode revisar?\n"+noticeNote("x/a") {
 		t.Fatalf("Run input = %q, want sender path, text and the agent notice", inputs)
 	}
 	ti := turns[0]
@@ -73,7 +73,7 @@ func TestDeliver_NoFreeSlotWaitsThenStartsWithEverything(t *testing.T) {
 	b.release(t, "x/c", fakeResult{})
 	b.waitStarted(t, "x/b")
 	inputs, turns := b.runsOf(t, "x/b")
-	if len(inputs) != 1 || inputs[0] != hdrA+"\num\n"+replyNote("x/a", false)+"\n\n"+hdrC+"\ndois\n"+replyNote("x/c", false) {
+	if len(inputs) != 1 || inputs[0] != hdrA+"\num\n"+noticeNote("x/a")+"\n\n"+hdrC+"\ndois\n"+noticeNote("x/c") {
 		t.Fatalf("Run input = %q, want both messages in one turn", inputs)
 	}
 	if ti := turns[0]; ti.FromUser || fmt.Sprint(ti.Chains) != "[1 2]" {
@@ -158,3 +158,7 @@ func TestDeliver_DeliveryTurnCarriesTheMessageChains(t *testing.T) {
 	b.release(t, "x/b", fakeResult{})
 	waitState(t, m, "x/b", StateDone)
 }
+
+// noticeNote is what goes under a delivered notice: a message that asks for
+// no answer and answers no request.
+func noticeNote(from string) string { return replyNote(from, false) + "\n" + quietNote }

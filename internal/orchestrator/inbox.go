@@ -71,6 +71,10 @@ type Message struct {
 	// itself (report.go): the name of that work. Text is then the whole of
 	// what the model reads. Set by the Manager only.
 	Report string `json:",omitempty"`
+	// Answers marks a message its sender wrote, without saying which
+	// request it answers, in a turn that owed the recipient an answer: it
+	// is a result, not a notice (quiet.go). Set by the Manager only.
+	Answers bool `json:",omitempty"`
 }
 
 // inboxState is the messaging part of an agent, embedded in agent and, like
@@ -104,6 +108,9 @@ type inboxState struct {
 	finalText string
 	// wrote is set once the current turn wrote any text.
 	wrote bool
+	// quiet is set when the current turn said it has nothing for the user
+	// (quiet.go).
+	quiet bool
 
 	steerState // messages that join the running turn (steer.go)
 }
@@ -139,6 +146,7 @@ func (m *Manager) deliverLocked(msg Message) (Delivery, error) {
 		if err := m.checkDeliverLocked(msg, false); err != nil {
 			return 0, err
 		}
+		m.tagAnswerLocked(&msg)
 		m.holdLocked(g, msg)
 		m.markAnsweredLocked(msg)
 		return Held, nil
@@ -194,6 +202,7 @@ func (m *Manager) acceptLocked(msg Message) Delivery {
 			}
 		}
 	}
+	m.tagAnswerLocked(&msg)
 	m.markAnsweredLocked(msg)
 	if s, ok := m.agents[msg.From]; ok && s.running && msg.ExpectsReply {
 		s.sent = append(s.sent, sent{to: msg.To, id: msg.ID})
@@ -215,6 +224,16 @@ func (m *Manager) acceptLocked(msg Message) Delivery {
 		m.scheduleInboxLocked(a)
 	}
 	return Queued
+}
+
+// tagAnswerLocked sets msg.Answers when the running turn of msg's sender
+// owes msg.To an answer and msg, which asks for none, does not say which
+// request it answers: it counts for them (markAnsweredLocked).
+func (m *Manager) tagAnswerLocked(msg *Message) {
+	s, ok := m.agents[msg.From]
+	if ok && s.running && !msg.ExpectsReply && len(msg.ReplyTo) == 0 && len(s.unansweredLocked(msg.To)) > 0 {
+		msg.Answers = true
+	}
 }
 
 // markAnsweredLocked notes, in the running turn of msg's sender, that it
@@ -371,7 +390,11 @@ func composeDelivery(msgs []Message) string {
 			parts = append(parts, msg.Text)
 			continue
 		}
-		parts = append(parts, composeMessage(msg, replyNote(msg.From, msg.ExpectsReply, msg.ID)))
+		note := replyNote(msg.From, msg.ExpectsReply, msg.ID)
+		if quietable(msg) {
+			note += "\n" + quietNote
+		}
+		parts = append(parts, composeMessage(msg, note))
 	}
 	return strings.Join(parts, "\n\n")
 }

@@ -155,6 +155,9 @@ type Bus interface {
 	// DeleteSpace removes the empty space ref on behalf of caller and
 	// returns the path it removed.
 	DeleteSpace(ctx context.Context, caller, ref string, t TurnInfo) (string, error)
+	// Quiet ends the turn of from in silence: it read only notices of other
+	// agents with nothing new for the user.
+	Quiet(ctx context.Context, from string, t TurnInfo) error
 	// StartTask opens a task of from: a conversation of its own beside its
 	// chat, with brief as the first message. Its answer comes back to the
 	// chat as a report.

@@ -26,7 +26,7 @@ func TestFinish_InboxBecomesOneTurnInArrivalOrder(t *testing.T) {
 	b.release(t, "x/b", fakeResult{})
 	b.waitStarted(t, "x/b")
 	inputs, turns := b.runsOf(t, "x/b")
-	if len(inputs) != 2 || inputs[1] != hdrA+"\nprimeira\n"+replyNote("x/a", false)+"\n\n"+hdrC+"\nsegunda\n"+replyNote("x/c", false) {
+	if len(inputs) != 2 || inputs[1] != hdrA+"\nprimeira\n"+noticeNote("x/a")+"\n\n"+hdrC+"\nsegunda\n"+noticeNote("x/c") {
 		t.Fatalf("inputs = %q, want one turn with both messages in order", inputs)
 	}
 	if got := inboxOf(m, "x/b"); len(got) != 0 {
@@ -62,7 +62,7 @@ func TestFinish_InboxWaitsForAFreeSlotBehindTheQueue(t *testing.T) {
 	}
 	b.release(t, "x/c", fakeResult{})
 	b.waitStarted(t, "x/b")
-	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 2 || inputs[1] != hdrA+"\noi\n"+replyNote("x/a", false) {
+	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 2 || inputs[1] != hdrA+"\noi\n"+noticeNote("x/a") {
 		t.Fatalf("x/b inputs = %q", inputs)
 	}
 	b.release(t, "x/b", fakeResult{})
@@ -87,7 +87,7 @@ func TestSubmit_UserGoesAheadOfTheWaitingInbox(t *testing.T) {
 	}
 	b.release(t, "x/b", fakeResult{})
 	b.waitStarted(t, "x/b")
-	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 2 || inputs[1] != hdrA+"\noi\n"+replyNote("x/a", false) {
+	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 2 || inputs[1] != hdrA+"\noi\n"+noticeNote("x/a") {
 		t.Fatalf("x/b inputs = %q, want the delivery after the user's turn", inputs)
 	}
 	b.release(t, "x/b", fakeResult{})
@@ -119,7 +119,7 @@ func TestFinish_LockedTurnKeepsInboxForNextTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/b")
-	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 1 || inputs[0] != hdrA+"\nespera\n"+replyNote("x/a", false)+"\n\n"+hdrA+"\noutra\n"+replyNote("x/a", false) {
+	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 1 || inputs[0] != hdrA+"\nespera\n"+noticeNote("x/a")+"\n\n"+hdrA+"\noutra\n"+noticeNote("x/a") {
 		t.Fatalf("inputs = %q, want the kept message then the new one", inputs)
 	}
 	b.release(t, "x/b", fakeResult{})

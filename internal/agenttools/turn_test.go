@@ -119,3 +119,7 @@ func (busStub) Reply(ctx context.Context, from, ref, text, replyTo string, t Tur
 func (busStub) Cancel(ctx context.Context, from, ref, id string, t TurnInfo) (CancelResult, error) {
 	return CancelResult{}, nil
 }
+
+func (busStub) Quiet(_ context.Context, from string, _ TurnInfo) error {
+	return nil
+}

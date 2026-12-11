@@ -45,6 +45,9 @@ type fakeBus struct {
 	spaceRes       string
 	spaceErr       error
 
+	quiets   []string
+	quietErr error
+
 	taskCalls []taskCall
 	taskRes   TaskResult
 	taskErr   error
@@ -233,4 +236,9 @@ func (f *fakeBus) MessageTask(_ context.Context, from, id, text string, _ TurnIn
 func (f *fakeBus) CloseTask(_ context.Context, from, id string, _ TurnInfo) (TaskResult, error) {
 	f.taskCalls = append(f.taskCalls, taskCall{Op: "close", From: from, ID: id})
 	return f.taskRes, f.taskErr
+}
+
+func (f *fakeBus) Quiet(_ context.Context, from string, _ TurnInfo) error {
+	f.quiets = append(f.quiets, from)
+	return f.quietErr
 }

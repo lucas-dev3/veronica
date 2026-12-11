@@ -29,6 +29,7 @@ type busManager interface {
 	Refresh() error
 	Note(path, text string) error
 	Ask(path string, turnID uint64, qs []ask.Question) error
+	Quiet(path string, turnID uint64) error
 }
 
 var _ busManager = (*orchestrator.Manager)(nil)
@@ -215,6 +216,24 @@ func (b *busImpl) List(from string) ([]agenttools.AgentInfo, int, error) {
 }
 
 // Ask records the questions of from's running turn.
+// Quiet ends from's turn in silence (agenttools.Bus). The refusals say what
+// to do instead.
+func (b *busImpl) Quiet(_ context.Context, from string, turn agenttools.TurnInfo) error {
+	switch err := b.mgr.Quiet(from, turn.TurnID); {
+	case errors.Is(err, orchestrator.ErrQuietTurn):
+		return errors.New("só vale para o aviso de outro agente (uma mensagem que não pede resposta); neste turno, responda normalmente")
+	case errors.Is(err, orchestrator.ErrQuietResult):
+		return errors.New("este turno traz um resultado (a resposta a um pedido seu, o aviso de que um agente parou ou o relatório de uma tarefa): " +
+			"conte ao usuário o que chegou, com as suas palavras")
+	case errors.Is(err, orchestrator.ErrQuietUnanswered):
+		return errors.New("há um pedido de outro agente sem resposta neste turno: responda a ele com send_message e depois chame no_update de novo")
+	case errors.Is(err, orchestrator.ErrNoTurn), errors.Is(err, orchestrator.ErrUnknownAgent):
+		return errors.New("o turno não está mais em andamento")
+	default:
+		return err
+	}
+}
+
 func (b *busImpl) Ask(_ context.Context, from string, qs []ask.Question, turn agenttools.TurnInfo) error {
 	switch err := b.mgr.Ask(from, turn.TurnID, qs); {
 	case errors.Is(err, orchestrator.ErrAlreadyAsked):

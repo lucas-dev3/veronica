@@ -345,6 +345,7 @@ func newBusManager(t *testing.T, e *env, b orchestrator.Backend) *orchestrator.M
 }
 
 func (f *fakeBusManager) Ask(string, uint64, []ask.Question) error { return nil }
+func (f *fakeBusManager) Quiet(string, uint64) error               { return nil }
 
 // MSG-63: a coordinator asks one agent after another, each request sent from
 // the turn the previous answer started; no count of the chain stops it.
