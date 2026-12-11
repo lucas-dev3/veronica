@@ -9,9 +9,17 @@ import (
 	"github.com/lucas-dev3/veronica/internal/llm"
 )
 
-// MaxInbox is how many messages may wait in an agent's inbox; one more is
-// refused with ErrInboxFull.
-const MaxInbox = 20
+// MaxInbox is how many messages of other agents may wait for an agent
+// (requests and notices of theirs); one more is refused with ErrInboxFull.
+// What answers a request the agent itself made, and what the Manager
+// writes (a failure, a stop), is not counted: the agent asked for it, and
+// refusing it would leave the agent waiting for an answer that never
+// comes. Answers have a ceiling of their own, MaxInboxAnswers, far above
+// what the requests of an agent can bring.
+const (
+	MaxInbox        = 20
+	MaxInboxAnswers = 200
+)
 
 var (
 	// ErrInboxFull is returned by Deliver when MaxInbox messages already wait.
@@ -185,10 +193,44 @@ func (m *Manager) checkDeliverLocked(msg Message, full bool) error {
 		return ErrNoMessaging
 	case anyIn(msg.Chains, m.stopped):
 		return ErrChainStopped
-	case full && len(a.inbox)+len(a.steers) >= MaxInbox:
+	case full && m.inboxFullLocked(a, msg):
 		return ErrInboxFull
 	}
 	return nil
+}
+
+// answersLocked reports whether msg gives its receiver something it asked
+// for: it names the request it answers, or its sender's running turn owes
+// the receiver an answer and msg asks for none (tagAnswerLocked).
+func (m *Manager) answersLocked(msg Message) bool {
+	if len(msg.ReplyTo) > 0 || msg.Answers {
+		return true
+	}
+	s, ok := m.agents[msg.From]
+	return ok && s.running && !msg.ExpectsReply && len(s.unansweredLocked(msg.To)) > 0
+}
+
+// inboxFullLocked reports whether a has no room for msg. A notice of the
+// Manager always has room; an answer has it up to MaxInboxAnswers; anything
+// else, up to MaxInbox, counted among its like.
+func (m *Manager) inboxFullLocked(a *agent, msg Message) bool {
+	system := func(x Message) bool { return x.Failed || x.Notice || x.Report != "" }
+	if system(msg) {
+		return false
+	}
+	answer := m.answersLocked(msg)
+	n := 0
+	for _, list := range [][]Message{a.inbox, a.steers} {
+		for _, x := range list {
+			if !system(x) && (len(x.ReplyTo) > 0 || x.Answers) == answer {
+				n++
+			}
+		}
+	}
+	if answer {
+		return n >= MaxInboxAnswers
+	}
+	return n >= MaxInbox
 }
 
 // acceptLocked takes msg, already checked: into the running turn of its
