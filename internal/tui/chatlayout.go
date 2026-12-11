@@ -32,6 +32,8 @@ const (
 	partInfo                    // a notice of the session (LineInfo)
 	partErr                     // an error of the session (LineError)
 	partAsk                     // a question to the user (ask.Text)
+	partMsgTag                  // what kind of message of another agent this is (chatmsgs.go)
+	partMsg                     // the text of a message of another agent
 )
 
 // chatPart is one piece of a block; text is raw (sanitized when laid out).
@@ -48,18 +50,22 @@ type chatBlock struct {
 	key string
 	// abs is the absolute index of the first line of a live block (see
 	// Snapshot.LinesTotal); it orders the live blocks across buffer drops.
-	abs   uint64
-	user  bool
+	abs  uint64
+	user bool
+	// from is the agent that wrote the block, when it is a message another
+	// agent sent to the agent of the chat; sys marks a text of veronica
+	// itself (chatmsgs.go).
+	from  string
+	sys   bool
 	at    time.Time
 	parts []chatPart
 }
-
-// fromAgent reports whether the block is a message from another agent.
 
 // sum is a hash of the block content, so a cached layout of a block that
 // changed (a streaming reply) is rebuilt.
 func (b chatBlock) sum() uint64 {
 	h := fnv.New64a()
+	fmt.Fprintf(h, "%s\x00%t\x00", b.from, b.sys)
 	for _, p := range b.parts {
 		fmt.Fprintf(h, "%d\x00%s\x00%d\x00", p.kind, p.name, len(p.text))
 		h.Write([]byte(p.text))
@@ -76,11 +82,15 @@ func historyBlocks(msgs []llm.Message, base int) []chatBlock {
 	var out []chatBlock
 	names := map[string]string{} // tool use id -> name
 	var cur *chatBlock
+	// quiet is set once the block said it has nothing for the user
+	// (no_update, accepted): what the agent wrote after it is not shown,
+	// as in the live chat.
+	quiet := false
 	flush := func() {
 		if cur != nil && len(cur.parts) > 0 {
 			out = append(out, *cur)
 		}
-		cur = nil
+		cur, quiet = nil, false
 	}
 	for i, msg := range msgs {
 		user := msg.Role == "user"
@@ -91,9 +101,14 @@ func historyBlocks(msgs []llm.Message, base int) []chatBlock {
 				delivery = delivery || (b.ToolResult == nil && orchestrator.IsDelivery(b.Text))
 			}
 			if delivery {
-				// A message from another agent is not shown in the chat: the
-				// agent's own answer to it is.
+				// What other agents sent: one block each, under the name
+				// of who sent it; the agent's answer is a new block.
 				flush()
+				for j, b := range msg.Blocks {
+					if b.ToolResult == nil && orchestrator.IsDelivery(b.Text) {
+						out = append(out, deliveryBlocks(fmt.Sprintf("h%d.%d", base+i, j), msg.At, b.Text)...)
+					}
+				}
 				continue
 			}
 			user = hasText
@@ -117,6 +132,9 @@ func historyBlocks(msgs []llm.Message, base int) []chatBlock {
 				}
 				cur.parts = append(cur.parts, chatPart{kind: partTool, name: b.ToolUse.Name, text: string(b.ToolUse.Input)})
 			case b.ToolResult != nil:
+				if names[b.ToolResult.ToolUseID] == quietTool && !b.ToolResult.IsError {
+					quiet = true
+				}
 				if b.ToolResult.IsError {
 					text := b.ToolResult.Content
 					if n := names[b.ToolResult.ToolUseID]; n != "" {
@@ -124,7 +142,7 @@ func historyBlocks(msgs []llm.Message, base int) []chatBlock {
 					}
 					cur.parts = append(cur.parts, chatPart{kind: partToolErr, text: text})
 				}
-			case b.Text != "":
+			case b.Text != "" && !(quiet && !user):
 				cur.parts = append(cur.parts, chatPart{kind: partText, text: b.Text})
 			}
 		}
@@ -163,9 +181,11 @@ func liveBlocks(lines []orchestrator.Line, total uint64) []chatBlock {
 			continue
 		}
 		if l.Kind == orchestrator.LineAgent {
-			// A message from another agent is not shown in the chat (it is
-			// in /logs): what follows is a new block, the agent's answer.
+			// A message from another agent is a block of its own; what
+			// follows is a new block, the agent's answer.
 			flush()
+			out = append(out, msgBlock(fmt.Sprintf("l%d", abs), l.At, l.Delivered()))
+			out[len(out)-1].abs = abs
 			continue
 		}
 		if cur == nil {
@@ -376,7 +396,17 @@ func (m *model) layoutBlock(b chatBlock, cw int) []string {
 			}
 		case p.kind == partText:
 			lines = append(lines, m.agentText(b.key+":"+fmt.Sprint(pi), p.text, cw)...)
+		case p.kind == partMsgTag:
+			lines = append(lines, styledLine{{clip(p.text, cw), m.th.Info}})
+		case p.kind == partMsg:
+			lines = append(lines, m.clipRows(m.agentText(b.key+":"+fmt.Sprint(pi), p.text, cw), maxMsgRows)...)
 		case p.kind == partTool:
+			if p.name == "send_message" {
+				if sent, ok := m.sentLines(b.key+":"+fmt.Sprint(pi), p.text, cw); ok {
+					lines = append(lines, sent...)
+					break
+				}
+			}
 			if s, ok := agentToolSummary(p.name, p.text); ok {
 				lines = append(lines, styledLine{{"→ ", m.th.Accent}, {clip(s, cw), m.th.Label}})
 				break
@@ -419,11 +449,16 @@ func (m *model) layoutBlock(b chatBlock, cw int) []string {
 	if !b.at.IsZero() {
 		stamp = b.at.In(m.now().Location()).Format("15:04")
 	}
-	who := seg{"Você", m.th.You}
-	if !b.user {
-		who = seg{"◆ " + m.chatName(), m.th.AgentColor(m.chat).Bold(true)}
+	who := []seg{{"Você", m.th.You}}
+	switch {
+	case b.sys:
+		who = []seg{{"Veronica", m.th.Muted}, {" para " + m.chatName(), m.th.Muted}}
+	case b.from != "":
+		who = []seg{{"◆ " + oneLine(b.from), m.th.AgentColor(b.from).Bold(true)}, {" para " + m.chatName(), m.th.Muted}}
+	case !b.user:
+		who = []seg{{"◆ " + m.chatName(), m.th.AgentColor(m.chat).Bold(true)}}
 	}
-	head := renderSegs([]seg{{"[" + stamp + "]", m.th.Muted}, {" ", plain}, who}, cw)
+	head := renderSegs(append([]seg{{"[" + stamp + "]", m.th.Muted}, {" ", plain}}, who...), cw)
 	out := []string{head, strings.Repeat(" ", cw)}
 	for _, l := range lines {
 		out = append(out, renderSegs(l, cw))
