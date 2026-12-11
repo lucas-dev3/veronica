@@ -126,7 +126,7 @@ func (m *Manager) repoint(from, to string) {
 // waited on the question it answers and the senders of its delivery that
 // expect a reply, less the ones the turn already sent a message to.
 func (a *agent) awaiting() []string {
-	return slices.DeleteFunc(a.owed(), func(from string) bool { return a.answered[from] })
+	return slices.DeleteFunc(a.owed(), func(from string) bool { return a.answered[from] || a.settled(from) })
 }
 
 // owed are the agents that asked for the result of a's turn, whether or not

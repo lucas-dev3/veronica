@@ -101,3 +101,7 @@ func TestBus_StubUsable(t *testing.T) {
 func (busStub) Ask(context.Context, string, []ask.Question, TurnInfo) error { return nil }
 
 func (busStub) ListModels() ([]ModelInfo, error) { return nil, nil }
+
+func (busStub) Reply(ctx context.Context, from, ref, text, replyTo string, t TurnInfo) (SendResult, error) {
+	return SendResult{}, nil
+}

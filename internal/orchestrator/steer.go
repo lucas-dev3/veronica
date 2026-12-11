@@ -98,6 +98,7 @@ func (a *agent) takeSteersLocked(now time.Time) []string {
 			continue
 		}
 		a.delivered = append(a.delivered, msg)
+		a.gotLocked(msg)
 		a.addLine(Line{At: now, Kind: LineAgent, From: msg.From, Text: msg.Text})
 		for _, c := range msg.Chains {
 			if !slices.Contains(chains, c) {
@@ -146,16 +147,20 @@ func (a *agent) unsteerLocked() {
 // turn: the same header as a delivered message, so the attribution is kept
 // in the session history, and a note that says the work in progress goes on.
 func composeSteer(msg Message) string {
-	return composeMessage(msg, steerNote(msg.From, msg.ExpectsReply))
+	return composeMessage(msg, steerNote(msg.From, msg.ExpectsReply, msg.ID))
 }
 
 // steerNote is the line under a message that joined a running turn.
-func steerNote(from string, expectsReply bool) string {
+func steerNote(from string, expectsReply bool, id ...string) string {
 	s := "(Esta mensagem de " + from + " chegou enquanto você trabalha. Ela soma ao trabalho em andamento, não o cancela: " +
 		"leia agora, aplique o que ela corrige ou acrescenta daqui em diante e continue o que falta, a menos que ela mande parar. "
 	if expectsReply {
-		return s + from + " espera uma resposta: responda com send_message para " + from +
-			" (expectsReply false), ou inclua a resposta no texto final deste turno, que também será enviado a " + from + ".)"
+		head, call := "", "(expectsReply false)"
+		if len(id) > 0 && id[0] != "" {
+			head, call = "Este é o pedido "+id[0]+". ", `(replyTo "`+id[0]+`")`
+		}
+		return s + head + from + " espera uma resposta: responda com send_message para " + from +
+			" " + call + ", ou inclua a resposta no texto final deste turno, que também será enviado a " + from + ".)"
 	}
 	return s + from + " não espera resposta: não responda a " + from + " só para confirmar.)"
 }

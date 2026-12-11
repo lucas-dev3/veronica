@@ -68,7 +68,7 @@ func TestMail_WaitingMessageSurvivesClosing(t *testing.T) {
 
 	m2, b2 := run(t, store, "x/a", "x/b")
 	inputs, turns := ran(t, b2, "x/b", 1)
-	if inputs[0] != hdrA+"\npara depois\n"+replyNote("x/a", true) || len(turns[0].Chains) != 1 || turns[0].Chains[0] != 7 {
+	if inputs[0] != hdrA+"\npara depois\n"+replyNote("x/a", true, "m1") || len(turns[0].Chains) != 1 || turns[0].Chains[0] != 7 {
 		t.Fatalf("x/b input = %q, chains %v; want the message as it was", inputs[0], turns[0].Chains)
 	}
 	if info := linesOfKind(m2, "x/b", LineInfo); len(info) == 0 || !strings.Contains(info[0].Text, "voltaram da sessão anterior") {

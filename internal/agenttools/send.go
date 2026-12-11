@@ -46,6 +46,8 @@ func (sendMessage) Description() string {
 		"a resposta, se houver, chega depois como uma nova mensagem dele. O remetente é preenchido pela Veronica com o seu caminho e não pode ser informado. " +
 		"O destinatário recebe a mensagem identificada como vinda de um agente, não do usuário. Com expectsReply verdadeiro (o padrão) ele é avisado de que deve responder, " +
 		"e o texto final do turno dele volta a você se ele não usar send_message; use expectsReply false para enviar um resultado, uma resposta ou um aviso que não pede resposta. " +
+		"Cada pedido tem um id (como m-7k2q9x), que o resultado desta ferramenta informa a quem envia e que o destinatário vê na mensagem. " +
+		"Para responder a um pedido que você recebeu, passe o id dele em replyTo: a resposta chega marcada com o pedido a que pertence, e só esse pedido conta como respondido. " +
 		"Para pedir a mesma coisa a vários agentes, passe em \"to\" uma lista (até 32) numa única chamada: as respostas chegam juntas, em um turno só, quando todos terminarem, " +
 		"e a mensagem vai para todos ou para nenhum. " +
 		"O destinatário não vê a sua conversa nem a sua memória: escreva uma mensagem que se sustente sozinha, com o objetivo, o pedido completo, o contexto necessário e como é um resultado pronto. " +
@@ -57,7 +59,8 @@ func (sendMessage) Schema() json.RawMessage {
 		`"to":{"description":"Destino: caminho espaço/agente ou nome curto sem ambiguidade; ou uma lista deles, para o mesmo pedido a vários agentes",` +
 		`"anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":32}]},` +
 		`"text":{"type":"string","description":"Texto da mensagem, completo por si só: o destinatário não vê a sua conversa (até 8000 caracteres)"},` +
-		`"expectsReply":{"type":"boolean","description":"Se você espera resposta (padrão true); false para resultado, resposta ou aviso"}},` +
+		`"expectsReply":{"type":"boolean","description":"Se você espera resposta (padrão true); false para resultado, resposta ou aviso"},` +
+		`"replyTo":{"type":"string","description":"Id do pedido que esta mensagem responde (por exemplo m-7k2q9x), como veio na mensagem recebida. Só com um destinatário; a resposta não espera resposta"}},` +
 		`"required":["to","text"]}`)
 }
 
@@ -98,6 +101,7 @@ func (t sendMessage) Run(ctx context.Context, input json.RawMessage) (string, er
 		To           json.RawMessage `json:"to"`
 		Text         string          `json:"text"`
 		ExpectsReply *bool           `json:"expectsReply"`
+		ReplyTo      string          `json:"replyTo"`
 	}
 	if err := decode("send_message", input, &in); err != nil {
 		return "", err
@@ -116,8 +120,22 @@ func (t sendMessage) Run(ctx context.Context, input json.RawMessage) (string, er
 		return "", errors.New("send_message: não é possível enviar mensagem a si mesmo")
 	}
 	expectsReply := in.ExpectsReply == nil || *in.ExpectsReply
+	replyTo := strings.TrimSpace(in.ReplyTo)
+	switch {
+	case replyTo == "":
+	case len(to) > 1:
+		return "", errors.New("send_message: replyTo responde a um pedido de um agente; envie a resposta só a ele")
+	case in.ExpectsReply != nil && *in.ExpectsReply:
+		return "", errors.New("send_message: uma resposta (replyTo) não espera resposta; para pedir algo novo a esse agente, envie outra mensagem, sem replyTo")
+	}
 	if len(to) == 1 {
-		res, err := t.bus.Send(ctx, t.self.Key(), to[0], in.Text, expectsReply, turnOrZero(ctx))
+		var res SendResult
+		var err error
+		if replyTo != "" {
+			res, err = t.bus.Reply(ctx, t.self.Key(), to[0], in.Text, replyTo, turnOrZero(ctx))
+		} else {
+			res, err = t.bus.Send(ctx, t.self.Key(), to[0], in.Text, expectsReply, turnOrZero(ctx))
+		}
 		if err != nil {
 			return "", fmt.Errorf("send_message: %w", err)
 		}
@@ -125,17 +143,27 @@ func (t sendMessage) Run(ctx context.Context, input json.RawMessage) (string, er
 		if dest == "" {
 			dest = to[0]
 		}
+		if replyTo != "" {
+			if res.State == SendHeld {
+				return "resposta ao pedido " + replyTo + " guardada para " + dest + ": ela chega junto com as respostas dos outros agentes do mesmo pedido", nil
+			}
+			return "resposta ao pedido " + replyTo + " enviada a " + dest, nil
+		}
+		id := ""
+		if res.ID != "" && expectsReply {
+			id = " (pedido " + res.ID + ": a resposta virá marcada com esse id)"
+		}
 		switch res.State {
 		case SendSteered:
-			return "mensagem entregue a " + dest + ", que está trabalhando: ela entra no turno em andamento e é lida no próximo passo dele", nil
+			return "mensagem entregue a " + dest + ", que está trabalhando: ela entra no turno em andamento e é lida no próximo passo dele" + id, nil
 		case SendBehindUser:
-			return dest + " está ocupado com um pedido do usuário: a mensagem fica na fila e só será lida quando esse turno terminar", nil
+			return dest + " está ocupado com um pedido do usuário: a mensagem fica na fila e só será lida quando esse turno terminar" + id, nil
 		case SendBehind:
-			return dest + " está ocupado: a mensagem fica na fila e será lida quando o turno atual dele terminar", nil
+			return dest + " está ocupado: a mensagem fica na fila e será lida quando o turno atual dele terminar" + id, nil
 		case SendHeld:
 			return "resposta guardada para " + dest + ": ela chega junto com as respostas dos outros agentes do mesmo pedido", nil
 		}
-		return "mensagem enfileirada para " + dest, nil
+		return "mensagem enfileirada para " + dest + id, nil
 	}
 	sent, err := t.bus.SendAll(ctx, t.self.Key(), to, in.Text, expectsReply, turnOrZero(ctx))
 	if err != nil {
@@ -163,6 +191,9 @@ func (t sendMessage) Run(ctx context.Context, input json.RawMessage) (string, er
 	}
 	out := "mensagem enfileirada para " + strings.Join(names[:len(names)-1], ", ") + " e " + names[len(names)-1]
 	if expectsReply {
+		if len(sent) > 0 && sent[0].ID != "" {
+			out += " (pedido " + sent[0].ID + ": cada resposta virá marcada com esse id)"
+		}
 		out += "; as respostas chegam juntas, em um turno só, quando todos terminarem"
 	}
 	for _, n := range notes {

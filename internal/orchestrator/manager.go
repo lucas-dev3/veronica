@@ -74,6 +74,9 @@ type Options struct {
 	RunStore RunStore
 	// Questions persists the pending questions. Nil keeps them in memory.
 	Questions QuestionStore
+	// NewID gives the id of a message; it must be safe to call from any
+	// goroutine. Nil → a short random id (msgid.go). A test seam.
+	NewID func() string
 	// Mail persists the messages between agents that wait or are being
 	// worked on, so an exchange survives closing veronica: the first
 	// Refresh puts them back. Nil keeps them in memory.
@@ -890,12 +893,17 @@ func (m *Manager) Stop(path string) error {
 		return nil
 	}
 	cut := map[uint64]bool{}
-	var asked []string // agents that wait for an answer of the turn stopped here
+	var asked []string         // agents that wait for an answer of the turn stopped here
+	var about map[string][]Ref // and the requests of each that it leaves unanswered
 	if a.running {
 		for _, c := range a.turnInfo.Chains {
 			cut[c] = true
 		}
 		asked = a.owed()
+		about = map[string][]Ref{}
+		for _, from := range asked {
+			about[from] = a.unansweredLocked(from)
+		}
 	}
 	for _, msg := range slices.Concat(a.inbox, a.steers) {
 		for _, c := range msg.Chains {
@@ -934,7 +942,7 @@ func (m *Manager) Stop(path string) error {
 		m.dropGroupsLocked(cut)
 	}
 	m.sweepGroupsLocked()
-	m.stoppedLocked(a, asked)
+	m.stoppedLocked(a, asked, about)
 	m.notifyLocked()
 	return nil
 }
@@ -944,7 +952,7 @@ func (m *Manager) Stop(path string) error {
 // it is waiting, for ever. Only an agent that is itself at rest is told (one
 // that worked in the chain was stopped with it), and in a chain of its own:
 // the one the user cut stays cut.
-func (m *Manager) stoppedLocked(a *agent, asked []string) {
+func (m *Manager) stoppedLocked(a *agent, asked []string, about map[string][]Ref) {
 	for _, to := range asked {
 		r, ok := m.agents[to]
 		if !ok || r.running || r.hasPending || m.closed {
@@ -952,7 +960,7 @@ func (m *Manager) stoppedLocked(a *agent, asked []string) {
 		}
 		m.chainSeq++
 		msg := Message{From: a.def.Key(), To: to, Text: "o usuário interrompeu o turno antes do fim",
-			Chains: []uint64{m.chainSeq}, Failed: true, Stopped: true}
+			Chains: []uint64{m.chainSeq}, Failed: true, Stopped: true, ReplyTo: about[to]}
 		if m.checkDeliverLocked(msg, true) == nil {
 			m.acceptLocked(msg)
 		}
@@ -1281,7 +1289,7 @@ func (m *Manager) startLocked(a *agent, input string, ti agenttools.TurnInfo) {
 	a.lastTool = ""
 	a.startTurn(now)
 	a.origin = ""
-	a.delivered, a.answered, a.finalText, a.wrote = nil, nil, "", false
+	a.delivered, a.answered, a.answeredIDs, a.finalText, a.wrote = nil, nil, nil, "", false
 	a.steers, a.joined, a.steerable, a.steerReady = nil, nil, false, make(chan struct{}, 1)
 	a.asked = nil
 	if ti.FromUser && !shown {

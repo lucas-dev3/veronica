@@ -9,6 +9,7 @@ import (
 
 // fakeBus records calls and returns scripted results; no real Manager.
 type fakeBus struct {
+	replies   []string // the replyTo of each Reply call
 	sendCalls []sendCall
 	sendRes   SendResult
 	sendErr   error
@@ -197,3 +198,9 @@ func (f *fakeBus) DeleteSpace(_ context.Context, caller, ref string, t TurnInfo)
 }
 
 func (f *fakeBus) ListModels() ([]ModelInfo, error) { return f.modelsRes, f.modelsErr }
+
+// Reply records the call as a send that expects no reply, with its replyTo.
+func (f *fakeBus) Reply(ctx context.Context, from, ref, text, replyTo string, t TurnInfo) (SendResult, error) {
+	f.replies = append(f.replies, replyTo)
+	return f.Send(ctx, from, ref, text, false, t)
+}

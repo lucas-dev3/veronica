@@ -355,3 +355,7 @@ func TestAPITools_NoCollaborationRulesWithoutMessaging(t *testing.T) {
 		}
 	}
 }
+
+func (b *recBus) Reply(ctx context.Context, from, ref, text, _ string, t agenttools.TurnInfo) (agenttools.SendResult, error) {
+	return b.Send(ctx, from, ref, text, false, t)
+}

@@ -239,7 +239,11 @@ func (m *Manager) restoreMailLocked(f *mailFile) {
 		if !l.msg.ExpectsReply {
 			continue
 		}
-		_ = m.replyLocked(Message{From: l.msg.To, To: l.msg.From, Text: l.why, Chains: l.msg.Chains, Failed: true})
+		var about []Ref
+		if l.msg.ID != "" {
+			about = []Ref{{ID: l.msg.ID, Excerpt: excerpt(l.msg.Text)}}
+		}
+		_ = m.replyLocked(Message{From: l.msg.To, To: l.msg.From, Text: l.why, Chains: l.msg.Chains, Failed: true, ReplyTo: about})
 	}
 	for _, path := range paths {
 		if a, ok := m.agents[path]; ok && !a.running && !a.hasPending && !a.inboxQueued && !a.holding() {

@@ -47,6 +47,16 @@ func (m *Manager) SendAll(msgs []Message) ([]Delivery, error) {
 			return nil, &DeliverError{To: msg.To, Err: err}
 		}
 	}
+	// One request, one id: every agent it goes to answers the same id.
+	msgs = slices.Clone(msgs)
+	if len(msgs) > 0 && msgs[0].ID == "" {
+		id := m.newIDLocked()
+		for i := range msgs {
+			if msgs[i].ID == "" {
+				msgs[i].ID = id
+			}
+		}
+	}
 	if g := newGroup(msgs); g != nil {
 		if m.groups == nil {
 			m.groups = map[uint64]*group{}
@@ -117,6 +127,9 @@ func (m *Manager) replyLocked(msg Message) error {
 // holdLocked keeps msg with the answers of g.
 func (m *Manager) holdLocked(g *group, msg Message) {
 	msg.Chains = append([]uint64(nil), msg.Chains...)
+	if msg.ID == "" {
+		msg.ID = m.newIDLocked()
+	}
 	g.held = append(g.held, msg)
 	if a, ok := m.agents[g.from]; ok {
 		a.addLine(Line{At: m.o.Now(), Kind: LineInfo,

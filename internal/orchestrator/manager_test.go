@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -840,6 +841,9 @@ func newPathManager(t *testing.T, o Options, paths ...string) (*Manager, *fakeBa
 	defs := &fakeDefs{}
 	defs.setDefs(pathDefs(paths...))
 	o.Backend, o.Agents = b, defs
+	if o.NewID == nil {
+		o.NewID = countingIDs() // m1, m2...: the tests name the ids they expect
+	}
 	m := New(o)
 	if err := m.Refresh(); err != nil {
 		t.Fatal(err)
@@ -1275,5 +1279,31 @@ func TestManager_OnNoticeIsInfoLine(t *testing.T) {
 	s, _ := m.Get("alfa")
 	if len(s.Lines) != 3 || s.Lines[1].Kind != LineInfo || s.Lines[1].Text != "MCP atlassian indisponível: faça login em /mcp" {
 		t.Fatalf("lines = %+v", s.Lines)
+	}
+}
+
+// countingIDs gives m1, m2... in place of the random ids.
+func countingIDs() func() string {
+	var n atomic.Uint64
+	return func() string { return fmt.Sprintf("m%d", n.Add(1)) }
+}
+
+// MSG-74: an id is short, made only of characters that are not mixed up,
+// and does not repeat, with no counter kept anywhere.
+func TestRandomID(t *testing.T) {
+	seen := map[string]bool{}
+	for i := 0; i < 2000; i++ {
+		id := randomID()
+		if len(id) != 2+idLen || !strings.HasPrefix(id, "m-") || strings.Trim(id[2:], idAlphabet) != "" {
+			t.Fatalf("id = %q", id)
+		}
+		if seen[id] {
+			t.Fatalf("id %q given twice in %d", id, i)
+		}
+		seen[id] = true
+	}
+	m, _, _ := newPathManager(t, Options{NewID: randomID}, "x/a")
+	if a, b := m.NewID(), m.NewID(); a == b || !strings.HasPrefix(a, "m-") {
+		t.Fatalf("Manager ids = %q, %q", a, b)
 	}
 }
