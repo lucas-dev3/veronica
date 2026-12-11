@@ -364,7 +364,12 @@ Limites:
 - As tarefas usam a mesma pasta de trabalho do agente. O prompt manda não trocar de branch nem mexer nos arquivos de outra tarefa; nada impede isso além do prompt.
 - O relatório leva até 6000 caracteres da resposta; o resto fica na página da tarefa.
 
-As tarefas ficam em `tasks/<id>/` na pasta de configuração: `task.json` (o registro, com o que a página mostra) e `session/` (a conversa). Ao reabrir a Veronica, as tarefas continuam no painel. A que trabalhava quando o programa fechou volta marcada como interrompida, e o chat do agente é avisado; ela não recomeça sozinha.
+As tarefas ficam em `tasks/<id>/` na pasta de configuração: `task.json` (o registro, com o que a página mostra) e `session/` (a conversa). Ao reabrir a Veronica, as tarefas continuam no painel. O que esperava a vez também é gravado no `task.json` (o brief e os complementos que ainda não tinham virado turno), então fechar o programa trata de forma diferente a tarefa que rodava e a que só esperava:
+
+- A tarefa cujo turno rodava volta marcada como interrompida, e o chat do agente é avisado; ela não recomeça sozinha, porque o trabalho pode ter ficado pela metade. Os complementos que esperavam atrás desse turno não são entregues, e o relatório diz quantos eram, para o agente reenviar o que ainda valer. Quando o agente continua essa tarefa com `message_task`, o complemento leva de novo o pedido original, porque o turno interrompido pode não ter ficado na conversa dela.
+- A tarefa que estava na fila (a quinta, quando quatro rodavam, ou um complemento que esperava vaga numa tarefa parada) não perdeu nada: volta para a fila e roda sozinha ao abrir, com o brief que recebeu, e o relatório dela chega ao chat como o de qualquer tarefa. Os relatórios das interrompidas a citam como ainda trabalhando.
+
+Limite: uma tarefa na fila gravada por uma versão anterior, que não guardava a fila, só volta a rodar se ainda não tinha feito nenhum turno (o brief é refeito a partir do registro); nos outros casos volta como interrompida.
 
 Limites honestos:
 

@@ -2,8 +2,11 @@ package task
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -337,6 +340,29 @@ func TestRestart(t *testing.T) {
 	if len(s2.Problems()) != 0 {
 		t.Fatalf("problems: %v", s2.Problems())
 	}
+	// TK-23: the follow-up to the interrupted task carries its brief, which
+	// the interrupted turn may not have left in the conversation.
+	if _, err := s2.Message("op/ana", "t-2", "continue de onde parou"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the follow-up turn", func() bool { return len(g.reported()) == 2 })
+	g.mu.Lock()
+	in := g.turns[0]
+	g.mu.Unlock()
+	for _, want := range []string{"foi interrompido porque a Veronica fechou", "Pedido original da tarefa:\nfaça", "Complemento:\ncontinue de onde parou"} {
+		if !strings.Contains(in, want) {
+			t.Fatalf("follow-up input lacks %q:\n%s", want, in)
+		}
+	}
+	if _, err := s2.Message("op/ana", "t-2", "mais um"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the second follow-up", func() bool { return len(g.reported()) == 3 })
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if strings.Contains(g.turns[1], "Pedido original") {
+		t.Fatalf("a follow-up after a turn that ended carries the brief again:\n%s", g.turns[1])
+	}
 }
 
 // TK-08: a report longer than the cap is cut, and a report the chat
@@ -361,4 +387,142 @@ func TestReportCutAndRefused(t *testing.T) {
 		got, _ := s.Get("t-2")
 		return len(got.Entries) > 0 && strings.Contains(got.Entries[len(got.Entries)-1].Text, "relatório não entregue")
 	})
+}
+
+// reopen closes s and opens the same folder with a runner that ends its
+// turns at once.
+func reopen(t *testing.T, s *Service, dir string) (*Service, *fakeRunner) {
+	t.Helper()
+	if err := s.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	g := &fakeRunner{}
+	s2 := New(Options{Dir: dir, Runner: g, NewID: func() string { return "t-novo" }})
+	t.Cleanup(func() { _ = s2.Close(context.Background()) })
+	return s2, g
+}
+
+// TK-20: a task that waited for a turn when veronica closed is not
+// interrupted: no turn of it ran. It waits again, and Recover runs it with
+// the brief it was given. The ones whose turn ran are interrupted, and
+// their reports say that another task still works.
+func TestRestart_QueuedTaskRunsWithItsBrief(t *testing.T) {
+	dir := t.TempDir()
+	n := 0
+	f := &fakeRunner{gate: make(chan struct{})}
+	s := New(Options{Dir: dir, Runner: f, NewID: func() string { n++; return fmt.Sprintf("t-%d", n) }})
+	for i := 1; i <= MaxRunning+1; i++ {
+		if _, err := s.Start("op/ana", fmt.Sprintf("T%d", i), fmt.Sprintf("brief da tarefa %d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, "four running", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.running == MaxRunning })
+	s2, g := reopen(t, s, dir)
+	last, _ := s2.Get("t-5")
+	if last.State != StateQueued || last.Outcome != "" {
+		t.Fatalf("the task that waited: %+v", last)
+	}
+	if first, _ := s2.Get("t-1"); first.State != StateIdle || first.Outcome != OutcomeInterrupted {
+		t.Fatalf("a task whose turn ran: %+v", first)
+	}
+	if g.mu.Lock(); len(g.turns) != 0 {
+		t.Fatalf("a turn ran before Recover: %q", g.turns)
+	}
+	g.mu.Unlock()
+	s2.Recover()
+	waitFor(t, "the report of the task that waited", func() bool { return len(g.reported()) == MaxRunning+1 })
+	g.mu.Lock()
+	turns, more := append([]string(nil), g.turns...), append([]bool(nil), g.more...)
+	g.mu.Unlock()
+	if len(turns) != 1 || !strings.Contains(turns[0], "brief da tarefa 5") || !strings.Contains(turns[0], `start_task: "T5"`) {
+		t.Fatalf("turns after Recover: %q", turns)
+	}
+	reps := g.reported()
+	for i := 0; i < MaxRunning; i++ {
+		if !strings.Contains(reps[i], "interrompida porque a Veronica fechou") || !strings.Contains(reps[i], `Ainda trabalhando: "T5" (t-5)`) || !more[i] {
+			t.Fatalf("report %d (more=%v):\n%s", i, more[i], reps[i])
+		}
+	}
+	if !strings.Contains(reps[MaxRunning], `"T5" (taskId t-5)`) || !strings.Contains(reps[MaxRunning], "terminou o turno") || more[MaxRunning] {
+		t.Fatalf("report of the task that waited:\n%s", reps[MaxRunning])
+	}
+	if got, _ := s2.Get("t-5"); got.State != StateIdle || got.Outcome != OutcomeDone {
+		t.Fatalf("the task after its turn: %+v", got)
+	}
+	s2.Recover() // once
+	if len(g.reported()) != MaxRunning+1 {
+		t.Fatal("Recover ran the task twice")
+	}
+}
+
+// TK-21: a follow-up that waited behind a turn that ran is not delivered
+// after the restart, and the report says so; one that waited on a task at
+// rest (no free turn) runs.
+func TestRestart_FollowUps(t *testing.T) {
+	dir := t.TempDir()
+	n := 0
+	f := &fakeRunner{}
+	s := New(Options{Dir: dir, Runner: f, NewID: func() string { n++; return fmt.Sprintf("t-%d", n) }})
+	if _, err := s.Start("op/ana", "pronta", "faça"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "report", func() bool { return len(f.reported()) == 1 })
+	f.mu.Lock()
+	f.gate = make(chan struct{})
+	f.mu.Unlock()
+	for i := 2; i <= MaxRunning+1; i++ {
+		if _, err := s.Start("op/ana", fmt.Sprintf("T%d", i), "faça"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, "four running", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.running == MaxRunning })
+	if _, err := s.Message("op/ana", "t-2", "inclua os .md"); err != nil { // behind its running turn
+		t.Fatal(err)
+	}
+	if _, err := s.Message("op/ana", "t-1", "agora conte de novo"); err != nil { // at rest, no free turn
+		t.Fatal(err)
+	}
+	s2, g := reopen(t, s, dir)
+	s2.Recover()
+	waitFor(t, "reports", func() bool { return len(g.reported()) == MaxRunning+1 })
+	g.mu.Lock()
+	turns := append([]string(nil), g.turns...)
+	g.mu.Unlock()
+	if len(turns) != 1 || !strings.Contains(turns[0], "agora conte de novo") {
+		t.Fatalf("turns after Recover: %q", turns)
+	}
+	found := false
+	for _, r := range g.reported() {
+		if strings.Contains(r, "(taskId t-2)") {
+			found = strings.Contains(r, "1 complemento(s) que você mandou com message_task esperavam atrás desse turno e não foram entregues")
+		}
+	}
+	if !found {
+		t.Fatalf("the report of t-2 does not say that its follow-up was lost: %q", g.reported())
+	}
+}
+
+// TK-22: a task saved by a veronica that did not keep the queue, waiting
+// for its first turn, runs with the brief of its record.
+func TestRestart_QueuedTaskSavedWithoutItsQueue(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	data, _ := json.Marshal(Task{ID: "t-9", Agent: "op/ana", Title: "Antiga", State: StateQueued, Created: now, Updated: now,
+		Entries: []Entry{{At: now, Kind: KindBrief, Text: "conte os arquivos"}}})
+	if err := os.MkdirAll(filepath.Join(dir, "t-9"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "t-9", "task.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g := &fakeRunner{}
+	s := New(Options{Dir: dir, Runner: g})
+	defer s.Close(context.Background())
+	s.Recover()
+	waitFor(t, "report", func() bool { return len(g.reported()) == 1 })
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.turns) != 1 || !strings.Contains(g.turns[0], "conte os arquivos") {
+		t.Fatalf("turns: %q", g.turns)
+	}
 }

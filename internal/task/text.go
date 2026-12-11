@@ -27,6 +27,17 @@ func followUpInput(text string) string {
 		"O seu chat mandou um complemento a esta tarefa com message_task. Aplique-o e termine com um resultado compacto, que volta ao chat.\n\n" + text
 }
 
+// resumeInput is the follow-up to a task whose last turn was interrupted
+// when veronica closed: that turn may be missing from the task's
+// conversation, so the brief goes again.
+func resumeInput(title, brief, text string) string {
+	return noticeHeader + " — não é o usuário]\n" +
+		"O seu chat mandou um complemento a esta tarefa (\"" + title + "\") com message_task. " +
+		"O turno anterior desta tarefa foi interrompido porque a Veronica fechou, e pode não estar na sua conversa. " +
+		"Confira o que já ficou feito antes de refazer, aplique o complemento e termine com um resultado compacto, que volta ao chat.\n\n" +
+		"Pedido original da tarefa:\n" + brief + "\n\nComplemento:\n" + text
+}
+
 // reportText is what the chat reads when a turn of t ended: a header that
 // says which task and how it ended, the answer (or the error, or the
 // title), and what to do now. still are the other tasks of the agent that
@@ -44,7 +55,7 @@ func reportText(t Task, answer string, still []string) string {
 		body = ""
 	case OutcomeInterrupted:
 		head += "foi interrompida porque a Veronica fechou. O trabalho dela pode ter ficado pela metade: confira e, se ainda for preciso, continue com message_task."
-		body = ""
+		body = answer // what else was lost with the turn, when anything was
 	default:
 		head += "terminou o turno. O texto abaixo é a resposta final dela."
 		if body == "" {
