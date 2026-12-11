@@ -79,7 +79,9 @@ func TestManager_LazyOpenOnFirstSubmit(t *testing.T) {
 	}
 }
 
-func TestManager_BusyAgentRefusesSecondSubmit(t *testing.T) {
+// MSG-68: a second message for a working agent is not refused: it waits
+// right behind the running turn and is read in the next one.
+func TestManager_SecondSubmitWaitsBehindTheRunningTurn(t *testing.T) {
 	m, b, _ := newTestManager(t, 0, "alfa")
 	if err := m.Submit("nada", "x"); !errors.Is(err, ErrUnknownAgent) {
 		t.Fatalf("unknown agent: err = %v, want ErrUnknownAgent", err)
@@ -88,19 +90,29 @@ func TestManager_BusyAgentRefusesSecondSubmit(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "alfa")
-	if err := m.Submit("alfa", "dois"); !errors.Is(err, ErrBusy) {
-		t.Fatalf("second submit: err = %v, want ErrBusy", err)
+	if err := m.Submit("alfa", "dois"); err != nil {
+		t.Fatalf("second submit: err = %v, want it accepted", err)
 	}
-	if s, _ := m.Get("alfa"); s.HasPending {
-		t.Fatal("busy submit left a pending message")
+	if s, _ := m.Get("alfa"); !s.HasPending || s.State != StateWorking {
+		t.Fatalf("alfa = %+v, want working with a message waiting", s.Summary)
 	}
+	b.release(t, "alfa", fakeResult{})
+	b.waitStarted(t, "alfa")
 	b.release(t, "alfa", fakeResult{})
 	waitState(t, m, "alfa", StateDone)
 	b.mu.Lock()
 	inputs := b.inputs["alfa"]
 	b.mu.Unlock()
-	if len(inputs) != 1 || inputs[0] != "um" {
-		t.Fatalf("inputs = %q, want [um]", inputs)
+	if len(inputs) != 2 || inputs[0] != "um" || inputs[1] != "dois" {
+		t.Fatalf("inputs = %q, want [um dois]", inputs)
+	}
+	// Each message shows once, where it was written.
+	var users []string
+	for _, l := range linesOfKind(m, "alfa", LineUser) {
+		users = append(users, l.Text)
+	}
+	if len(users) != 2 || users[0] != "um" || users[1] != "dois" {
+		t.Fatalf("user lines = %q, want [um dois]", users)
 	}
 }
 
@@ -136,15 +148,17 @@ func TestManager_LimitHoldsExtraAgentWaitingThenStarts(t *testing.T) {
 	}
 }
 
-func TestManager_SecondMessageWhileWaitingIsBusy(t *testing.T) {
+// MSG-68: a second message for an agent that waits for a slot joins the
+// first: one turn reads both.
+func TestManager_SecondMessageWhileWaitingJoinsTheFirst(t *testing.T) {
 	m, b, _ := newTestManager(t, 1, "alfa", "beta")
 	_ = m.Submit("alfa", "a")
 	b.waitStarted(t, "alfa")
 	if err := m.Submit("beta", "primeira"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Submit("beta", "segunda"); !errors.Is(err, ErrBusy) {
-		t.Fatalf("err = %v, want ErrBusy", err)
+	if err := m.Submit("beta", "segunda"); err != nil {
+		t.Fatalf("err = %v, want it accepted", err)
 	}
 	b.release(t, "alfa", fakeResult{})
 	b.waitStarted(t, "beta")
@@ -153,8 +167,8 @@ func TestManager_SecondMessageWhileWaitingIsBusy(t *testing.T) {
 	b.mu.Lock()
 	inputs := b.inputs["beta"]
 	b.mu.Unlock()
-	if len(inputs) != 1 || inputs[0] != "primeira" {
-		t.Fatalf("beta inputs = %q, want [primeira]", inputs)
+	if len(inputs) != 1 || inputs[0] != "primeira\n\nsegunda" {
+		t.Fatalf("beta inputs = %q, want one turn with both messages", inputs)
 	}
 }
 

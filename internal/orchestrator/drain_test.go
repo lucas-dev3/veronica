@@ -69,26 +69,27 @@ func TestFinish_InboxWaitsForAFreeSlotBehindTheQueue(t *testing.T) {
 	waitState(t, m, "x/b", StateDone)
 }
 
-func TestSubmit_UserRefusedWhileInboxWaits(t *testing.T) {
+// MSG-68: the user is not left outside by a waiting inbox: the user's
+// message takes the agent's place in the queue and the inbox is read after.
+func TestSubmit_UserGoesAheadOfTheWaitingInbox(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{MaxConcurrent: 1}, "x/a", "x/b")
 	startBusy(t, m, b, "x/a")
 	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "oi", Chains: []uint64{1}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Submit("x/b", "do usuário"); !errors.Is(err, ErrBusy) {
-		t.Fatalf("Submit with a waiting inbox = %v, want ErrBusy", err)
+	if err := m.Submit("x/b", "do usuário"); err != nil {
+		t.Fatalf("Submit with a waiting inbox = %v, want it accepted", err)
 	}
 	b.release(t, "x/a", fakeResult{})
 	b.waitStarted(t, "x/b")
-	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 1 || inputs[0] != hdrA+"\noi\n"+replyNote("x/a", false) {
-		t.Fatalf("x/b inputs = %q, want only the delivery", inputs)
+	if inputs, turns := b.runsOf(t, "x/b"); len(inputs) != 1 || inputs[0] != "do usuário" || !turns[0].FromUser {
+		t.Fatalf("x/b inputs = %q, want the user's message first", inputs)
 	}
 	b.release(t, "x/b", fakeResult{})
-	waitState(t, m, "x/b", StateDone)
-	if err := m.Submit("x/b", "agora sim"); err != nil {
-		t.Fatalf("Submit after the inbox drained = %v", err)
-	}
 	b.waitStarted(t, "x/b")
+	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 2 || inputs[1] != hdrA+"\noi\n"+replyNote("x/a", false) {
+		t.Fatalf("x/b inputs = %q, want the delivery after the user's turn", inputs)
+	}
 	b.release(t, "x/b", fakeResult{})
 	waitState(t, m, "x/b", StateDone)
 }
@@ -111,9 +112,6 @@ func TestFinish_LockedTurnKeepsInboxForNextTurn(t *testing.T) {
 	waitState(t, m, "x/b", StateBusy)
 	if got := inboxOf(m, "x/b"); len(got) != 1 || got[0].Text != "espera" {
 		t.Fatalf("inbox after a locked turn = %+v, want the message kept", got)
-	}
-	if err := m.Submit("x/b", "de novo"); !errors.Is(err, ErrBusy) {
-		t.Fatalf("Submit with kept inbox = %v, want ErrBusy (MSG-17)", err)
 	}
 	// The lock is gone; the next delivery runs the kept message with it.
 	b.setOpenErr("x/b", nil)
