@@ -282,22 +282,74 @@ func TestFailureNotice_StopOfTheWholeChainTellsNobody(t *testing.T) {
 	}
 }
 
-// A refused relay (here the sender's inbox is full) is noted in the
-// transcript of the agent that answered.
-func TestRelay_RefusedIsNoted(t *testing.T) {
-	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b", "x/c")
-	startBusy(t, m, b, "x/a")
+// fill puts MaxInbox notices of x/c in the inbox of the busy x/a.
+func fill(t *testing.T, m *Manager) {
+	t.Helper()
 	for i := 0; i < MaxInbox; i++ {
 		if err := m.Deliver(Message{From: "x/c", To: "x/a", Text: "aviso", Chains: []uint64{9}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	askAndAnswer(t, m, b, Message{Text: "pergunta", ExpectsReply: true, Chains: []uint64{4}}, say("20"))
-	if got := lastLineText(m, "x/b"); !strings.Contains(got, "resposta a x/a não entregue") {
-		t.Fatalf("last line = %q, want the refused relay noted", got)
+}
+
+// IB-01: a full inbox does not lose the answer to a request its owner
+// made: the relayed final text gets in over the cap, which still refuses
+// one more message of another agent.
+func TestRelay_AnswerReachesAFullInbox(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b", "x/c")
+	startBusy(t, m, b, "x/a")
+	fill(t, m)
+	askAndAnswer(t, m, b, Message{ID: "m1", Text: "pergunta", ExpectsReply: true, Chains: []uint64{4}}, say("20"))
+	got := inboxOf(m, "x/a")
+	if len(got) != MaxInbox+1 || got[MaxInbox].From != "x/b" || got[MaxInbox].Text != "20" {
+		t.Fatalf("x/a inbox has %d messages, want the answer of x/b over the cap", len(got))
 	}
-	if got := inboxOf(m, "x/a"); len(got) != MaxInbox {
-		t.Fatalf("x/a inbox has %d messages, want the %d that were there", len(got), MaxInbox)
+	if strings.Contains(lastLineText(m, "x/b"), "não entregue") {
+		t.Fatalf("the answer was refused: %q", lastLineText(m, "x/b"))
+	}
+	if err := m.Deliver(Message{From: "x/c", To: "x/a", Text: "mais um"}); !errors.Is(err, ErrInboxFull) {
+		t.Fatalf("one more notice = %v, want ErrInboxFull", err)
+	}
+}
+
+// IB-02: nor does it lose the notice that the answer will not come (the
+// turn failed), or an answer sent with send_message.
+func TestRelay_FailureNoticeAndSentAnswerReachAFullInbox(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b", "x/c")
+	startBusy(t, m, b, "x/a")
+	fill(t, m)
+	askAndAnswer(t, m, b, Message{ID: "m1", Text: "pergunta", ExpectsReply: true, Chains: []uint64{4}}, fakeResult{err: errors.New("limite de uso")})
+	got := inboxOf(m, "x/a")
+	if len(got) != MaxInbox+1 || !got[MaxInbox].Failed || !strings.Contains(got[MaxInbox].Text, "limite de uso") {
+		t.Fatalf("x/a inbox has %d messages, want the failure notice over the cap", len(got))
+	}
+	if err := m.Deliver(Message{From: "x/b", To: "x/a", Text: "resposta tardia", ReplyTo: []Ref{{ID: "m1"}}, Chains: []uint64{4}}); err != nil {
+		t.Fatalf("an answer that names its request: %v", err)
+	}
+	if n := len(inboxOf(m, "x/a")); n != MaxInbox+2 {
+		t.Fatalf("x/a inbox has %d messages", n)
+	}
+}
+
+// IB-03: answers have a ceiling of their own.
+func TestRelay_AnswersHaveACeiling(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
+	startBusy(t, m, b, "x/a")
+	if err := m.Deliver(Message{ID: "m1", From: "x/a", To: "x/b", Text: "pergunta", ExpectsReply: true, Chains: []uint64{4}}); err != nil {
+		t.Fatal(err)
+	}
+	b.waitStarted(t, "x/b")
+	answer := Message{From: "x/b", To: "x/a", Text: "r", ReplyTo: []Ref{{ID: "m1"}}, Chains: []uint64{4}}
+	for i := 0; i < MaxInboxAnswers; i++ {
+		if err := m.Deliver(answer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.Deliver(answer); !errors.Is(err, ErrInboxFull) {
+		t.Fatalf("answer over the ceiling = %v, want ErrInboxFull", err)
+	}
+	if err := m.Deliver(Message{From: "x/b", To: "x/a", Text: "pedido", ExpectsReply: true}); err != nil {
+		t.Fatalf("a request is not counted with the answers: %v", err)
 	}
 }
 
