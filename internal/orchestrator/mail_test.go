@@ -185,7 +185,7 @@ func TestMail_SavedWithoutClosing(t *testing.T) {
 	store := &memMail{}
 	m, b := run(t, store, "x/a", "x/b")
 	startBusy(t, m, b, "x/b")
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "guardada", Chains: []uint64{7}}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "guardada", Chains: chainOf(t, b, "x/b")}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the mail to be saved", func() bool { return strings.Contains(store.text(), "guardada") })

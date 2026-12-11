@@ -3,7 +3,11 @@ package orchestrator
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/lucas-dev3/veronica/internal/llm"
 )
 
 // chainOf returns the chains of the latest turn of path.
@@ -18,24 +22,81 @@ func chainOf(t *testing.T, b *fakeBackend, path string) []uint64 {
 
 func lastLineText(m *Manager, path string) string { return lastLine(m, path).Text }
 
-func TestStop_CancelsOwnTurnAndDropsOwnInbox(t *testing.T) {
+// ST-01: Stop ends the turn and drops what waits of the turn's own chain;
+// a message of another chain stays and is read in the next turn.
+func TestStop_CancelsOwnTurnAndKeepsOtherChainsInbox(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
 	startBusy(t, m, b, "x/b")
+	own := chainOf(t, b, "x/b")
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "da mesma cadeia", Chains: own}); err != nil {
+		t.Fatal(err)
+	}
 	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "espera", Chains: []uint64{77}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Stop("x/b"); err != nil {
 		t.Fatal(err)
 	}
+	waitFor(t, "the message of the other chain to start a turn", func() bool { in, _ := b.runsOf(t, "x/b"); return len(in) == 2 })
+	inputs, turns := b.runsOf(t, "x/b")
+	if !strings.Contains(inputs[1], "espera") || strings.Contains(inputs[1], "da mesma cadeia") || !slices.Equal(turns[1].Chains, []uint64{77}) {
+		t.Fatalf("turn after Stop = %q %v, want only the message of chain 77", inputs[1], turns[1].Chains)
+	}
+	snap, _ := m.Get("x/b")
+	if !slices.ContainsFunc(snap.Lines, func(l Line) bool { return l.Text == "interrompido" }) {
+		t.Fatal("the stopped turn is not marked interrupted")
+	}
+}
+
+// ST-02: an agent whose request waited unread in the inbox of the stopped
+// agent is told that no answer comes, with the request it is about: a
+// request of the turn's chain, and every request when no turn ran. A notice
+// (no answer expected) is dropped without a word. The message of the
+// stopped chain is not read later.
+func TestStop_TellsTheSendersOfUnreadRequests(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{MaxConcurrent: 1}, "x/a", "x/b", "x/c", "x/d")
+	startBusy(t, m, b, "x/b")
+	own := chainOf(t, b, "x/b")
+	if err := m.Deliver(Message{ID: "m1", From: "x/c", To: "x/b", Text: "some os totais", ExpectsReply: true, Chains: own}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Deliver(Message{From: "x/d", To: "x/b", Text: "só um aviso", Chains: own}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Stop("x/b"); err != nil {
+		t.Fatal(err)
+	}
 	waitState(t, m, "x/b", StateIdle)
-	if lastLineText(m, "x/b") != "interrompido" {
-		t.Fatalf("last line = %q, want the turn interrupted", lastLineText(m, "x/b"))
+	if got := inboxOf(m, "x/b"); len(got) != 0 {
+		t.Fatalf("inbox after Stop = %+v, want the messages of the cut chain dropped", got)
+	}
+	b.waitStarted(t, "x/c")
+	in, _ := b.runsOf(t, "x/c")
+	for _, want := range []string{noticeHeaderPrefix + " sobre o agente x/b", `Sobre o seu pedido m1 ("some os totais")`, "o usuário interrompeu x/b antes de o pedido ser lido", "Foi o usuário quem interrompeu x/b"} {
+		if !strings.Contains(in[0], want) {
+			t.Errorf("x/c was not told %q:\n%s", want, in[0])
+		}
+	}
+	if in, _ := b.runsOf(t, "x/d"); len(in) != 0 || len(inboxOf(m, "x/d")) != 0 {
+		t.Fatalf("the sender of a notice was told: %q", in)
+	}
+	b.release(t, "x/c", fakeResult{msgs: []llm.Message{textMsg("assistant", "ok")}})
+	waitState(t, m, "x/c", StateDone)
+
+	// No turn runs (the only slot is taken): Stop drops all that waits.
+	startBusy(t, m, b, "x/a")
+	if err := m.Deliver(Message{ID: "m2", From: "x/d", To: "x/b", Text: "outro pedido", ExpectsReply: true, Chains: []uint64{50}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Stop("x/b"); err != nil {
+		t.Fatal(err)
 	}
 	if got := inboxOf(m, "x/b"); len(got) != 0 {
-		t.Fatalf("inbox after Stop = %+v, want dropped", got)
+		t.Fatalf("inbox of the waiting agent after Stop = %+v", got)
 	}
-	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 1 {
-		t.Fatalf("x/b ran %q, want no delivery turn after Stop", inputs)
+	if got := inboxOf(m, "x/d"); len(got) != 1 || !got[0].Failed || !got[0].Stopped || len(got[0].ReplyTo) != 1 || got[0].ReplyTo[0].ID != "m2" ||
+		slices.Contains(got[0].Chains, 50) {
+		t.Fatalf("x/d was told %+v, want the notice about m2 in a chain of its own", got)
 	}
 }
 

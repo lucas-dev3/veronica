@@ -229,18 +229,19 @@ func TestSteer_TurnThatAskedTheUserTakesNothing(t *testing.T) {
 	}
 }
 
-// MSG-67: Stop drops the steers that wait, and those of a chain it cuts.
+// MSG-67: Stop drops the steers of the turn's chain that wait, here and in
+// the other agents; a steer of another chain stays for the next turn.
 func TestSteer_StopDropsWaitingSteers(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b", "x/c", "x/d")
 	steering(b, "x/b", "x/d")
 	working(t, m, b)
-	send(t, m, Message{From: "x/c", To: "x/b", Text: "some", Chains: []uint64{9}})
-	// x/d works in another chain and has a steer of chain 9 waiting.
+	send(t, m, Message{From: "x/c", To: "x/b", Text: "some", Chains: []uint64{4}})
+	// x/d works in another chain and has a steer of chain 4 waiting.
 	if err := m.Deliver(Message{From: "x/a", To: "x/d", Text: "outro pedido", ExpectsReply: true, Chains: []uint64{5}}); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/d")
-	send(t, m, Message{From: "x/c", To: "x/d", Text: "da cadeia 9", Chains: []uint64{9}})
+	send(t, m, Message{From: "x/c", To: "x/d", Text: "da cadeia 4", Chains: []uint64{4}})
 	send(t, m, Message{From: "x/c", To: "x/d", Text: "da cadeia 7", Chains: []uint64{7}})
 	if err := m.Stop("x/b"); err != nil {
 		t.Fatal(err)
