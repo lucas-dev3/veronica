@@ -46,6 +46,13 @@ type Line struct {
 	Kind LineKind
 	Text string
 	From string // sender path of a LineAgent; "" for every other kind
+	// The rest of a LineAgent (delivered.go): the id of a request, whether
+	// the sender waits for an answer, the requests the message answers, and
+	// whether it is veronica's notice that From stopped.
+	ID      string
+	Expects bool
+	ReplyTo string
+	Failed  bool
 }
 
 // AgentLine is a transcript line tagged with the agent that wrote it.

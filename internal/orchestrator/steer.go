@@ -99,7 +99,7 @@ func (a *agent) takeSteersLocked(now time.Time) []string {
 		}
 		a.delivered = append(a.delivered, msg)
 		a.gotLocked(msg)
-		a.addLine(Line{At: now, Kind: LineAgent, From: msg.From, Text: msg.Text})
+		a.addLine(agentLine(Line{At: now}, msg))
 		for _, c := range msg.Chains {
 			if !slices.Contains(chains, c) {
 				chains = append(chains, c)

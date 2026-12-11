@@ -335,7 +335,7 @@ func (m *Manager) startInboxLocked(a *agent) {
 			from = msg.Report
 			a.addLine(Line{At: a.started, Kind: LineInfo, Text: "relatório de " + msg.Report})
 		} else {
-			a.addLine(Line{At: a.started, Kind: LineAgent, From: msg.From, Text: msg.Text})
+			a.addLine(agentLine(Line{At: a.started}, msg))
 		}
 		if !seen[from] {
 			seen[from] = true

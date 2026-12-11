@@ -32,54 +32,127 @@ func agentMsgFake(from, text string) *fakeOrch {
 	return f
 }
 
-// A message from another agent is not shown in the chat (the answer to it
-// is); /logs still has it.
-func TestChatAgentLine_NotShownInChat(t *testing.T) {
+// CV-01: a message from another agent shows in the chat as a block of its
+// own, under the name of who sent it, with what kind of message it is and
+// its text; the answer to it is the next block.
+func TestChatAgentLine_ShownInChat(t *testing.T) {
 	asciiRenderer(t)
 	for _, sz := range [][2]int{{80, 24}, {120, 40}} {
 		m := chatModel(t, agentMsgFake("metro/gerente", "Preciso do relatório de vendas"), sz[0], sz[1])
 		v := strings.Join(plainLines(m), "\n")
-		if strings.Contains(v, "Preciso do relatório de vendas") || strings.Contains(v, "metro/gerente") {
-			t.Errorf("%v: the agent message is in the chat:\n%s", sz, v)
-		}
-		if !strings.Contains(v, "Recebi, vou responder.") {
-			t.Errorf("%v: the agent's answer is gone:\n%s", sz, v)
+		for _, want := range []string{"◆ metro/gerente para atlas", "aviso · não pede resposta", "Preciso do relatório de vendas", "Recebi, vou responder."} {
+			if !strings.Contains(v, want) {
+				t.Errorf("%v: %q is not in the chat:\n%s", sz, want, v)
+			}
 		}
 	}
 }
 
-// The message makes no block of its own and ends the block before it.
-func TestChatAgentLine_MakesNoBlock(t *testing.T) {
+// CV-02: nothing of a message of another agent reaches the screen raw.
+func TestChatAgentLine_HostileTextIsSanitized(t *testing.T) {
+	for _, p := range allProfiles {
+		profileRenderer(t, p)
+		m := chatModel(t, agentMsgFake("metro/ger"+agentMsgHostile, "texto "+agentMsgHostile), 120, 40)
+		v := ansiSeq.ReplaceAllString(m.View(), "")
+		if !strings.Contains(v, "metro/ger") || !strings.Contains(v, "texto ") {
+			t.Errorf("%v: the message is not shown:\n%s", p, v)
+		}
+		for _, bad := range []string{"\x1b", "\x07", "\u202e", "\r", "\x9b"} {
+			if strings.Contains(v, bad) {
+				t.Errorf("%v: raw %q on screen", p, bad)
+			}
+		}
+	}
+}
+
+// CV-03: the message is a block of its own, between the block before it
+// and the agent's answer, and says what kind of message it is.
+func TestChatAgentLine_MakesItsOwnBlock(t *testing.T) {
 	lines := []orchestrator.Line{
 		{Kind: orchestrator.LineUser, Text: "oi"},
-		{Kind: orchestrator.LineAgent, From: "metro/gerente", Text: "olá"},
+		{Kind: orchestrator.LineAgent, From: "metro/gerente", Text: "quanto vendeu?", ID: "m7", Expects: true},
 		{Kind: orchestrator.LineText, Text: "ok"},
+		{Kind: orchestrator.LineAgent, From: "metro/gerente", Text: "410", ReplyTo: `m3 ("total?")`},
+		{Kind: orchestrator.LineAgent, From: "metro/gerente", Text: "limite de uso", Failed: true, ReplyTo: `m4 ("soma")`},
 	}
-	bs := liveBlocks(lines, 3)
-	if len(bs) != 2 || !bs[0].user || bs[1].user || len(bs[1].parts) != 1 || bs[1].parts[0].kind != partText {
+	bs := liveBlocks(lines, 5)
+	if len(bs) != 5 || !bs[0].user || bs[1].from != "metro/gerente" || bs[1].sys || bs[2].from != "" || bs[2].parts[0].kind != partText ||
+		bs[3].from != "metro/gerente" || !bs[4].sys {
 		t.Fatalf("blocks: %+v", bs)
+	}
+	tags := []string{bs[1].parts[0].text, bs[3].parts[0].text, bs[4].parts[0].text}
+	want := []string{"pedido m7 · espera resposta", `resposta a m3 ("total?")`, `metro/gerente parou sem entregar o que foi pedido: m4 ("soma")`}
+	for i := range want {
+		if tags[i] != want[i] {
+			t.Errorf("tag %d = %q, want %q", i, tags[i], want[i])
+		}
+	}
+	if bs[1].parts[1].kind != partMsg || bs[1].parts[1].text != "quanto vendeu?" || bs[1].key == bs[3].key {
+		t.Fatalf("message block: %+v", bs[1])
 	}
 }
 
-// The saved delivery input (a user-role message with the sender header) is
-// not shown in the chat either, and the answer after it is its own block.
-func TestHistoryBlocks_HidesDeliveryInput(t *testing.T) {
+// CV-04: the saved delivery input (a user-role message with the sender
+// header) shows as the same blocks, without the note for the model, and the
+// answer after it is its own block.
+func TestHistoryBlocks_ShowsDeliveryInput(t *testing.T) {
 	msgs := []llm.Message{
 		{Role: "user", Blocks: []llm.Block{{Text: "oi"}}},
 		{Role: "assistant", Blocks: []llm.Block{{Text: "Perguntei"}}},
-		{Role: "user", Blocks: []llm.Block{{Text: "[mensagem do agente matematico — não é o usuário]\n10 + 10 = 20"}}},
+		{Role: "user", Blocks: []llm.Block{{Text: "[mensagem do agente matematico — não é o usuário]\n10 + 10 = 20\n(matematico não espera resposta. Não responda.)"}}},
 		{Role: "assistant", Blocks: []llm.Block{{Text: "É 20."}}},
 	}
 	bs := historyBlocks(msgs, 0)
-	if len(bs) != 3 || !bs[0].user || bs[1].user || bs[2].user {
+	if len(bs) != 4 || !bs[0].user || bs[2].from != "matematico" || bs[2].user || bs[3].from != "" {
 		t.Fatalf("blocks: %+v", bs)
 	}
-	for _, b := range bs {
-		for _, p := range b.parts {
-			if strings.Contains(p.text, "matematico") {
-				t.Errorf("delivery shown: %+v", p)
+	if got := bs[2].parts; len(got) != 2 || got[0].text != "aviso · não pede resposta" || got[1].text != "10 + 10 = 20" {
+		t.Fatalf("delivery block: %+v", got)
+	}
+}
+
+// CV-07: in the saved history, as in the live chat, what the agent wrote
+// after an accepted no_update is not shown; after a refused one it is.
+func TestHistoryBlocks_TextAfterNoUpdateIsNotShown(t *testing.T) {
+	turn := func(isErr bool) []llm.Message {
+		return []llm.Message{
+			{Role: "user", Blocks: []llm.Block{{Text: "[mensagem do agente x — não é o usuário]\nsigo\n(x não espera resposta.)"}}},
+			{Role: "assistant", Blocks: []llm.Block{{Text: "antes"}, {ToolUse: &llm.ToolUse{ID: "q", Name: "no_update", Input: json.RawMessage(`{}`)}}}},
+			{Role: "user", Blocks: []llm.Block{{ToolResult: &llm.ToolResult{ToolUseID: "q", Content: "r", IsError: isErr}}}},
+			{Role: "assistant", Blocks: []llm.Block{{Text: "depois"}}},
+		}
+	}
+	shown := func(bs []chatBlock) string {
+		var s []string
+		for _, b := range bs {
+			for _, p := range b.parts {
+				if p.kind == partText {
+					s = append(s, p.text)
+				}
 			}
 		}
+		return strings.Join(s, ",")
+	}
+	if got := shown(historyBlocks(append(turn(false), llm.Message{Role: "user", Blocks: []llm.Block{{Text: "e agora?"}}},
+		llm.Message{Role: "assistant", Blocks: []llm.Block{{Text: "nada"}}}), 0)); got != "antes,e agora?,nada" {
+		t.Errorf("accepted no_update: %q", got)
+	}
+	if got := shown(historyBlocks(turn(true), 0)); got != "antes,depois" {
+		t.Errorf("refused no_update: %q", got)
+	}
+}
+
+// CV-05: a long message is cut, and the chat says how much is left out.
+func TestChatAgentLine_LongMessageIsCut(t *testing.T) {
+	asciiRenderer(t)
+	var long []string
+	for i := range 30 {
+		long = append(long, "linha número "+string(rune('A'+i%26))+".")
+	}
+	m := chatModel(t, agentMsgFake("metro/gerente", strings.Join(long, "\n\n")), 120, 60)
+	v := strings.Join(plainLines(m), "\n")
+	if !strings.Contains(v, "… mais ") || !strings.Contains(v, "a mensagem inteira está em /logs") {
+		t.Fatalf("no cut notice:\n%s", v)
 	}
 }
 
@@ -114,23 +187,26 @@ func TestAgentToolSummary(t *testing.T) {
 	}
 }
 
-// The chat shows the summary, not the JSON, and nothing of the model's
-// text reaches the screen raw.
+// CV-06: the chat shows to whom the agent sent a message, what kind it is
+// and its text, not the JSON, and nothing of the model's text reaches the
+// screen raw.
 func TestChat_AgentToolCallShowsSummaryNotJSON(t *testing.T) {
 	for _, p := range allProfiles {
 		profileRenderer(t, p)
 		f := chatFake()
 		sn := f.snaps[chatPath]
-		in, _ := json.Marshal(map[string]string{"to": "mat" + agentMsgHostile, "text": "segredo da conta"})
+		in, _ := json.Marshal(map[string]any{"to": "mat" + agentMsgHostile, "text": "some os totais " + agentMsgHostile, "expectsReply": false})
 		sn.Lines = append(sn.Lines, orchestrator.Line{At: at(13, 55), Kind: orchestrator.LineTool,
 			Text: "send_message " + string(in)})
 		f.snaps[chatPath] = sn
 		m := chatModel(t, f, 120, 40)
 		v := ansiSeq.ReplaceAllString(m.View(), "")
-		if !strings.Contains(v, "enviou uma mensagem a mat") {
-			t.Errorf("%v: summary missing:\n%s", p, v)
+		for _, want := range []string{"→ avisou (não pede resposta) mat", "│ some os totais"} {
+			if !strings.Contains(v, want) {
+				t.Errorf("%v: %q missing:\n%s", p, want, v)
+			}
 		}
-		if strings.Contains(v, "segredo da conta") || strings.Contains(v, `"to"`) {
+		if strings.Contains(v, `"to"`) || strings.Contains(v, "expectsReply") {
 			t.Errorf("%v: tool JSON shown:\n%s", p, v)
 		}
 		for _, bad := range []string{"\x1b", "\x07", "‮", "\r", "\x9b"} {

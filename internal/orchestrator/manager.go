@@ -43,6 +43,10 @@ var (
 const (
 	maxTextLineRunes = 4000 // a streamed text line is split past this
 	maxToolLineRunes = 1000
+	// sendTool is the tool that sends a message to other agents; its line
+	// keeps the whole message (the tool refuses a text over 8000 runes).
+	sendTool         = "send_message"
+	maxSentLineRunes = 12000
 	maxErrRunes      = 300
 	maxRuns          = 200  // newest runs kept per agent
 	maxRunLog        = 2000 // newest records kept by RecentRuns
@@ -1910,7 +1914,11 @@ func (m *Manager) hooks(a *agent, turn uint64) runtime.Hooks {
 				if len(input) > 0 {
 					text += " " + string(input)
 				}
-				a.addLine(Line{At: now, Kind: LineTool, Text: capRunes(text, maxToolLineRunes)})
+				limit := maxToolLineRunes
+				if name == sendTool {
+					limit = maxSentLineRunes // the chat shows what was sent
+				}
+				a.addLine(Line{At: now, Kind: LineTool, Text: capRunes(text, limit)})
 			})
 		},
 		OnToolEnd: func(name, result string, isErr bool) {
