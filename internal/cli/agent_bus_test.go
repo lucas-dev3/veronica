@@ -21,6 +21,8 @@ import (
 
 // fakeBusManager is a busManager with scripted answers.
 type fakeBusManager struct {
+	cancels    []string // "from -> to id" of each Cancel
+	cancelled  orchestrator.Cancelled
 	ids        int                              // message ids given
 	delivery   map[string]orchestrator.Delivery // what Send reports per agent; missing = Queued
 	mu         sync.Mutex
@@ -497,5 +499,31 @@ func TestBusReply_RefusalsAreForTheAgent(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("Reply = %v, want %q", err, tc.want)
 		}
+	}
+}
+
+// Cancel records the call and returns cancelled.
+func (f *fakeBusManager) Cancel(from, to, id string) (orchestrator.Cancelled, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cancels = append(f.cancels, from+" -> "+to+" "+id)
+	return f.cancelled, f.deliverErr
+}
+
+// MSG-76: Cancel resolves the name, passes the caller on and maps the result.
+func TestBusCancel_ResolvesAndReports(t *testing.T) {
+	f := &fakeBusManager{resolve: map[string]string{"bot": "metro/bot", "chefe": "chefe"},
+		cancelled: orchestrator.Cancelled{Dropped: 1, Stopped: true, Also: []string{"metro/qa"}}}
+	b := &busImpl{mgr: f}
+	got, err := b.Cancel(context.Background(), "chefe", "bot", "m-7k2q9x", agenttools.TurnInfo{})
+	want := agenttools.CancelResult{To: "metro/bot", Dropped: 1, Stopped: true, Also: []string{"metro/qa"}}
+	if err != nil || !reflect.DeepEqual(got, want) || !reflect.DeepEqual(f.cancels, []string{"chefe -> metro/bot m-7k2q9x"}) {
+		t.Fatalf("Cancel = %+v, %v; calls %q", got, err, f.cancels)
+	}
+	if _, err := b.Cancel(context.Background(), "chefe", "chefe", "", agenttools.TurnInfo{}); err == nil || !strings.Contains(err.Error(), "a si mesmo") {
+		t.Fatalf("cancelling itself: %v", err)
+	}
+	if _, err := b.Cancel(context.Background(), "chefe", "fantasma", "", agenttools.TurnInfo{}); err == nil {
+		t.Fatal("unknown agent accepted")
 	}
 }

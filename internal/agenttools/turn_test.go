@@ -105,3 +105,7 @@ func (busStub) ListModels() ([]ModelInfo, error) { return nil, nil }
 func (busStub) Reply(ctx context.Context, from, ref, text, replyTo string, t TurnInfo) (SendResult, error) {
 	return SendResult{}, nil
 }
+
+func (busStub) Cancel(ctx context.Context, from, ref, id string, t TurnInfo) (CancelResult, error) {
+	return CancelResult{}, nil
+}

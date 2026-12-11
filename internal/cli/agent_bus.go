@@ -21,6 +21,7 @@ type busManager interface {
 	Resolve(ref string) (string, error)
 	Send(m orchestrator.Message) (orchestrator.Delivery, error)
 	NewID() string
+	Cancel(from, to, id string) (orchestrator.Cancelled, error)
 	SendAll(msgs []orchestrator.Message) ([]orchestrator.Delivery, error)
 	List() []orchestrator.Summary
 	Alter(path string, fn func() (newPath string, err error)) (string, error)
@@ -76,6 +77,23 @@ func (b *busImpl) send(from, ref, text string, expectsReply bool, replyTo string
 		return agenttools.SendResult{}, deliverError(to, err)
 	}
 	return agenttools.SendResult{To: to, State: sendState(d), ID: msg.ID}, nil
+}
+
+// Cancel resolves ref and takes back what from asked of it (the request id,
+// or all of them).
+func (b *busImpl) Cancel(_ context.Context, from, ref, id string, _ agenttools.TurnInfo) (agenttools.CancelResult, error) {
+	to, err := b.resolve(ref)
+	if err != nil {
+		return agenttools.CancelResult{}, err
+	}
+	if to == from {
+		return agenttools.CancelResult{}, errors.New("não é possível cancelar um pedido a si mesmo")
+	}
+	c, err := b.mgr.Cancel(from, to, id)
+	if err != nil {
+		return agenttools.CancelResult{}, deliverError(to, err)
+	}
+	return agenttools.CancelResult{To: to, Dropped: c.Dropped, Stopped: c.Stopped, Released: c.Released, Told: c.Told, Also: c.Also}, nil
 }
 
 // sendState is what the sender is told about a delivery.

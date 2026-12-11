@@ -61,6 +61,9 @@ type Message struct {
 	// Requeued marks a message a turn was working on when veronica closed,
 	// given to the agent again when it opened. Set by the Manager only.
 	Requeued bool
+	// Notice marks a text of the Manager that joins a running turn as it is
+	// (cancel.go): it is no request, is owed nothing and is never queued.
+	Notice bool `json:",omitempty"`
 	// GroupNote, on the first answer of a request sent to several agents,
 	// is the note that goes over those answers. Set by the Manager only.
 	GroupNote string
@@ -87,6 +90,8 @@ type inboxState struct {
 	answered map[string]bool
 	// answeredIDs are the requests the current turn answered by id.
 	answeredIDs map[string]bool
+	// sent are the requests the current turn made (cancel.go).
+	sent []sent
 	// got are the requests this agent read, by id, oldest first in gotOrder
 	// (msgid.go). It outlives the turn: an answer may come in a later one.
 	got      map[string]request
@@ -186,6 +191,9 @@ func (m *Manager) acceptLocked(msg Message) Delivery {
 		}
 	}
 	m.markAnsweredLocked(msg)
+	if s, ok := m.agents[msg.From]; ok && s.running && msg.ExpectsReply {
+		s.sent = append(s.sent, sent{to: msg.To, id: msg.ID})
+	}
 	if a.steersLocked() {
 		a.steerLocked(msg)
 		return Steered

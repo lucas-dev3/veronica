@@ -19,6 +19,8 @@ const guidance = "## Colaboração com outros agentes\n" +
 	"Se uma mensagem assim chegar a você, ela soma ao que você está fazendo: aplique-a e continue.\n" +
 	"- Cada pedido tem um id (como m-7k2q9x). Ao responder com send_message, passe em replyTo o id do pedido que você está respondendo; " +
 	"se recebeu mais de um pedido, responda cada um com o seu id. A resposta que chega a você diz a qual dos seus pedidos pertence.\n" +
+	"- Se o usuário mandar parar, mudar de ideia ou o pedido deixar de ser necessário, cancele com cancel_request cada pedido que você fez a outro agente, " +
+	"antes de responder ao usuário: sem isso o agente continua trabalhando.\n" +
 	"- O que você delega continua sendo seu: se a resposta vier parcial ou bloqueada, termine o resto você mesmo ou com outro agente, " +
 	"e leve o bloqueio ao usuário só quando for ele quem precisa agir.\n" +
 	"- Ao responder ao pedido de um agente, use três linhas: Situação: feito | parcial | bloqueado; Resultado: o que foi obtido; " +

@@ -23,6 +23,7 @@ func always(agentdef.Definition) bool    { return true }
 var catalog = []entry{
 	{"send_message", talks, newSendMessage},
 	{"list_agents", talks, newListAgents},
+	{"cancel_request", talks, newCancelRequest},
 	{"create_agent", manages, newCreateAgent},
 	{"update_agent", manages, newUpdateAgent},
 	{deleteAgentName, manages, newDeleteAgent},

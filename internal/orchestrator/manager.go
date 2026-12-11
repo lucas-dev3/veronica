@@ -1290,6 +1290,7 @@ func (m *Manager) startLocked(a *agent, input string, ti agenttools.TurnInfo) {
 	a.startTurn(now)
 	a.origin = ""
 	a.delivered, a.answered, a.answeredIDs, a.finalText, a.wrote = nil, nil, nil, "", false
+	a.sent = nil
 	a.steers, a.joined, a.steerable, a.steerReady = nil, nil, false, make(chan struct{}, 1)
 	a.asked = nil
 	if ti.FromUser && !shown {
