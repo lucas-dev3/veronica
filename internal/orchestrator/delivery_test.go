@@ -57,7 +57,7 @@ func TestDeliver_NoFreeSlotWaitsThenStartsWithEverything(t *testing.T) {
 	if got := stateOf(m, "x/b"); got != StateWaiting {
 		t.Fatalf("state without a slot = %q, want %q", got, StateWaiting)
 	}
-	if err := m.Deliver(Message{From: "x/c", To: "x/b", Text: "dois", Chains: []uint64{2}}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "dois", Chains: []uint64{2}}); err != nil {
 		t.Fatal(err)
 	}
 	m.mu.Lock()
@@ -73,8 +73,8 @@ func TestDeliver_NoFreeSlotWaitsThenStartsWithEverything(t *testing.T) {
 	b.release(t, "x/c", fakeResult{})
 	b.waitStarted(t, "x/b")
 	inputs, turns := b.runsOf(t, "x/b")
-	if len(inputs) != 1 || inputs[0] != hdrA+"\num\n"+noticeNote("x/a")+"\n\n"+hdrC+"\ndois\n"+noticeNote("x/c") {
-		t.Fatalf("Run input = %q, want both messages in one turn", inputs)
+	if len(inputs) != 1 || inputs[0] != hdrA+"\num\n"+noticeNote("x/a")+"\n\n"+hdrA+"\ndois\n"+noticeNote("x/a") {
+		t.Fatalf("Run input = %q, want both messages of x/a in one turn", inputs)
 	}
 	if ti := turns[0]; ti.FromUser || fmt.Sprint(ti.Chains) != "[1 2]" {
 		t.Fatalf("TurnInfo = %+v, want chains [1 2]", ti)

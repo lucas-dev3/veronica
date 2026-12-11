@@ -77,23 +77,33 @@ func TestCancel_DropsWhatWaitsAndOnlyItsOwn(t *testing.T) {
 }
 
 // MSG-76: a turn that also works for another agent goes on: it is told in
-// the middle, and its final text goes only to the one still waiting.
+// the middle, and its final text goes only to the one still waiting. One
+// turn works for two agents when it reads the question of the agent it
+// waited for and so owes again the answer it had held (held.go).
 func TestCancel_SharedTurnGoesOnWithoutAnsweringTheCanceller(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b", "x/c")
 	steering(b, "x/b")
-	startBusy(t, m, b, "x/b")
-	sendReq(t, m, "x/a", "x/b", "pedido de a") // m1
-	sendReq(t, m, "x/c", "x/b", "pedido de c") // m2
+	if err := m.Deliver(Message{ID: "m1", From: "x/a", To: "x/b", Text: "pedido de a", ExpectsReply: true, Chains: []uint64{4}}); err != nil {
+		t.Fatal(err)
+	}
+	b.waitStarted(t, "x/b")
+	b.release(t, "x/b", requests(t, m, b, "x/b", "x/c", "mc", "some"))
+	b.waitStarted(t, "x/c")
+	chains := chainOf(t, b, "x/c")
+	b.release(t, "x/c", fakeResult{do: func(runtime.Hooks) { // answers with a question of its own
+		if _, err := m.Send(Message{ID: "m2", From: "x/c", To: "x/b", Text: "pedido de c", ExpectsReply: true, ReplyTo: []Ref{{ID: "mc"}}, Chains: chains}); err != nil {
+			t.Error(err)
+		}
+	}})
 	var note []string
-	b.release(t, "x/b", say("ok"))
-	ran(t, b, "x/b", 2) // one turn for both
+	ran(t, b, "x/b", 2) // one turn that owes both
 	got, err := m.Cancel("x/a", "x/b", "")
 	if err != nil || !got.Released || !got.Told || got.Stopped {
 		t.Fatalf("Cancel = %+v, %v", got, err)
 	}
 	b.release(t, "x/b", fakeResult{do: func(h runtime.Hooks) { note = h.Steer(); h.OnText("resultado para c") }})
-	if inputs, _ := ran(t, b, "x/c", 1); !strings.Contains(inputs[0], "resultado para c") || !strings.Contains(inputs[0], "pedido m2") {
-		t.Fatalf("x/c input = %q", inputs[0])
+	if inputs, _ := ran(t, b, "x/c", 2); !strings.Contains(inputs[1], "resultado para c") || !strings.Contains(inputs[1], "pedido m2") {
+		t.Fatalf("x/c input = %q", inputs[1])
 	}
 	if len(note) != 1 || !strings.HasPrefix(note[0], "[aviso da Veronica — não é o usuário]\nx/a cancelou o pedido m1 (\"pedido de a\"). ") {
 		t.Fatalf("what x/b read in the turn = %q", note)

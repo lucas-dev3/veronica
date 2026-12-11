@@ -214,7 +214,7 @@ func (m *Manager) acceptLocked(msg Message) Delivery {
 	if s, ok := m.agents[msg.From]; ok && s.running && msg.ExpectsReply {
 		s.sent = append(s.sent, sent{to: msg.To, id: msg.ID})
 	}
-	if a.steersLocked() {
+	if a.joinsLocked(msg) {
 		a.steerLocked(msg)
 		return Steered
 	}
@@ -267,9 +267,10 @@ func (m *Manager) markAnsweredLocked(msg Message) {
 	s.answered[msg.To] = true
 }
 
-// scheduleInboxLocked starts a turn with a's whole inbox when a slot is
-// free, or queues a in the existing waiting state; the turn's text is
-// composed when it starts, so messages arriving meanwhile join it.
+// scheduleInboxLocked starts a turn with the first subject of a's inbox
+// when a slot is free, or queues a in the existing waiting state; the
+// turn's text is composed when it starts, so messages of that subject
+// arriving meanwhile join it.
 func (m *Manager) scheduleInboxLocked(a *agent) {
 	if len(a.inbox) == 0 || m.closed || a.holding() {
 		return
@@ -325,10 +326,11 @@ func anyIn(chains []uint64, set map[uint64]bool) bool {
 	return false
 }
 
-// startInboxLocked starts one turn of a with every message of its inbox.
+// startInboxLocked starts one turn of a with the messages of the first
+// subject of its inbox (subject.go); the rest waits for the turns after it.
 // Each message shows in its transcript as a LineAgent naming the sender.
 func (m *Manager) startInboxLocked(a *agent) {
-	msgs := a.inbox
+	msgs, rest := splitSubject(a.inbox)
 	due := a.dueLocked(msgs) // answers that waited for what this turn reads
 	input := composeDelivery(msgs)
 	if note := heldNote(due); note != "" {
@@ -340,7 +342,7 @@ func (m *Manager) startInboxLocked(a *agent) {
 		a.addLine(Line{At: a.started, Kind: LineInfo, Text: "este turno deve a resposta que estava em espera"})
 	}
 	a.gotLocked(msgs...)
-	a.inbox = nil
+	a.inbox = rest
 	a.inboxQueued = false
 	var senders []string
 	seen := map[string]bool{}

@@ -28,6 +28,8 @@ func TestDelivery_AddsAgentLinesToRecipientTranscript(t *testing.T) {
 	}
 	b.release(t, "x/b", fakeResult{})
 	b.waitStarted(t, "x/b")
+	b.release(t, "x/b", fakeResult{}) // one turn per sender
+	ran(t, b, "x/b", 3)
 
 	got := linesOfKind(m, "x/b", LineAgent)
 	if len(got) != 2 || got[0].From != "x/a" || got[0].Text != "primeira" || got[1].From != "x/c" || got[1].Text != "segunda" {
@@ -64,8 +66,11 @@ func TestDelivery_RunRecordCarriesOriginAndChain(t *testing.T) {
 	}
 	b.release(t, "x/b", fakeResult{})
 	store.waitAppends(t, 1)
-	// The coalesced delivery turn.
+	// The turn with the two messages of x/a, then the one of x/c.
 	b.waitStarted(t, "x/b")
+	b.release(t, "x/b", fakeResult{})
+	store.waitAppends(t, 1)
+	ran(t, b, "x/b", 3)
 	b.release(t, "x/b", fakeResult{})
 	store.waitAppends(t, 1)
 	// A single delivery from x/c.
@@ -78,20 +83,23 @@ func TestDelivery_RunRecordCarriesOriginAndChain(t *testing.T) {
 	store.waitAppends(t, 1)
 
 	recs := store.records()
-	if len(recs) != 3 {
-		t.Fatalf("records = %+v, want 3", recs)
+	if len(recs) != 4 {
+		t.Fatalf("records = %+v, want 4", recs)
 	}
 	if r := recs[0]; r.Origin != "" || r.Chain != 0 || r.Outcome != runstore.OutcomeOK {
 		t.Fatalf("user turn record = %+v, want no origin and no chain", r)
 	}
-	if r := recs[1]; r.Origin != "x/a, x/c" || r.Chain != 7 {
-		t.Fatalf("coalesced record = %+v, want origin \"x/a, x/c\" (distinct senders) and chain 7", r)
+	if r := recs[1]; r.Origin != "x/a" || r.Chain != 7 {
+		t.Fatalf("record of the turn of x/a = %+v, want origin x/a and chain 7", r)
 	}
-	if r := recs[2]; r.Origin != "x/c" || r.Chain != 9 {
+	if r := recs[2]; r.Origin != "x/c" || r.Chain != 8 {
+		t.Fatalf("record of the turn of x/c = %+v, want origin x/c and chain 8", r)
+	}
+	if r := recs[3]; r.Origin != "x/c" || r.Chain != 9 {
 		t.Fatalf("delivery record = %+v, want origin x/c and chain 9", r)
 	}
 	s, _ := m.Get("x/b")
-	if len(s.Runs) != 3 || s.Runs[0].Origin != "" || s.Runs[2].Origin != "x/c" || s.Runs[2].Chain != 9 {
+	if len(s.Runs) != 4 || s.Runs[0].Origin != "" || s.Runs[3].Origin != "x/c" || s.Runs[3].Chain != 9 {
 		t.Fatalf("Runs = %+v, want origin kept in the agent's runs too", s.Runs)
 	}
 	if rr := m.RecentRuns(1); len(rr) != 1 || rr[0].Origin != "x/c" || rr[0].Chain != 9 {
