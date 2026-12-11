@@ -22,7 +22,9 @@ func (r taskRunner) Turn(ctx context.Context, agent, dir, system, input string) 
 	return llm.FinalText(msgs), err
 }
 
-func (r taskRunner) Report(agent, label, text string) error { return r.mgr.Report(agent, label, text) }
+func (r taskRunner) Report(agent, label, text string, more bool) error {
+	return r.mgr.Report(agent, label, text, more)
+}
 
 // screenTasks is the task service of the screen, or nil when the tasks
 // folder is not configured.
@@ -37,20 +39,26 @@ func screenTasks(d Deps, mgr *orchestrator.Manager) *task.Service {
 var errNoTasks = errors.New("as tarefas não estão disponíveis nesta Veronica")
 
 // StartTask opens a task of from (agenttools.Bus).
-func (b *busImpl) StartTask(_ context.Context, from, title, brief string, _ agenttools.TurnInfo) (agenttools.TaskResult, error) {
+func (b *busImpl) StartTask(_ context.Context, from, title, brief string, turn agenttools.TurnInfo) (agenttools.TaskResult, error) {
 	if b.tasks == nil {
 		return agenttools.TaskResult{}, errNoTasks
 	}
 	res, err := b.tasks.Start(from, title, brief)
+	if err == nil {
+		b.mgr.TaskStarted(from, turn.TurnID) // what the turn owes waits for the report
+	}
 	return taskResult(res), err
 }
 
 // MessageTask gives text to a task of from (agenttools.Bus).
-func (b *busImpl) MessageTask(_ context.Context, from, id, text string, _ agenttools.TurnInfo) (agenttools.TaskResult, error) {
+func (b *busImpl) MessageTask(_ context.Context, from, id, text string, turn agenttools.TurnInfo) (agenttools.TaskResult, error) {
 	if b.tasks == nil {
 		return agenttools.TaskResult{}, errNoTasks
 	}
 	res, err := b.tasks.Message(from, id, text)
+	if err == nil {
+		b.mgr.TaskStarted(from, turn.TurnID)
+	}
 	return taskResult(res), err
 }
 

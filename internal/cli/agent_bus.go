@@ -30,6 +30,7 @@ type busManager interface {
 	Note(path, text string) error
 	Ask(path string, turnID uint64, qs []ask.Question) error
 	Quiet(path string, turnID uint64) error
+	TaskStarted(path string, turnID uint64)
 }
 
 var _ busManager = (*orchestrator.Manager)(nil)

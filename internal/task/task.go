@@ -105,7 +105,7 @@ type Runner interface {
 	Turn(ctx context.Context, agent, dir, system, input string) (string, error)
 	// Report gives text to the chat of agent as a report; label names the
 	// task in the chat's transcript.
-	Report(agent, label, text string) error
+	Report(agent, label, text string, more bool) error
 }
 
 // Options configure a Service.
@@ -589,7 +589,7 @@ func (s *Service) report(t *task, answer string) {
 			still = append(still, fmt.Sprintf("%q (%s)", o.Title, o.ID))
 		}
 	}
-	if err := s.o.Runner.Report(t.Agent, fmt.Sprintf("tarefa %q", t.Title), reportText(t.Task, answer, still)); err != nil {
+	if err := s.o.Runner.Report(t.Agent, fmt.Sprintf("tarefa %q", t.Title), reportText(t.Task, answer, still), len(still) > 0); err != nil {
 		s.note(t, "relatório não entregue ao chat: "+cut(err.Error(), maxErrRunes))
 		s.save(t)
 	}

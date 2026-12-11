@@ -110,6 +110,11 @@ func (a *agent) takeSteersLocked(now time.Time) []string {
 			senders = append(senders, msg.From)
 		}
 		out = append(out, composeSteer(msg))
+		// An answer that waited for this message is owed by this turn.
+		if due := a.dueLocked([]Message{msg}); len(due) > 0 {
+			a.delivered = append(a.delivered, due...)
+			out = append(out, heldNote(due))
+		}
 	}
 	a.steers = nil
 	a.turnInfo.Chains = chains

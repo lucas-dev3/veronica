@@ -14,7 +14,7 @@ import (
 // run again.
 func TestReport_StartsATurnWithTheTextAsIs(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a")
-	if err := m.Report("x/a", `tarefa "Contar"`, "[aviso da Veronica — relatório de tarefa, não é o usuário]\nsão 12"); err != nil {
+	if err := m.Report("x/a", `tarefa "Contar"`, "[aviso da Veronica — relatório de tarefa, não é o usuário]\nsão 12", false); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/a")
@@ -56,7 +56,7 @@ func TestReport_WaitsAndJoins(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
 	startBusy(t, m, b, "x/a")
 	for i := 0; i < MaxInbox+2; i++ {
-		if err := m.Report("x/a", "tarefa", "relatório "+strings.Repeat("i", i+1)+"."); err != nil {
+		if err := m.Report("x/a", "tarefa", "relatório "+strings.Repeat("i", i+1)+".", false); err != nil {
 			t.Fatalf("report %d: %v", i, err)
 		}
 	}
@@ -69,7 +69,7 @@ func TestReport_WaitsAndJoins(t *testing.T) {
 	if n := strings.Count(inputs[1], "relatório i"); n != MaxInbox+2 {
 		t.Fatalf("the next turn read %d reports, want %d", n, MaxInbox+2)
 	}
-	if err := m.Report("x/nada", "tarefa", "x"); !errors.Is(err, ErrUnknownAgent) {
+	if err := m.Report("x/nada", "tarefa", "x", false); !errors.Is(err, ErrUnknownAgent) {
 		t.Fatalf("Report to unknown = %v", err)
 	}
 }

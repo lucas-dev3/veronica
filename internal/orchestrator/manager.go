@@ -988,6 +988,7 @@ func (m *Manager) Stop(path string) error {
 	m.sweepGroupsLocked()
 	m.stoppedLocked(a, asked, about)
 	m.droppedLocked(a, unread, cut)
+	m.dropHeldLocked(cut)
 	m.notifyLocked()
 	return nil
 }
@@ -1370,6 +1371,7 @@ func (m *Manager) startLocked(a *agent, input string, ti agenttools.TurnInfo) {
 	a.origin = ""
 	a.delivered, a.answered, a.answeredIDs, a.finalText, a.wrote = nil, nil, nil, "", false
 	a.quiet = false
+	a.tasksStarted = false
 	a.sent = nil
 	a.steers, a.joined, a.steerable, a.steerReady = nil, nil, false, make(chan struct{}, 1)
 	a.asked = nil
@@ -1522,6 +1524,12 @@ func (m *Manager) finishLocked(ctx context.Context, a *agent, msgs []llm.Message
 			// and no second try for a turn without text.
 			a.state, a.task, record = StateIdle, "", false
 			a.addLine(Line{At: now, Kind: LineInfo, Text: "nada de novo para você: o turno terminou em silêncio"})
+		} else if m.holdAnswerLocked(a) {
+			// The turn waits for somebody: its text is no answer (held.go).
+			if a.question != nil {
+				m.dropQuestionLocked(a)
+			}
+			break
 		} else if !wroteText(msgs) && m.retryEmptyLocked(a) {
 			break // nobody is told yet: the second try answers
 		}

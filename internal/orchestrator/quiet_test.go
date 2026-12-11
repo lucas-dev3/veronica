@@ -76,7 +76,7 @@ func TestQuiet_Refusals(t *testing.T) {
 	waitState(t, m, "x/b", StateDone)
 
 	// The report of a task.
-	if err := m.Report("x/c", "tarefa", "[aviso da Veronica — relatório de tarefa]\nfeito"); err != nil {
+	if err := m.Report("x/c", "tarefa", "[aviso da Veronica — relatório de tarefa]\nfeito", false); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/c")

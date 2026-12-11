@@ -71,6 +71,9 @@ type Message struct {
 	// itself (report.go): the name of that work. Text is then the whole of
 	// what the model reads. Set by the Manager only.
 	Report string `json:",omitempty"`
+	// More, on a report, says that other work of the agent still runs and
+	// will report too. Set by the Manager only.
+	More bool `json:",omitempty"`
 	// Answers marks a message its sender wrote, without saying which
 	// request it answers, in a turn that owed the recipient an answer: it
 	// is a result, not a notice (quiet.go). Set by the Manager only.
@@ -100,6 +103,10 @@ type inboxState struct {
 	answeredIDs map[string]bool
 	// sent are the requests the current turn made (cancel.go).
 	sent []sent
+	// tasksStarted is set once the current turn gave work to a task of the
+	// agent; held are the answers past turns left for later (held.go).
+	tasksStarted bool
+	held         []HeldDebt
 	// got are the requests this agent read, by id, oldest first in gotOrder
 	// (msgid.go). It outlives the turn: an answer may come in a later one.
 	got      map[string]request
@@ -322,8 +329,16 @@ func anyIn(chains []uint64, set map[uint64]bool) bool {
 // Each message shows in its transcript as a LineAgent naming the sender.
 func (m *Manager) startInboxLocked(a *agent) {
 	msgs := a.inbox
-	m.startLocked(a, composeDelivery(msgs), deliveryTurn(msgs))
-	a.delivered = msgs
+	due := a.dueLocked(msgs) // answers that waited for what this turn reads
+	input := composeDelivery(msgs)
+	if note := heldNote(due); note != "" {
+		input += "\n\n" + note
+	}
+	m.startLocked(a, input, deliveryTurn(msgs))
+	a.delivered = append(slices.Clone(msgs), due...)
+	if len(due) > 0 {
+		a.addLine(Line{At: a.started, Kind: LineInfo, Text: "este turno deve a resposta que estava em espera"})
+	}
 	a.gotLocked(msgs...)
 	a.inbox = nil
 	a.inboxQueued = false

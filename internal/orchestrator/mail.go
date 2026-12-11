@@ -31,6 +31,9 @@ type mailFile struct {
 type mailBox struct {
 	Inbox   []Message `json:",omitempty"`
 	Working []Message `json:",omitempty"`
+	// Held are the answers the agent owes and left for when what it waits
+	// for arrives (held.go).
+	Held []HeldDebt `json:",omitempty"`
 }
 
 // mailGroup is a group (group.go) as saved.
@@ -58,7 +61,8 @@ func (m *Manager) mailSnapshotLocked() []byte {
 		if a.running {
 			box.Working = slices.Clone(a.delivered)
 		}
-		if len(box.Inbox)+len(box.Working) > 0 {
+		box.Held = slices.Clone(a.held)
+		if len(box.Inbox)+len(box.Working)+len(box.Held) > 0 {
 			f.Agents[path] = box
 		}
 	}
@@ -199,6 +203,10 @@ func (m *Manager) restoreMailLocked(f *mailFile) {
 		paths = append(paths, p)
 		see(box.Inbox)
 		see(box.Working)
+		for _, d := range box.Held {
+			see(d.Requests)
+			seq = max(seq, slices.Max(append([]uint64{0}, d.Chains...)))
+		}
 	}
 	sort.Strings(paths)
 	m.chainSeq = max(m.chainSeq, seq)
@@ -224,6 +232,16 @@ func (m *Manager) restoreMailLocked(f *mailFile) {
 			for _, msg := range back {
 				lost = append(lost, loss{msg, "o agente não existe mais ou deixou de receber mensagens de agentes"})
 			}
+			for _, d := range box.Held {
+				for _, msg := range d.Requests {
+					msg.To = path
+					lost = append(lost, loss{msg, "o agente não existe mais ou deixou de receber mensagens de agentes"})
+				}
+			}
+			continue
+		}
+		a.held = append(a.held, box.Held...)
+		if len(back) == 0 {
 			continue
 		}
 		for i := range back {
