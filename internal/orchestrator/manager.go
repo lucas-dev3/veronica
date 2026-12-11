@@ -871,10 +871,12 @@ func (m *Manager) Stop(path string) error {
 		return nil
 	}
 	cut := map[uint64]bool{}
+	var asked []string // agents that wait for an answer of the turn stopped here
 	if a.running {
 		for _, c := range a.turnInfo.Chains {
 			cut[c] = true
 		}
+		asked = a.owed()
 	}
 	for _, msg := range slices.Concat(a.inbox, a.steers) {
 		for _, c := range msg.Chains {
@@ -913,8 +915,29 @@ func (m *Manager) Stop(path string) error {
 		m.dropGroupsLocked(cut)
 	}
 	m.sweepGroupsLocked()
+	m.stoppedLocked(a, asked)
 	m.notifyLocked()
 	return nil
+}
+
+// stoppedLocked tells each agent that waits for an answer of a, whose turn
+// the user just stopped, that none comes: otherwise it would tell the user
+// it is waiting, for ever. Only an agent that is itself at rest is told (one
+// that worked in the chain was stopped with it), and in a chain of its own:
+// the one the user cut stays cut.
+func (m *Manager) stoppedLocked(a *agent, asked []string) {
+	for _, to := range asked {
+		r, ok := m.agents[to]
+		if !ok || r.running || r.hasPending || m.closed {
+			continue
+		}
+		m.chainSeq++
+		msg := Message{From: a.def.Key(), To: to, Text: "o usuário interrompeu o turno antes do fim",
+			Chains: []uint64{m.chainSeq}, Failed: true, Stopped: true}
+		if m.checkDeliverLocked(msg, true) == nil {
+			m.acceptLocked(msg)
+		}
+	}
 }
 
 // Resolve turns ref into an agent path. A ref containing "/" is a full path
@@ -1230,7 +1253,7 @@ func (m *Manager) startLocked(a *agent, input string, ti agenttools.TurnInfo) {
 	a.lastTool = ""
 	a.startTurn(now)
 	a.origin = ""
-	a.delivered, a.answered, a.finalText = nil, nil, ""
+	a.delivered, a.answered, a.finalText, a.wrote = nil, nil, "", false
 	a.steers, a.joined, a.steerable, a.steerReady = nil, nil, false, make(chan struct{}, 1)
 	a.asked = nil
 	if ti.FromUser && !shown {
@@ -1376,6 +1399,9 @@ func (m *Manager) finishLocked(ctx context.Context, a *agent, msgs []llm.Message
 		if asked != nil {
 			m.askingLocked(a, asked)
 			break
+		}
+		if !wroteText(msgs) && m.retryEmptyLocked(a) {
+			break // nobody is told yet: the second try answers
 		}
 		m.relayLocked(a)
 		if a.question != nil {
@@ -1810,6 +1836,7 @@ func (m *Manager) hooks(a *agent, turn uint64) runtime.Hooks {
 			with(func(now time.Time) {
 				a.live.LastSignal, a.live.Sent = now, true
 				a.addText(now, s)
+				a.wrote = a.wrote || strings.TrimSpace(s) != ""
 				if len(a.finalText) < 4*maxRelayRunes {
 					a.finalText += s
 				}

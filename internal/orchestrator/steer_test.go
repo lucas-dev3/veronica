@@ -271,6 +271,7 @@ func TestSteer_ReadySignalsTheRunner(t *testing.T) {
 		}()
 		<-h.SteerReady
 		got = h.Steer()
+		h.OnText("ok")
 	}})
 	idle(t, m, "x/b")
 	if len(got) != 1 || !strings.Contains(got[0], "agora") {

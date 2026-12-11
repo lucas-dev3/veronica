@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/lucas-dev3/veronica/internal/agenttools"
+	"github.com/lucas-dev3/veronica/internal/llm"
 )
 
 // MaxInbox is how many messages may wait in an agent's inbox; one more is
@@ -43,6 +44,12 @@ type Message struct {
 	// Failed marks the notice that the sender's turn stopped without doing
 	// what the recipient asked. Set by the Manager only.
 	Failed bool
+	// Stopped, with Failed, tells that the user stopped the sender's turn
+	// (Stop), as opposed to a turn that failed. Set by the Manager only.
+	Stopped bool
+	// Retry marks a message given again to a turn because the one that got
+	// it first ended without a word. Set by the Manager only.
+	Retry bool
 	// GroupNote, on the first answer of a request sent to several agents,
 	// is the note that goes over those answers. Set by the Manager only.
 	GroupNote string
@@ -68,6 +75,8 @@ type inboxState struct {
 	answered map[string]bool
 	// finalText is the text the current turn wrote after its last tool call.
 	finalText string
+	// wrote is set once the current turn wrote any text.
+	wrote bool
 
 	steerState // messages that join the running turn (steer.go)
 }
@@ -288,19 +297,38 @@ func deliveryTurn(msgs []Message) agenttools.TurnInfo {
 // followed by what to do with it, separated by a blank line. It becomes the
 // turn input, so the attribution is kept in the session history too.
 func composeDelivery(msgs []Message) string {
-	parts := make([]string, 0, len(msgs))
+	parts := make([]string, 0, len(msgs)+1)
+	if slices.ContainsFunc(msgs, func(msg Message) bool { return msg.Retry }) {
+		parts = append(parts, retryNote)
+	}
 	for _, msg := range msgs {
-		note := replyNote(msg.From, msg.ExpectsReply)
-		if msg.Failed {
-			note = failureNote(msg.From)
-		}
 		if msg.GroupNote != "" {
 			parts = append(parts, msg.GroupNote)
 		}
-		parts = append(parts, deliveryHeaderPrefix+msg.From+" — não é o usuário]\n"+msg.Text+"\n"+note)
+		parts = append(parts, composeMessage(msg, replyNote(msg.From, msg.ExpectsReply)))
 	}
 	return strings.Join(parts, "\n\n")
 }
+
+// composeMessage is one message as the model reads it: a header that names
+// the sender and says it is not the user, the text, and note, what to do
+// with it. The notice that an agent stopped is written by the Manager, and
+// says so: the header names veronica, the body is in the reply format
+// (situation, result, evidence) and the note is failureNote.
+func composeMessage(msg Message, note string) string {
+	if !msg.Failed {
+		return deliveryHeaderPrefix + msg.From + " — não é o usuário]\n" + msg.Text + "\n" + note
+	}
+	return noticeHeaderPrefix + " sobre o agente " + msg.From + " — escrito pela Veronica, não por " + msg.From + " nem pelo usuário]\n" +
+		"Situação: bloqueado\nResultado: " + msg.From + " não entregou o que você pediu: " + msg.Text + "\nEvidência: nenhuma\n" +
+		failureNote(msg.From, msg.Stopped)
+}
+
+// retryNote goes over the messages given again to an agent whose turn ended
+// without a word.
+const retryNote = noticeHeaderPrefix + " — não é o usuário]\n" +
+	"O seu turno anterior terminou sem nenhum texto. As mensagens que ele recebeu estão de novo abaixo. " +
+	"Leia-as e escreva a resposta: ao agente que espera uma, ou ao usuário, em linguagem natural. Elas não serão entregues outra vez."
 
 // replyNote is the line under a delivered message that says what to do with
 // it. A request: finish it and answer the sender in the reply format
@@ -322,11 +350,54 @@ func replyNote(from string, expectsReply bool) string {
 		" só para pedir outra ação ou dar uma informação que destrave o trabalho dele, nunca para agradecer ou confirmar.)"
 }
 
-// failureNote is the line under a notice that from stopped.
-func failureNote(from string) string {
-	return "(" + from + " parou sem concluir o que você pediu. Avise o usuário agora, em linguagem natural: " +
-		"quem parou, o que ficou sem fazer e o motivo, e pergunte como seguir. Não reenvie o pedido antes de o " +
-		"usuário responder. Se foi outro agente que pediu isso a você, avise-o com send_message (expectsReply false).)"
+// failureNote is the line under a notice that from stopped. A turn that
+// failed leaves the request with whoever made it: finish it another way
+// when that is possible, and take it to the user only when it is not. A
+// turn the user stopped is not to be worked around: the user decides.
+func failureNote(from string, stopped bool) string {
+	if stopped {
+		return "(Não responda a " + from + ". Foi o usuário quem interrompeu " + from + ": não reenvie o pedido nem o refaça por outro caminho. " +
+			"Diga ao usuário, em linguagem natural e em poucas palavras, o que ficou sem fazer, e pergunte como ele quer seguir. " +
+			"Se foi outro agente que pediu isso a você, avise-o com send_message (expectsReply false).)"
+	}
+	return "(Não responda a " + from + ". O pedido continua seu: se der para concluir de outro jeito, faça isso agora, " +
+		"você mesmo ou com outro agente; reenvie a " + from + " no máximo uma vez, e só se a causa parecer passageira. " +
+		"Se não der, ou se é o usuário quem precisa agir, diga a ele em linguagem natural quem parou, o que ficou sem fazer e o motivo, " +
+		"e pergunte como seguir. Se foi outro agente que pediu isso a você, avise-o com send_message (expectsReply false).)"
+}
+
+// wroteText reports whether the assistant wrote any text in msgs, the
+// messages of a turn: a runner may save a text it did not stream.
+func wroteText(msgs []llm.Message) bool {
+	for _, msg := range msgs {
+		if msg.Role != "assistant" {
+			continue
+		}
+		for _, b := range msg.Blocks {
+			if strings.TrimSpace(b.Text) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// retryEmptyLocked gives the messages of a's delivery turn to a once more
+// when the turn ended well but wrote nothing and sent nothing: an answer
+// that reached the agent must not end in silence. It reports whether it did;
+// a turn made of messages already given twice is not tried again.
+func (m *Manager) retryEmptyLocked(a *agent) bool {
+	if m.closed || a.turnInfo.FromUser || len(a.delivered) == 0 || a.wrote || len(a.answered) > 0 ||
+		anyIn(a.turnInfo.Chains, m.stopped) || slices.ContainsFunc(a.delivered, func(msg Message) bool { return msg.Retry }) {
+		return false
+	}
+	again := slices.Clone(a.delivered)
+	for i := range again {
+		again[i].Retry = true
+	}
+	a.inbox = append(again, a.inbox...)
+	a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: "o turno terminou sem nenhum texto: as mensagens serão entregues mais uma vez"})
+	return true
 }
 
 // failedLocked tells each of to that a's turn stopped, and why. The notice
@@ -367,11 +438,16 @@ func (m *Manager) relayLocked(a *agent) {
 // maxRelayRunes caps the text relayed to a sender (the cap of send_message).
 const maxRelayRunes = 8000
 
-// deliveryHeaderPrefix starts the header composeDelivery puts over each message.
-const deliveryHeaderPrefix = "[mensagem do agente "
+// deliveryHeaderPrefix starts the header composeDelivery puts over each
+// message; noticeHeaderPrefix the one over what the Manager itself writes.
+const (
+	deliveryHeaderPrefix = "[mensagem do agente "
+	noticeHeaderPrefix   = "[aviso da Veronica"
+)
 
 // IsDelivery reports whether text is the input of a delivery turn (a saved
 // user-role message that came from another agent, not from the user).
 func IsDelivery(text string) bool {
-	return strings.HasPrefix(text, deliveryHeaderPrefix) || strings.HasPrefix(text, groupHeaderPrefix)
+	return strings.HasPrefix(text, deliveryHeaderPrefix) || strings.HasPrefix(text, groupHeaderPrefix) ||
+		strings.HasPrefix(text, noticeHeaderPrefix)
 }

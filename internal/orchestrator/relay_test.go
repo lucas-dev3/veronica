@@ -121,14 +121,25 @@ func noticeTo(t *testing.T, b *fakeBackend) string {
 	return inputs[0]
 }
 
-// A failed turn tells whoever asked that it stopped, why, and to ask the
-// user what to do. The partial text is not passed off as the answer.
+// MSG-69: a failed turn tells whoever asked, in a notice that says veronica
+// wrote it and not the agent, in the reply format, why it stopped. The
+// request stays with whoever made it: finish it another way, and take it to
+// the user only when that is not possible. The partial text is not passed
+// off as the answer.
 func TestFailureNotice_FailedTurnTellsTheSender(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
 	askAndAnswer(t, m, b, Message{Text: "faça", ExpectsReply: true, Chains: []uint64{4}},
 		fakeResult{do: func(h runtime.Hooks) { h.OnText("parcial") }, err: errors.New("sem acesso ao banco")})
 	got := noticeTo(t, b)
-	for _, want := range []string{hdrB, "sem acesso ao banco", "x/b parou", "Avise o usuário", "como seguir"} {
+	if !IsDelivery(got) {
+		t.Errorf("the notice must read as a delivery, not as a message of the user: %q", got)
+	}
+	if strings.Contains(got, hdrB) {
+		t.Errorf("notice = %q, signed as if x/b had written it", got)
+	}
+	for _, want := range []string{"[aviso da Veronica sobre o agente x/b — escrito pela Veronica, não por x/b nem pelo usuário]",
+		"Situação: bloqueado", "Resultado: x/b não entregou o que você pediu: não concluí o pedido: sem acesso ao banco", "Evidência: nenhuma",
+		"O pedido continua seu", "no máximo uma vez", "como seguir"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("notice = %q, missing %q", got, want)
 		}
@@ -155,20 +166,82 @@ func TestFailureNotice_AlsoAfterAnEarlierMessage(t *testing.T) {
 	}
 }
 
-// A turn that ends without any answer is a stop too.
-func TestFailureNotice_TurnWithoutAnswer(t *testing.T) {
+// MSG-70: a turn that ends without a word gets its messages once more,
+// under a note; nobody is told it stopped while the second try runs.
+func TestSilentTurn_IsGivenItsMessagesOnceMore(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
-	askAndAnswer(t, m, b, Message{Text: "faça", ExpectsReply: true, Chains: []uint64{4}}, fakeResult{})
-	if got := noticeTo(t, b); !strings.Contains(got, "terminei sem responder") {
-		t.Fatalf("notice = %q", got)
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "faça", ExpectsReply: true, Chains: []uint64{4}}); err != nil {
+		t.Fatal(err)
+	}
+	b.waitStarted(t, "x/b")
+	b.release(t, "x/b", fakeResult{silent: true})
+	b.waitStarted(t, "x/b") // the second try
+	inputs, turns := b.runsOf(t, "x/b")
+	if len(inputs) != 2 || !strings.HasPrefix(inputs[1], retryNote+"\n\n") || !strings.Contains(inputs[1], "\nfaça\n") ||
+		!strings.Contains(inputs[1], "x/a espera uma resposta") {
+		t.Fatalf("x/b inputs = %q, want the request again under the retry note", inputs)
+	}
+	if !IsDelivery(inputs[1]) || len(turns[1].Chains) != 1 || turns[1].Chains[0] != 4 {
+		t.Fatalf("second try: delivery %v, chains %v", IsDelivery(inputs[1]), turns[1].Chains)
+	}
+	if got, _ := b.runsOf(t, "x/a"); len(got) != 0 {
+		t.Fatalf("x/a was told %q before the second try ended", got)
+	}
+	b.release(t, "x/b", say("agora sim: 20"))
+	if got := noticeTo(t, b); !strings.Contains(got, "agora sim: 20") {
+		t.Fatalf("x/a got %q, want the answer of the second try", got)
 	}
 }
 
-// No notice for a turn the user stopped, or for a failed message that
-// expected no reply.
-func TestFailureNotice_NotOnStopOrWhenNoReplyExpected(t *testing.T) {
+// MSG-70: the second try is the last: a turn that is silent again is a
+// stop, and whoever asked is told.
+func TestSilentTurn_SecondSilenceTellsTheSender(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "faça", ExpectsReply: true, Chains: []uint64{4}}); err != nil {
+		t.Fatal(err)
+	}
+	b.waitStarted(t, "x/b")
+	b.release(t, "x/b", fakeResult{silent: true})
+	b.waitStarted(t, "x/b") // the second try
+	b.release(t, "x/b", fakeResult{silent: true})
+	if got := noticeTo(t, b); !strings.Contains(got, "terminei sem responder") || !strings.Contains(got, "[aviso da Veronica sobre o agente x/b") {
+		t.Fatalf("notice = %q", got)
+	}
+	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 2 {
+		t.Fatalf("x/b ran %d turns, want two: one retry only", len(inputs))
+	}
+}
+
+// MSG-70: a turn that sent its answer with send_message, or that the user
+// started, is not silent.
+func TestSilentTurn_NotWhenItSentAMessageOrIsTheUsers(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
+	askAndAnswer(t, m, b, Message{Text: "faça", ExpectsReply: true, Chains: []uint64{4}}, fakeResult{do: func(h runtime.Hooks) {
+		_ = m.Deliver(Message{From: "x/b", To: "x/a", Text: "20", Chains: []uint64{4}})
+	}})
+	b.waitStarted(t, "x/a")
+	b.release(t, "x/a", fakeResult{})
+	if err := m.Submit("x/b", "oi"); err != nil {
+		t.Fatal(err)
+	}
+	b.waitStarted(t, "x/b")
+	b.release(t, "x/b", fakeResult{silent: true})
+	waitState(t, m, "x/b", StateDone)
+	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 2 {
+		t.Fatalf("x/b inputs = %q, want the request and the user's message, no retry", inputs)
+	}
+}
+
+// MSG-69: when the user stops an agent, whoever waits for its answer is
+// told that none comes and to ask the user, in a chain of its own. A failed
+// message that expected no reply tells nobody.
+func TestFailureNotice_StopTellsWhoeverWaits(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
 	askAndAnswer(t, m, b, Message{Text: "aviso", Chains: []uint64{1}}, fakeResult{err: errors.New("caiu")})
+	time.Sleep(30 * time.Millisecond)
+	if inputs, _ := b.runsOf(t, "x/a"); len(inputs) != 0 {
+		t.Fatalf("x/a ran %q, want no notice for a message that expected no reply", inputs)
+	}
 	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "p", ExpectsReply: true, Chains: []uint64{3}}); err != nil {
 		t.Fatal(err)
 	}
@@ -176,10 +249,36 @@ func TestFailureNotice_NotOnStopOrWhenNoReplyExpected(t *testing.T) {
 	if err := m.Stop("x/b"); err != nil {
 		t.Fatal(err)
 	}
-	waitState(t, m, "x/b", StateIdle)
+	got := noticeTo(t, b)
+	for _, want := range []string{"[aviso da Veronica sobre o agente x/b", "o usuário interrompeu o turno antes do fim",
+		"Foi o usuário quem interrompeu x/b", "não reenvie o pedido", "pergunte como ele quer seguir"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("notice = %q, missing %q", got, want)
+		}
+	}
+	if _, turns := b.runsOf(t, "x/a"); len(turns[0].Chains) != 1 || turns[0].Chains[0] == 3 {
+		t.Fatalf("notice chains = %v, want a new chain, not the one the user cut", turns[0].Chains)
+	}
+}
+
+// MSG-69: an agent that worked in the chain was stopped with it: it is not
+// woken up to hear that the agent it asked was stopped too.
+func TestFailureNotice_StopOfTheWholeChainTellsNobody(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b")
+	startBusy(t, m, b, "x/a")
+	_, turns := b.runsOf(t, "x/a")
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "p", ExpectsReply: true, Chains: turns[0].Chains}); err != nil {
+		t.Fatal(err)
+	}
+	b.waitStarted(t, "x/b")
+	if err := m.Stop("x/b"); err != nil {
+		t.Fatal(err)
+	}
+	idle(t, m, "x/a")
+	idle(t, m, "x/b")
 	time.Sleep(50 * time.Millisecond)
-	if inputs, _ := b.runsOf(t, "x/a"); len(inputs) != 0 {
-		t.Fatalf("x/a ran %q, want no notice", inputs)
+	if inputs, _ := b.runsOf(t, "x/a"); len(inputs) != 1 || len(inboxOf(m, "x/a")) != 0 {
+		t.Fatalf("x/a inputs = %q (inbox %d), want only its own stopped turn", inputs, len(inboxOf(m, "x/a")))
 	}
 }
 
