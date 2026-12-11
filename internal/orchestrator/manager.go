@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -176,6 +177,9 @@ type Manager struct {
 	chainSeq uint64          // last chain id given to a user turn
 	turnSeq  uint64          // last TurnID given to a turn
 	stopped  map[uint64]bool // chains cut by Stop; their late messages are refused
+
+	groups   map[uint64]*group // requests sent to several agents, waiting for answers
+	groupSeq uint64            // last group id
 }
 
 // New returns a Manager. Call Refresh to load the agent definitions.
@@ -405,6 +409,7 @@ func (m *Manager) Refresh() error {
 			stale = append(stale, key)
 		}
 	}
+	m.sweepGroupsLocked() // an agent that is gone owes no answer
 	m.notifyLocked()
 	m.mu.Unlock()
 	closeAll(toClose)
@@ -812,6 +817,7 @@ func (m *Manager) Stop(path string) error {
 		}
 		m.discardLocked(a)
 		m.scheduleInboxLocked(a)
+		m.sweepGroupsLocked()
 		m.notifyLocked()
 		return nil
 	}
@@ -821,11 +827,12 @@ func (m *Manager) Stop(path string) error {
 			cut[c] = true
 		}
 	}
-	for _, msg := range a.inbox {
+	for _, msg := range slices.Concat(a.inbox, a.steers) {
 		for _, c := range msg.Chains {
 			cut[c] = true
 		}
 	}
+	a.steers = nil
 	switch {
 	case a.running:
 		a.cancel()
@@ -851,8 +858,11 @@ func (m *Manager) Stop(path string) error {
 				o.cancel()
 			}
 			m.keepInboxLocked(o, func(msg Message) bool { return !anyIn(msg.Chains, cut) })
+			o.steers = slices.DeleteFunc(o.steers, func(msg Message) bool { return anyIn(msg.Chains, cut) })
 		}
+		m.dropGroupsLocked(cut)
 	}
+	m.sweepGroupsLocked()
 	m.notifyLocked()
 	return nil
 }
@@ -1170,6 +1180,7 @@ func (m *Manager) startLocked(a *agent, input string, ti agenttools.TurnInfo) {
 	a.startTurn(now)
 	a.origin = ""
 	a.delivered, a.answered, a.finalText = nil, nil, ""
+	a.steers, a.joined, a.steerable, a.steerReady = nil, nil, false, make(chan struct{}, 1)
 	a.asked = nil
 	if ti.FromUser {
 		a.addLine(Line{At: a.started, Kind: LineUser, Text: input})
@@ -1227,8 +1238,14 @@ func (m *Manager) turnBody(ctx context.Context, a *agent, turn uint64, input str
 	}
 	m.mu.Lock()
 	hist := append([]llm.Message(nil), a.history...)
+	hk := m.hooks(a, turn)
+	if a.running && a.turn == turn {
+		// From here a message for this agent can join the turn.
+		a.steerable = canSteer(r)
+		hk.SteerReady = a.steerReady
+	}
 	m.mu.Unlock()
-	return r.Run(ctx, def, hist, input, m.hooks(a, turn))
+	return r.Run(ctx, def, hist, input, hk)
 }
 
 // finish records the outcome of a turn, frees its slot and starts the next
@@ -1264,6 +1281,7 @@ func (m *Manager) finishLocked(ctx context.Context, a *agent, msgs []llm.Message
 	// Read before releaseLocked, which cancels ctx.
 	interrupted := err != nil && ctx.Err() != nil && !panicked
 	m.releaseLocked(a)
+	a.unsteerLocked() // what the turn did not take becomes the next turn
 	now := m.o.Now()
 	a.history = append(a.history, msgs...)
 	a.usage = a.usage.add(toTotals(llm.SumUsage(msgs)))
@@ -1337,6 +1355,8 @@ func (m *Manager) finishLocked(ctx context.Context, a *agent, msgs []llm.Message
 		m.queueInboxLocked(a)
 	}
 	m.startNextLocked()
+	// The turn that ended may have been the last answer a group waited for.
+	m.sweepGroupsLocked()
 	m.notifyLocked()
 	return toClose, rec
 }
@@ -1766,6 +1786,13 @@ func (m *Manager) hooks(a *agent, turn uint64) runtime.Hooks {
 				}
 				a.addLine(Line{At: now, Kind: LineToolErr, Text: capRunes(name+": "+result, maxToolLineRunes)})
 			})
+		},
+		Steer: func() (out []string) {
+			guard(func(now time.Time) bool {
+				out = a.takeSteersLocked(now)
+				return len(out) > 0
+			})
+			return out
 		},
 		OnNotice: func(s string) {
 			with(func(now time.Time) {

@@ -23,6 +23,10 @@ type event struct {
 	Type      string `json:"type"`
 	Subtype   string `json:"subtype"`
 	SessionID string `json:"session_id"`
+	// UUID and IsReplay mark a user message claude wrote back when it read
+	// it (--replay-user-messages).
+	UUID     string `json:"uuid"`
+	IsReplay bool   `json:"isReplay"`
 
 	ParentToolUseID json.RawMessage `json:"parent_tool_use_id"`
 	Tools           json.RawMessage `json:"tools"`
@@ -341,6 +345,7 @@ type assembler struct {
 	curID   string
 	pending []string // tool-use ids of the last emitted assistant message
 	results map[string]llm.ToolResult
+	after   []string // user texts read while results are missing; emitted after them
 }
 
 func newAssembler(emit func(llm.Message) error, onText func(string)) *assembler {
@@ -418,6 +423,20 @@ func (a *assembler) feed(ev event) error {
 	return nil
 }
 
+// note records a user text claude read in the middle of the turn (a message
+// that joined it). It goes after the results of the tool calls in flight,
+// so every tool use keeps its results right after it.
+func (a *assembler) note(text string) error {
+	if err := a.flushAssistant(); err != nil {
+		return err
+	}
+	if len(a.pending) > 0 {
+		a.after = append(a.after, text)
+		return nil
+	}
+	return a.emit(llm.Message{Role: "user", Blocks: []llm.Block{{Text: text}}})
+}
+
 // finish emits whatever is left: the open assistant message and the results,
 // the missing ones as cancelled.
 func (a *assembler) finish() error {
@@ -471,7 +490,17 @@ func (a *assembler) flushResults(force bool) error {
 		blocks = append(blocks, llm.Block{ToolResult: &r})
 	}
 	a.pending = nil
-	return a.emit(llm.Message{Role: "user", Blocks: blocks})
+	if err := a.emit(llm.Message{Role: "user", Blocks: blocks}); err != nil {
+		return err
+	}
+	after := a.after
+	a.after = nil
+	for _, text := range after {
+		if err := a.emit(llm.Message{Role: "user", Blocks: []llm.Block{{Text: text}}}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func compactInput(raw json.RawMessage) json.RawMessage {

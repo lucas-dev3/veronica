@@ -569,3 +569,48 @@ func TestRun_SinkFailureReturnsExactlyWhatWasPersisted(t *testing.T) {
 		}
 	}
 }
+
+// A message that arrives while a tool runs joins the turn: it is the user
+// message right after the tool results, and the next model call reads it.
+func TestRun_SteerJoinsTheTurnAfterTheToolResults(t *testing.T) {
+	ft := &fakeTool{name: "echo"}
+	f := &llmtest.Fake{Replies: []llm.Message{use(tu("a", "echo", `{}`)), text("done")}}
+	sink := &memSink{}
+	r := &Runtime{Provider: f, Registry: tools.NewRegistry(ft), Sink: sink}
+	asked := 0
+	msgs, err := r.Run(context.Background(), def("echo"), nil, "go", Hooks{Steer: func() []string {
+		asked++
+		if ft.runs == 1 && asked == 1 {
+			return []string{"é dezembro, não novembro"}
+		}
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) != 5 || len(sink.msgs) != 5 { // user, tool use, results, steer, answer
+		t.Fatalf("msgs = %d, saved = %d, want 5", len(msgs), len(sink.msgs))
+	}
+	results(t, msgs[2])
+	if m := msgs[3]; m.Role != "user" || len(m.Blocks) != 1 || m.Blocks[0].Text != "é dezembro, não novembro" {
+		t.Fatalf("steer message = %+v", m)
+	}
+	req2 := f.Requests[1].Messages
+	if last := req2[len(req2)-1]; last.Role != "user" || last.Blocks[0].Text != "é dezembro, não novembro" {
+		t.Fatalf("the second model call does not end with the steer: %+v", last)
+	}
+}
+
+// A turn that ends without a tool call never asks for steers: what arrived
+// is left to the caller.
+func TestRun_SteerIsNotTakenWhenTheTurnEnds(t *testing.T) {
+	f := &llmtest.Fake{Replies: []llm.Message{text("done")}}
+	r := &Runtime{Provider: f, Registry: tools.NewRegistry()}
+	asked := 0
+	if _, err := r.Run(context.Background(), def(), nil, "go", Hooks{Steer: func() []string { asked++; return []string{"x"} }}); err != nil {
+		t.Fatal(err)
+	}
+	if asked != 0 {
+		t.Fatalf("Steer called %d times in a turn with no tool call", asked)
+	}
+}

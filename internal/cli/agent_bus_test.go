@@ -20,6 +20,7 @@ import (
 
 // fakeBusManager is a busManager with scripted answers.
 type fakeBusManager struct {
+	delivery   map[string]orchestrator.Delivery // what Send reports per agent; missing = Queued
 	mu         sync.Mutex
 	resolve    map[string]string // ref -> path
 	resolveErr map[string]error
@@ -40,14 +41,28 @@ func (f *fakeBusManager) Resolve(ref string) (string, error) {
 	return "", orchestrator.ErrUnknownAgent
 }
 
-func (f *fakeBusManager) Deliver(m orchestrator.Message) error {
+func (f *fakeBusManager) Send(m orchestrator.Message) (orchestrator.Delivery, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.deliverErr != nil {
-		return f.deliverErr
+		return 0, f.deliverErr
 	}
 	f.delivered = append(f.delivered, m)
-	return nil
+	return f.delivery[m.To], nil
+}
+
+func (f *fakeBusManager) SendAll(msgs []orchestrator.Message) ([]orchestrator.Delivery, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.deliverErr != nil {
+		return nil, &orchestrator.DeliverError{To: msgs[len(msgs)-1].To, Err: f.deliverErr}
+	}
+	f.delivered = append(f.delivered, msgs...)
+	out := make([]orchestrator.Delivery, len(msgs))
+	for i, m := range msgs {
+		out[i] = f.delivery[m.To]
+	}
+	return out, nil
 }
 
 func (f *fakeBusManager) List() []orchestrator.Summary { return f.list }
@@ -347,5 +362,90 @@ func TestBusSend_CoordinatorAsksManyAgentsInSequence(t *testing.T) {
 			t.Fatalf("chefe turn %d info = %+v, %v", i+1, ti, ok)
 		}
 		turn = ti
+	}
+}
+
+// MSG-67: SendAll resolves every name and delivers one message to each, in
+// the chains of the sender's turn.
+func TestBusSendAll_DeliversOneMessageToEach(t *testing.T) {
+	f := &fakeBusManager{resolve: map[string]string{"bot": "metro/bot", "acme/qa": "acme/qa"},
+		delivery: map[string]orchestrator.Delivery{"metro/bot": orchestrator.Steered}}
+	b := &busImpl{mgr: f}
+	got, err := b.SendAll(context.Background(), "chefe", []string{"bot", "acme/qa"}, "é seguro?", true, agenttools.TurnInfo{Chains: []uint64{3}})
+	if err != nil || !reflect.DeepEqual(got, []agenttools.SendResult{{To: "metro/bot", State: agenttools.SendSteered}, {To: "acme/qa"}}) {
+		t.Fatalf("SendAll = %v, %v", got, err)
+	}
+	want := []orchestrator.Message{
+		{From: "chefe", To: "metro/bot", Text: "é seguro?", Chains: []uint64{3}, ExpectsReply: true},
+		{From: "chefe", To: "acme/qa", Text: "é seguro?", Chains: []uint64{3}, ExpectsReply: true},
+	}
+	if !reflect.DeepEqual(f.delivered, want) {
+		t.Fatalf("delivered %+v, want %+v", f.delivered, want)
+	}
+}
+
+// MSG-67: a name that resolves to the sender, two names of one agent, an
+// unknown name and a refusal of one agent send nothing.
+func TestBusSendAll_RefusalsSendNothing(t *testing.T) {
+	resolve := map[string]string{"bot": "metro/bot", "metro/bot": "metro/bot", "eu": "chefe", "qa": "acme/qa"}
+	for _, tc := range []struct {
+		name string
+		refs []string
+		err  error
+		want string
+	}{
+		{"self", []string{"bot", "eu"}, nil, "não é possível enviar mensagem a si mesmo"},
+		{"same agent twice", []string{"bot", "metro/bot"}, nil, "destinatário repetido: metro/bot"},
+		{"unknown", []string{"bot", "sumiu"}, nil, "agente desconhecido: sumiu; use list_agents para ver os agentes"},
+		{"one refuses", []string{"bot", "qa"}, orchestrator.ErrInboxFull,
+			"a caixa de entrada de acme/qa está cheia (20 mensagens esperando); tente mais tarde; nenhuma mensagem foi enviada"},
+	} {
+		f := &fakeBusManager{resolve: resolve, deliverErr: tc.err}
+		b := &busImpl{mgr: f}
+		_, err := b.SendAll(context.Background(), "chefe", tc.refs, "oi", true, agenttools.TurnInfo{})
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
+		}
+		if len(f.delivered) != 0 {
+			t.Errorf("%s: delivered %+v", tc.name, f.delivered)
+		}
+	}
+}
+
+// MSG-64 over the real Manager: the answers of a request sent to two agents
+// start one turn of the sender.
+func TestBusSendAll_RealManagerAnswersComeInOneTurn(t *testing.T) {
+	e := newEnv(t)
+	for _, p := range []string{"chefe", "w1", "w2"} {
+		e.saveAt(t, p, nil)
+	}
+	fo := &fakeOrch{}
+	b := &busImpl{d: e.d, mgr: newBusManager(t, e, fo)}
+	if _, err := b.SendAll(context.Background(), "chefe", []string{"w1", "w2"}, "pedido", true, agenttools.TurnInfo{FromUser: true, Chains: []uint64{1}}); err != nil {
+		t.Fatal(err)
+	}
+	run := fo.waitRun(t, "chefe")
+	if !strings.HasPrefix(run.input, "[respostas ao pedido que você enviou a w1 e w2 — não é o usuário]\n") ||
+		strings.Count(run.input, "[mensagem do agente w") != 2 {
+		t.Fatalf("chefe input = %q", run.input)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := len(fo.runsOf("chefe")); n != 1 {
+		t.Fatalf("chefe ran %d turns, want one", n)
+	}
+}
+
+// MSG-66: the bus tells the sender what happened to its message.
+func TestBusSend_ReportsWhatHappenedToTheMessage(t *testing.T) {
+	for d, want := range map[orchestrator.Delivery]agenttools.SendState{
+		orchestrator.Queued: agenttools.SendQueued, orchestrator.Steered: agenttools.SendSteered,
+		orchestrator.BehindUser: agenttools.SendBehindUser, orchestrator.Behind: agenttools.SendBehind,
+		orchestrator.Held: agenttools.SendHeld,
+	} {
+		f := &fakeBusManager{resolve: map[string]string{"bot": "metro/bot"}, delivery: map[string]orchestrator.Delivery{"metro/bot": d}}
+		got, err := (&busImpl{mgr: f}).Send(context.Background(), "chefe", "bot", "oi", true, agenttools.TurnInfo{})
+		if err != nil || got != (agenttools.SendResult{To: "metro/bot", State: want}) {
+			t.Errorf("delivery %v: Send = %+v, %v; want state %v", d, got, err, want)
+		}
 	}
 }

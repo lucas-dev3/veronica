@@ -314,6 +314,10 @@ type apiRunner struct {
 // up: the Manager closes it after its turn, so the next one connects again.
 func (r *apiRunner) Degraded() bool { return r.degraded }
 
+// Steers: the agent loop is veronica's own, so a message can join a turn
+// between a tool's result and the next model call.
+func (r *apiRunner) Steers() bool { return true }
+
 // Run runs the turn and records its usage: one line with the sum of every
 // model call that answered, even when the turn failed.
 func (r *apiRunner) Run(ctx context.Context, _ agentdef.Definition, history []llm.Message, input string, hk agentrt.Hooks) ([]llm.Message, error) {
@@ -408,6 +412,10 @@ type claudeRunner struct {
 
 // Degraded: see apiRunner.Degraded.
 func (r *claudeRunner) Degraded() bool { return r.degraded }
+
+// Steers reports whether the installed claude can take a message while a
+// turn runs (claudecode.Runner.Steers).
+func (r *claudeRunner) Steers() bool { return r.runner.Steers() }
 
 func (r *claudeRunner) Run(ctx context.Context, _ agentdef.Definition, history []llm.Message, input string, hk agentrt.Hooks) ([]llm.Message, error) {
 	notify(hk, r.notices)

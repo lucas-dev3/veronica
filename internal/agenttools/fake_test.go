@@ -18,6 +18,9 @@ type fakeBus struct {
 	listTotal int
 	listErr   error
 
+	sendAllCalls []sendAllCall
+	sendAllRes   []SendResult
+
 	createCalls []createCall
 	createRes   string
 	createErr   error
@@ -40,6 +43,34 @@ type fakeBus struct {
 
 	askCalls []askCall
 	askErr   error
+}
+
+type sendAllCall struct {
+	From         string
+	Refs         []string
+	Text         string
+	Turn         TurnInfo
+	ExpectsReply bool
+}
+
+func (f *fakeBus) SendAll(_ context.Context, from string, refs []string, text string, expectsReply bool, t TurnInfo) ([]SendResult, error) {
+	f.sendAllCalls = append(f.sendAllCalls, sendAllCall{from, refs, text, t, expectsReply})
+	if f.sendErr != nil {
+		return nil, f.sendErr
+	}
+	if f.sendAllRes != nil {
+		return f.sendAllRes, nil
+	}
+	return sentTo(refs), nil
+}
+
+// sentTo is the result of a SendAll that queued a message for each of refs.
+func sentTo(refs []string) []SendResult {
+	out := make([]SendResult, len(refs))
+	for i, r := range refs {
+		out[i] = SendResult{To: r}
+	}
+	return out
 }
 
 type sendCall struct {

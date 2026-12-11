@@ -41,12 +41,20 @@ func testDef(names ...string) agentdef.Definition {
 	return agentdef.Definition{Name: "a", Instructions: "seja breve", Tools: names}
 }
 
-type echoTool struct{}
+// echoTool answers at once, or when gate is closed.
+type echoTool struct{ gate <-chan struct{} }
 
 func (echoTool) Name() string            { return "echo" }
 func (echoTool) Description() string     { return "Echo text" }
 func (echoTool) Schema() json.RawMessage { return json.RawMessage(`{"type":"object"}`) }
-func (echoTool) Run(_ context.Context, in json.RawMessage) (string, error) {
+func (e echoTool) Run(ctx context.Context, in json.RawMessage) (string, error) {
+	if e.gate != nil {
+		select {
+		case <-e.gate:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
 	var v struct{ Text string }
 	json.Unmarshal(in, &v)
 	return "echo:" + v.Text, nil
@@ -120,6 +128,7 @@ type harness struct {
 	sink  *memSink
 	audit *memAudit
 	slow  *slowTool
+	gate  chan struct{} // when set (by a mod), echo waits for it to close
 	bin   string
 	def   agentdef.Definition
 	opts  Options
@@ -136,7 +145,11 @@ func newHarness(t *testing.T, s C, mod ...func(*harness)) *harness {
 	for _, m := range mod {
 		m(h)
 	}
-	reg := tools.NewRegistry(echoTool{}, h.slow)
+	var gate <-chan struct{}
+	if h.gate != nil {
+		gate = h.gate
+	}
+	reg := tools.NewRegistry(echoTool{gate: gate}, h.slow)
 	specs, err := reg.Specs([]string{"echo", "slow"})
 	if err != nil {
 		t.Fatal(err)

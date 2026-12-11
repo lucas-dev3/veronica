@@ -25,6 +25,7 @@ type fakeResult struct {
 // fakeBackend is a scripted Backend. Each Run blocks until the test releases
 // it with release(name, ...) or its context is cancelled.
 type fakeBackend struct {
+	steers     map[string]bool // agents whose runner takes messages mid-turn (guarded by mu)
 	mu         sync.Mutex
 	openCalls  map[string]int
 	openErr    map[string]error // returned by Open while set
@@ -306,6 +307,14 @@ type fakeRunner struct {
 }
 
 func (r *fakeRunner) Degraded() bool { return r.degraded }
+
+// Steers is the optional steerRunner interface: only the agents named in
+// fakeBackend.steers take messages mid-turn.
+func (r *fakeRunner) Steers() bool {
+	r.b.mu.Lock()
+	defer r.b.mu.Unlock()
+	return r.b.steers[r.name]
+}
 
 func (r *fakeRunner) Run(ctx context.Context, def agentdef.Definition, history []llm.Message, input string, h runtime.Hooks) ([]llm.Message, error) {
 	b := r.b

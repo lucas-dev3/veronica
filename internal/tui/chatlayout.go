@@ -448,14 +448,28 @@ func spaceSummary(verb, generic, path string) string {
 // from the model, so they go through oneLine.
 func agentToolSummary(name, input string) (string, bool) {
 	var in struct {
-		To    string `json:"to"`
-		Name  string `json:"name"`
-		Agent string `json:"agent"`
-		File  string `json:"file"`
-		Space string `json:"space"`
-		Path  string `json:"path"`
+		To    json.RawMessage `json:"to"` // a name, or the list of send_message
+		Name  string          `json:"name"`
+		Agent string          `json:"agent"`
+		File  string          `json:"file"`
+		Space string          `json:"space"`
+		Path  string          `json:"path"`
 	}
 	_ = json.Unmarshal([]byte(input), &in)
+	var tos []string
+	var to string
+	if json.Unmarshal(in.To, &to) == nil {
+		tos = []string{to}
+	} else {
+		_ = json.Unmarshal(in.To, &tos)
+	}
+	for i := range tos {
+		tos[i] = oneLine(tos[i])
+	}
+	to = strings.Join(tos, ", ")
+	if n := len(tos); n > 1 {
+		to = strings.Join(tos[:n-1], ", ") + " e " + tos[n-1]
+	}
 	switch name {
 	case skills.ToolName:
 		switch {
@@ -466,10 +480,10 @@ func agentToolSummary(name, input string) (string, bool) {
 		}
 		return "carregou a skill " + oneLine(in.Name), true
 	case "send_message":
-		if in.To == "" {
+		if to == "" {
 			return "enviou uma mensagem a outro agente", true
 		}
-		return "enviou uma mensagem a " + oneLine(in.To), true
+		return "enviou uma mensagem a " + to, true
 	case "list_agents":
 		return "consultou a lista de agentes", true
 	case "create_agent":
@@ -501,10 +515,10 @@ func agentToolSummary(name, input string) (string, bool) {
 		if in.Space == "" {
 			return "moveu um espaço", true
 		}
-		if in.To == "" {
+		if to == "" {
 			return "moveu o espaço " + oneLine(in.Space) + " para a raiz", true
 		}
-		return "moveu o espaço " + oneLine(in.Space) + " para " + oneLine(in.To), true
+		return "moveu o espaço " + oneLine(in.Space) + " para " + to, true
 	}
 	return "", false
 }

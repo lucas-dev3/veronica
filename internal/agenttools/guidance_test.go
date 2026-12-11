@@ -16,6 +16,7 @@ func TestGuidance_TalkingAgentGetsTheRules(t *testing.T) {
 		"nunca de volta a quem o enviou",
 		"encerre o turno",
 		"continua sendo seu",
+		"mande só a correção", "entrou no turno em andamento",
 		"Situação: feito | parcial | bloqueado",
 		"Resultado:", "Evidência:", "Destrava:",
 		"só para agradecer",

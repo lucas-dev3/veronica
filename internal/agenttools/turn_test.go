@@ -59,6 +59,9 @@ type busStub struct{}
 func (busStub) Send(ctx context.Context, from, ref, text string, expectsReply bool, t TurnInfo) (SendResult, error) {
 	return SendResult{To: ref}, nil
 }
+func (busStub) SendAll(ctx context.Context, from string, refs []string, text string, expectsReply bool, t TurnInfo) ([]SendResult, error) {
+	return sentTo(refs), nil
+}
 func (busStub) List(from string) ([]AgentInfo, int, error) { return nil, 0, nil }
 func (busStub) Create(ctx context.Context, caller string, in agentdef.Definition, t TurnInfo) (string, error) {
 	return in.Key(), nil

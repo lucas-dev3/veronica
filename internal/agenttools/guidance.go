@@ -12,6 +12,11 @@ const guidance = "## Colaboração com outros agentes\n" +
 	"Use list_agents e escolha pela responsabilidade e pela descrição, não pelo nome. Delegue cada pedido uma vez, nunca de volta a quem o enviou.\n" +
 	"- Para um pedido, mantenha expectsReply verdadeiro, termine as suas outras partes e encerre o turno: a resposta chega depois, como uma nova mensagem. " +
 	"Enquanto ela não chega, diga que está aguardando; nunca invente a resposta.\n" +
+	"- Para pedir a mesma coisa a vários agentes, passe a lista em \"to\" numa única chamada de send_message: as respostas chegam juntas, em um turno só, e você decide com todas em mãos.\n" +
+	"- Um agente que já trabalha no pedido de outro agente lê a sua mensagem no meio do trabalho, sem recomeçar: " +
+	"para corrigir ou completar um pedido que você fez, mande só a correção, não o pedido inteiro de novo. " +
+	"O resultado de send_message diz se a mensagem entrou no turno em andamento ou se ficou na fila. " +
+	"Se uma mensagem assim chegar a você, ela soma ao que você está fazendo: aplique-a e continue.\n" +
 	"- O que você delega continua sendo seu: se a resposta vier parcial ou bloqueada, termine o resto você mesmo ou com outro agente, " +
 	"e leve o bloqueio ao usuário só quando for ele quem precisa agir.\n" +
 	"- Ao responder ao pedido de um agente, use três linhas: Situação: feito | parcial | bloqueado; Resultado: o que foi obtido; " +

@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -62,6 +63,7 @@ type Scenario struct {
 	AuthStatus string // stdout of `auth status`; "" = logged in with an account
 
 	NoSnapshotFlag bool // --help does not list --system-prompt-snapshot (an older claude)
+	NoReplayFlag   bool // --help does not list --replay-user-messages (an older claude)
 }
 
 // Turn is the output of one user message. Unless Raw, the fake wraps Steps in
@@ -88,6 +90,10 @@ type Step struct {
 	// Usage, a JSON value, becomes message.usage of the assistant event of a
 	// Text or Tool step ("" = no usage field, as before).
 	Usage string `json:",omitempty"`
+	// AwaitUser, on a Tool step, makes the tool's result wait until a user
+	// message arrived for the running turn (at most 5 s): the message is
+	// then read next to that result, in this turn.
+	AwaitUser bool `json:",omitempty"`
 }
 
 // Invocation is what one fake process saw.
@@ -204,6 +210,14 @@ type fake struct {
 	inTurn    chan struct{} // holds a value while a turn plays
 	interrupt chan struct{}
 	msgN      int
+
+	// With --replay-user-messages a user message that arrives while a turn
+	// plays waits, as in claude: the turn reads it next to the result of
+	// its next tool call, or it gets a turn of its own right after.
+	replays   bool
+	awaitUser bool     // the tool step that plays waits for a user message
+	playing   bool     // guarded by recMu
+	waiting   []string // guarded by recMu
 }
 
 func runFake(path string, args []string) int {
@@ -235,6 +249,9 @@ func runFake(path string, args []string) int {
 		fmt.Print(strings.Repeat("  --some-other-option <value>\n", 700))
 		if !f.s.NoSnapshotFlag {
 			fmt.Println("  --system-prompt-snapshot <on|off>")
+		}
+		if !f.s.NoReplayFlag {
+			fmt.Println("  --replay-user-messages")
 		}
 		return 0
 	}
@@ -289,18 +306,55 @@ func (f *fake) headless() int {
 	}
 	f.connect()
 
+	f.replays = slices.Contains(f.args, "--replay-user-messages")
 	users := make(chan string)
 	go f.readStdin(users)
 	for msg := range users {
-		f.inTurn <- struct{}{}
-		select { // a stale interrupt must not cut the new turn
-		case <-f.interrupt:
-		default:
+		for {
+			f.inTurn <- struct{}{}
+			select { // a stale interrupt must not cut the new turn
+			case <-f.interrupt:
+			default:
+			}
+			f.playTurn(msg)
+			<-f.inTurn
+			f.recMu.Lock()
+			if len(f.waiting) == 0 {
+				f.playing = false
+				f.recMu.Unlock()
+				break
+			}
+			msg, f.waiting = f.waiting[0], f.waiting[1:]
+			f.recMu.Unlock()
 		}
-		f.playTurn(msg)
-		<-f.inTurn
 	}
 	return 0
+}
+
+// replay writes a user message back, as --replay-user-messages does when
+// claude reads it.
+func (f *fake) replay(line string) {
+	var m struct {
+		UUID    string          `json:"uuid"`
+		Message json.RawMessage `json:"message"`
+	}
+	if !f.replays || json.Unmarshal([]byte(line), &m) != nil {
+		return
+	}
+	f.out(map[string]any{"type": "user", "uuid": m.UUID, "isReplay": true, "session_id": f.sid,
+		"parent_tool_use_id": nil, "message": m.Message})
+}
+
+// readWaiting reads, in the running turn, the user messages that arrived
+// during it.
+func (f *fake) readWaiting() {
+	f.recMu.Lock()
+	lines := f.waiting
+	f.waiting = nil
+	f.recMu.Unlock()
+	for _, l := range lines {
+		f.replay(l)
+	}
 }
 
 func (f *fake) readMCPConfig() {
@@ -413,10 +467,6 @@ func (f *fake) readStdin(users chan<- string) {
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
 	for sc.Scan() {
 		line := sc.Text()
-		f.recMu.Lock()
-		f.inv.Stdin = append(f.inv.Stdin, line)
-		f.recMu.Unlock()
-		f.save()
 		var m struct {
 			Type      string `json:"type"`
 			RequestID string `json:"request_id"`
@@ -424,12 +474,28 @@ func (f *fake) readStdin(users chan<- string) {
 				Subtype string `json:"subtype"`
 			} `json:"request"`
 		}
-		if json.Unmarshal([]byte(line), &m) != nil {
+		bad := json.Unmarshal([]byte(line), &m) != nil
+		// Recorded and, when a turn plays, put in its waiting list in one
+		// step: whoever sees the line recorded can count on the turn having it.
+		f.recMu.Lock()
+		f.inv.Stdin = append(f.inv.Stdin, line)
+		waits := false
+		if !bad && m.Type == "user" {
+			if waits = f.replays && f.playing; waits {
+				f.waiting = append(f.waiting, line)
+			}
+			f.playing = true
+		}
+		f.recMu.Unlock()
+		f.save()
+		if bad {
 			continue
 		}
 		switch m.Type {
 		case "user":
-			users <- line
+			if !waits {
+				users <- line
+			}
 		case "control_request":
 			f.control(m.RequestID, m.Request.Subtype)
 		}
@@ -499,7 +565,7 @@ func (f *fake) control(id, subtype string) {
 var sessionPlaceholder = regexp.MustCompile(`<SESSION_ID_\d+>`)
 
 // playTurn emits the next turn; an interrupt ends it as claude does.
-func (f *fake) playTurn(string) {
+func (f *fake) playTurn(msg string) {
 	turn := f.nextTurn()
 	if !turn.Raw {
 		tools := []string{}
@@ -511,6 +577,7 @@ func (f *fake) playTurn(string) {
 			"mcp_servers": []map[string]any{{"name": "veronica", "status": f.status, "source": "dynamic"}},
 			"model":       "fake", "permissionMode": "default", "apiKeySource": "none", "claude_code_version": "2.1.332"})
 	}
+	f.replay(msg)
 	var last string
 	for _, st := range turn.Steps {
 		switch {
@@ -529,9 +596,11 @@ func (f *fake) playTurn(string) {
 			last = strings.Join(st.Text, "")
 			f.text(st.Text, st.Usage)
 		case st.Tool != "":
+			f.awaitUser = st.AwaitUser
 			if !f.tool(st.Tool, st.Input, st.Usage, turn.Result) {
 				return
 			}
+			f.readWaiting()
 		case st.Sleep > 0:
 			select {
 			case <-time.After(st.Sleep):
@@ -658,6 +727,14 @@ func (f *fake) tool(name, input, usage, result string) bool {
 	}()
 	select {
 	case r := <-done:
+		for end := time.Now().Add(5 * time.Second); f.awaitUser && time.Now().Before(end); time.Sleep(time.Millisecond) {
+			f.recMu.Lock()
+			n := len(f.waiting)
+			f.recMu.Unlock()
+			if n > 0 {
+				break
+			}
+		}
 		f.recMu.Lock()
 		f.inv.ToolResults = append(f.inv.ToolResults, r.text)
 		f.recMu.Unlock()

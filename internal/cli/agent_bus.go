@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/lucas-dev3/veronica/internal/agentdef"
@@ -18,7 +19,8 @@ import (
 type busManager interface {
 	Clear(path string, fn func() error) error
 	Resolve(ref string) (string, error)
-	Deliver(m orchestrator.Message) error
+	Send(m orchestrator.Message) (orchestrator.Delivery, error)
+	SendAll(msgs []orchestrator.Message) ([]orchestrator.Delivery, error)
 	List() []orchestrator.Summary
 	Alter(path string, fn func() (newPath string, err error)) (string, error)
 	Refresh() error
@@ -56,10 +58,64 @@ func (b *busImpl) Send(_ context.Context, from, ref, text string, expectsReply b
 	}
 	msg := orchestrator.Message{From: from, To: to, Text: text,
 		Chains: append([]uint64(nil), turn.Chains...), ExpectsReply: expectsReply}
-	if err := b.mgr.Deliver(msg); err != nil {
+	d, err := b.mgr.Send(msg)
+	if err != nil {
 		return agenttools.SendResult{}, deliverError(to, err)
 	}
-	return agenttools.SendResult{To: to}, nil
+	return agenttools.SendResult{To: to, State: sendState(d)}, nil
+}
+
+// sendState is what the sender is told about a delivery.
+func sendState(d orchestrator.Delivery) agenttools.SendState {
+	switch d {
+	case orchestrator.Steered:
+		return agenttools.SendSteered
+	case orchestrator.BehindUser:
+		return agenttools.SendBehindUser
+	case orchestrator.Behind:
+		return agenttools.SendBehind
+	case orchestrator.Held:
+		return agenttools.SendHeld
+	}
+	return agenttools.SendQueued
+}
+
+// SendAll resolves refs, refuses the caller itself and two names of one
+// agent, and delivers text to all of them or to none, with the chains of
+// turn. The answers to a request sent this way reach from in one turn.
+func (b *busImpl) SendAll(_ context.Context, from string, refs []string, text string, expectsReply bool, turn agenttools.TurnInfo) ([]agenttools.SendResult, error) {
+	var paths []string
+	var msgs []orchestrator.Message
+	for _, ref := range refs {
+		to, err := b.resolve(ref)
+		switch {
+		case err != nil:
+			return nil, err
+		case to == from:
+			return nil, errors.New("não é possível enviar mensagem a si mesmo")
+		case slices.Contains(paths, to):
+			return nil, fmt.Errorf("destinatário repetido: %s", to)
+		}
+		paths = append(paths, to)
+		msgs = append(msgs, orchestrator.Message{From: from, To: to, Text: text,
+			Chains: append([]uint64(nil), turn.Chains...), ExpectsReply: expectsReply})
+	}
+	ds, err := b.mgr.SendAll(msgs)
+	if err != nil {
+		var de *orchestrator.DeliverError
+		if errors.As(err, &de) {
+			return nil, fmt.Errorf("%w; nenhuma mensagem foi enviada", deliverError(de.To, de.Err))
+		}
+		return nil, fmt.Errorf("as mensagens não foram enviadas: %v", err)
+	}
+	out := make([]agenttools.SendResult, len(paths))
+	for i, p := range paths {
+		out[i] = agenttools.SendResult{To: p}
+		if i < len(ds) {
+			out[i].State = sendState(ds[i])
+		}
+	}
+	return out, nil
 }
 
 // resolve turns ref into an agent path, with errors for the agent: an

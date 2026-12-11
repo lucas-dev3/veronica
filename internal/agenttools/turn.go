@@ -43,9 +43,31 @@ func TurnFrom(ctx context.Context) (TurnInfo, bool) {
 
 // SendResult is what Bus.Send reports for an accepted message.
 type SendResult struct {
-	// To is the full path of the agent the message was queued for.
+	// To is the full path of the agent the message was accepted for.
 	To string
+	// State is what happened to the message; the zero value is SendQueued.
+	State SendState
 }
+
+// SendState is what happened to an accepted message, so the sender knows
+// when it will be read.
+type SendState int
+
+const (
+	// SendQueued: the agent was free and reads the message in its next turn.
+	SendQueued SendState = iota
+	// SendSteered: the agent is working for another agent and the message
+	// joined that turn.
+	SendSteered
+	// SendBehindUser: the agent is working on a message from the user and
+	// reads this one only when that turn ends.
+	SendBehindUser
+	// SendBehind: the agent is working and reads this one when the turn ends.
+	SendBehind
+	// SendHeld: the message answers a request sent to several agents and
+	// waits for the other answers.
+	SendHeld
+)
 
 // AgentInfo is one item of list_agents. All fields are plain strings and
 // come from outside, so tools sanitize them before output.
@@ -94,6 +116,10 @@ type Bus interface {
 	// Send queues text for the agent ref on behalf of from (a full path);
 	// expectsReply tells whether from waits for an answer.
 	Send(ctx context.Context, from, ref, text string, expectsReply bool, t TurnInfo) (SendResult, error)
+	// SendAll queues text for every agent of refs on behalf of from, all or
+	// none, and returns their full paths. When from waits for the answers,
+	// they reach it together, in one turn.
+	SendAll(ctx context.Context, from string, refs []string, text string, expectsReply bool, t TurnInfo) ([]SendResult, error)
 	// List returns the agents other than from (at most 100) and the total.
 	List(from string) ([]AgentInfo, int, error)
 	// Create saves a new agent and returns its path.

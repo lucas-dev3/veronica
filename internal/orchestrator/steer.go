@@ -1,0 +1,137 @@
+package orchestrator
+
+import (
+	"slices"
+	"strings"
+	"time"
+)
+
+// Delivery says what happened to a message the Manager accepted.
+type Delivery int
+
+const (
+	// Queued: the agent was free. The message starts its next turn, or
+	// joins the one that already waits to start.
+	Queued Delivery = iota
+	// Steered: the agent is working for another agent, and the message
+	// joins that turn: the model reads it at its next step. If the turn
+	// ends first, the message starts the next turn instead.
+	Steered
+	// BehindUser: the agent is working on a message from the user. A
+	// message from an agent never joins a turn of the user; it is read when
+	// that turn ends.
+	BehindUser
+	// Behind: the agent is working and its turn takes nothing more (it is
+	// still starting, it asked the user something, or its runner cannot
+	// take a message mid-turn). The message is read when the turn ends.
+	Behind
+	// Held: the message answers a request that went to several agents and
+	// waits for the other answers.
+	Held
+)
+
+// steerRunner is the optional part of a Runner that takes messages in the
+// middle of a turn (runtime.Hooks.Steer). Without it, or when it says no,
+// a message for a working agent waits for the end of the turn.
+type steerRunner interface{ Steers() bool }
+
+func canSteer(r Runner) bool {
+	s, ok := r.(steerRunner)
+	return ok && s.Steers()
+}
+
+// steerState is the part of an agent that takes messages mid-turn, embedded
+// in inboxState and, like every agent field, guarded by Manager.mu.
+type steerState struct {
+	// steers are the messages accepted into the running turn that its
+	// runner did not take yet. What is left when the turn ends goes to the
+	// front of the inbox.
+	steers []Message
+	// joined are the chains the running turn got from the steers it took,
+	// on top of those it started with.
+	joined []uint64
+	// steerable is set once the running turn has a runner that takes
+	// messages mid-turn.
+	steerable bool
+	// steerReady gets a signal when steers gets a message; one per turn.
+	steerReady chan struct{}
+}
+
+// steersLocked reports whether a message for a joins its running turn. A
+// turn the user started is the user's: what it may do (create and delete
+// agents) must not be reachable by a message from an agent. A turn that
+// asked the user something is about to end.
+func (a *agent) steersLocked() bool {
+	return a.running && a.steerable && !a.turnInfo.FromUser && len(a.asked) == 0
+}
+
+// steerLocked puts msg, already checked, in the running turn of a.
+func (a *agent) steerLocked(msg Message) {
+	a.steers = append(a.steers, msg)
+	select {
+	case a.steerReady <- struct{}{}:
+	default: // a signal already waits
+	}
+}
+
+// takeSteersLocked hands the waiting steers of a to its runner, as the texts
+// the model reads. From here they are part of the turn: it answers their
+// senders, belongs to their chains and shows them in its transcript.
+func (a *agent) takeSteersLocked(now time.Time) []string {
+	if len(a.steers) == 0 || len(a.asked) > 0 {
+		return nil
+	}
+	out := make([]string, 0, len(a.steers))
+	chains := append([]uint64(nil), a.turnInfo.Chains...) // the turn's context holds the old slice
+	senders := strings.Split(a.origin, ", ")
+	for _, msg := range a.steers {
+		a.delivered = append(a.delivered, msg)
+		a.addLine(Line{At: now, Kind: LineAgent, From: msg.From, Text: msg.Text})
+		for _, c := range msg.Chains {
+			if !slices.Contains(chains, c) {
+				chains = append(chains, c)
+				a.joined = append(a.joined, c)
+			}
+		}
+		if !slices.Contains(senders, msg.From) {
+			senders = append(senders, msg.From)
+		}
+		out = append(out, composeSteer(msg))
+	}
+	a.steers = nil
+	a.turnInfo.Chains = chains
+	a.origin = strings.Join(slices.DeleteFunc(senders, func(s string) bool { return s == "" }), ", ")
+	return out
+}
+
+// unsteerLocked returns the steers the turn of a never took to the front of
+// its inbox: they arrived before whatever is there.
+func (a *agent) unsteerLocked() {
+	if len(a.steers) > 0 {
+		a.inbox = append(a.steers, a.inbox...)
+		a.steers = nil
+	}
+	a.steerable = false
+}
+
+// composeSteer is what the model reads for a message that joins its running
+// turn: the same header as a delivered message, so the attribution is kept
+// in the session history, and a note that says the work in progress goes on.
+func composeSteer(msg Message) string {
+	note := steerNote(msg.From, msg.ExpectsReply)
+	if msg.Failed {
+		note = failureNote(msg.From)
+	}
+	return deliveryHeaderPrefix + msg.From + " — não é o usuário]\n" + msg.Text + "\n" + note
+}
+
+// steerNote is the line under a message that joined a running turn.
+func steerNote(from string, expectsReply bool) string {
+	s := "(Esta mensagem de " + from + " chegou enquanto você trabalha. Ela soma ao trabalho em andamento, não o cancela: " +
+		"leia agora, aplique o que ela corrige ou acrescenta daqui em diante e continue o que falta, a menos que ela mande parar. "
+	if expectsReply {
+		return s + from + " espera uma resposta: responda com send_message para " + from +
+			" (expectsReply false), ou inclua a resposta no texto final deste turno, que também será enviado a " + from + ".)"
+	}
+	return s + from + " não espera resposta: não responda a " + from + " só para confirmar.)"
+}

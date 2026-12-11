@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/lucas-dev3/veronica/internal/agenttools"
@@ -42,6 +43,9 @@ type Message struct {
 	// Failed marks the notice that the sender's turn stopped without doing
 	// what the recipient asked. Set by the Manager only.
 	Failed bool
+	// GroupNote, on the first answer of a request sent to several agents,
+	// is the note that goes over those answers. Set by the Manager only.
+	GroupNote string
 }
 
 // inboxState is the messaging part of an agent, embedded in agent and, like
@@ -64,6 +68,8 @@ type inboxState struct {
 	answered map[string]bool
 	// finalText is the text the current turn wrote after its last tool call.
 	finalText string
+
+	steerState // messages that join the running turn (steer.go)
 }
 
 // Deliver puts msg in the inbox of the agent at msg.To. It refuses an
@@ -72,13 +78,44 @@ type inboxState struct {
 // take agent messages (ErrNoMessaging), a message of a chain cut by Stop
 // (ErrChainStopped) and a full inbox (ErrInboxFull).
 func (m *Manager) Deliver(msg Message) error {
+	_, err := m.Send(msg)
+	return err
+}
+
+// Send is Deliver that also says what happened to the message: whether it
+// starts a turn, joins the one that runs or waits behind it.
+func (m *Manager) Send(msg Message) (Delivery, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.deliverLocked(msg)
 }
 
-// deliverLocked is Deliver with m.mu held.
-func (m *Manager) deliverLocked(msg Message) error {
+// deliverLocked is Deliver with m.mu held. A message that answers a request
+// sent to several agents (DeliverAll), sent by the agent whose running turn
+// owes that answer, waits with the other answers instead (holdLocked).
+func (m *Manager) deliverLocked(msg Message) (Delivery, error) {
+	s, sending := m.agents[msg.From]
+	sending = sending && s.running
+	if g := m.groupOfLocked(msg.To, msg.From); g != nil && sending && !msg.ExpectsReply && slices.Contains(s.owed(), msg.To) {
+		if err := m.checkDeliverLocked(msg, false); err != nil {
+			return 0, err
+		}
+		m.holdLocked(g, msg)
+		m.markAnsweredLocked(msg)
+		return Held, nil
+	}
+	if err := m.checkDeliverLocked(msg, true); err != nil {
+		return 0, err
+	}
+	d := m.acceptLocked(msg)
+	m.notifyLocked()
+	return d, nil
+}
+
+// checkDeliverLocked is the refusal Deliver gives msg, or nil. full tells
+// whether a full inbox refuses it; an answer that waits with its group is
+// not counted against the inbox.
+func (m *Manager) checkDeliverLocked(msg Message, full bool) error {
 	if m.closed {
 		return ErrClosed
 	}
@@ -94,24 +131,56 @@ func (m *Manager) deliverLocked(msg Message) error {
 		return ErrNoMessaging
 	case anyIn(msg.Chains, m.stopped):
 		return ErrChainStopped
-	case len(a.inbox) >= MaxInbox:
+	case full && len(a.inbox)+len(a.steers) >= MaxInbox:
 		return ErrInboxFull
 	}
+	return nil
+}
+
+// acceptLocked takes msg, already checked: into the running turn of its
+// agent when that turn takes messages (steer.go), otherwise into the inbox,
+// starting the agent's turn when it is free. A message sent by a running
+// turn also carries the chains that turn joined after it started, which the
+// caller's copy of the turn does not have.
+func (m *Manager) acceptLocked(msg Message) Delivery {
+	a := m.agents[msg.To]
 	msg.Chains = append([]uint64(nil), msg.Chains...)
+	if s, ok := m.agents[msg.From]; ok && s.running {
+		for _, c := range s.joined {
+			if !slices.Contains(msg.Chains, c) {
+				msg.Chains = append(msg.Chains, c)
+			}
+		}
+	}
+	m.markAnsweredLocked(msg)
+	if a.steersLocked() {
+		a.steerLocked(msg)
+		return Steered
+	}
 	a.inbox = append(a.inbox, msg)
+	switch {
+	case a.running && a.turnInfo.FromUser:
+		return BehindUser
+	case a.running:
+		return Behind
+	}
+	// A running agent, or one with a turn already waiting, reads the inbox
+	// when that turn ends (finishLocked).
+	if !a.hasPending && !a.inboxQueued && !a.holding() {
+		m.scheduleInboxLocked(a)
+	}
+	return Queued
+}
+
+// markAnsweredLocked notes, in the running turn of msg's sender, that it
+// sent msg.To a message: its final text is then not relayed on top.
+func (m *Manager) markAnsweredLocked(msg Message) {
 	if s, ok := m.agents[msg.From]; ok && s.running {
 		if s.answered == nil {
 			s.answered = map[string]bool{}
 		}
 		s.answered[msg.To] = true
 	}
-	// A running agent, or one with a turn already waiting, reads the inbox
-	// when that turn ends (finishLocked).
-	if !a.running && !a.hasPending && !a.inboxQueued && !a.holding() {
-		m.scheduleInboxLocked(a)
-	}
-	m.notifyLocked()
-	return nil
 }
 
 // scheduleInboxLocked starts a turn with a's whole inbox when a slot is
@@ -219,13 +288,16 @@ func deliveryTurn(msgs []Message) agenttools.TurnInfo {
 // followed by what to do with it, separated by a blank line. It becomes the
 // turn input, so the attribution is kept in the session history too.
 func composeDelivery(msgs []Message) string {
-	parts := make([]string, len(msgs))
-	for i, msg := range msgs {
+	parts := make([]string, 0, len(msgs))
+	for _, msg := range msgs {
 		note := replyNote(msg.From, msg.ExpectsReply)
 		if msg.Failed {
 			note = failureNote(msg.From)
 		}
-		parts[i] = deliveryHeaderPrefix + msg.From + " — não é o usuário]\n" + msg.Text + "\n" + note
+		if msg.GroupNote != "" {
+			parts = append(parts, msg.GroupNote)
+		}
+		parts = append(parts, deliveryHeaderPrefix+msg.From+" — não é o usuário]\n"+msg.Text+"\n"+note)
 	}
 	return strings.Join(parts, "\n\n")
 }
@@ -262,7 +334,7 @@ func failureNote(from string) string {
 // refusal (stopped chain, full inbox...) is noted in a's transcript.
 func (m *Manager) failedLocked(a *agent, to []string, reason string) {
 	for _, dest := range to {
-		err := m.deliverLocked(Message{From: a.def.Key(), To: dest, Text: capRunes(reason, maxRelayRunes),
+		err := m.replyLocked(Message{From: a.def.Key(), To: dest, Text: capRunes(reason, maxRelayRunes),
 			Chains: a.turnInfo.Chains, Failed: true})
 		if err != nil {
 			a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: "aviso a " + dest + " não entregue: " + err.Error()})
@@ -284,7 +356,7 @@ func (m *Manager) relayLocked(a *agent) {
 		text = string(r[:maxRelayRunes])
 	}
 	for _, to := range a.awaiting() {
-		err := m.deliverLocked(Message{From: a.def.Key(), To: to, Text: text,
+		err := m.replyLocked(Message{From: a.def.Key(), To: to, Text: text,
 			Chains: a.turnInfo.Chains})
 		if err != nil {
 			a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: "resposta a " + to + " não entregue: " + err.Error()})
@@ -300,4 +372,6 @@ const deliveryHeaderPrefix = "[mensagem do agente "
 
 // IsDelivery reports whether text is the input of a delivery turn (a saved
 // user-role message that came from another agent, not from the user).
-func IsDelivery(text string) bool { return strings.HasPrefix(text, deliveryHeaderPrefix) }
+func IsDelivery(text string) bool {
+	return strings.HasPrefix(text, deliveryHeaderPrefix) || strings.HasPrefix(text, groupHeaderPrefix)
+}
