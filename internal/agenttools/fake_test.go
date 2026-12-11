@@ -9,6 +9,9 @@ import (
 
 // fakeBus records calls and returns scripted results; no real Manager.
 type fakeBus struct {
+	cancels   []string // "from -> ref id" of each Cancel call
+	cancelRes CancelResult
+	cancelErr error
 	replies   []string // the replyTo of each Reply call
 	sendCalls []sendCall
 	sendRes   SendResult
@@ -203,4 +206,10 @@ func (f *fakeBus) ListModels() ([]ModelInfo, error) { return f.modelsRes, f.mode
 func (f *fakeBus) Reply(ctx context.Context, from, ref, text, replyTo string, t TurnInfo) (SendResult, error) {
 	f.replies = append(f.replies, replyTo)
 	return f.Send(ctx, from, ref, text, false, t)
+}
+
+// Cancel records the call and returns cancelRes.
+func (f *fakeBus) Cancel(_ context.Context, from, ref, id string, _ TurnInfo) (CancelResult, error) {
+	f.cancels = append(f.cancels, from+" -> "+ref+" "+id)
+	return f.cancelRes, f.cancelErr
 }

@@ -127,6 +127,9 @@ type Bus interface {
 	// from got from the agent ref. It expects no reply, and settles that
 	// request only. An id from never got from ref is refused.
 	Reply(ctx context.Context, from, ref, text, replyTo string, t TurnInfo) (SendResult, error)
+	// Cancel takes back what from asked of the agent ref: the request id,
+	// or every pending request of from when id is "".
+	Cancel(ctx context.Context, from, ref, id string, t TurnInfo) (CancelResult, error)
 	// List returns the agents other than from (at most 100) and the total.
 	List(from string) ([]AgentInfo, int, error)
 	// Create saves a new agent and returns its path.

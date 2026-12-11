@@ -93,7 +93,7 @@ func (a *agent) takeSteersLocked(now time.Time) []string {
 	chains := append([]uint64(nil), a.turnInfo.Chains...) // the turn's context holds the old slice
 	senders := strings.Split(a.origin, ", ")
 	for _, msg := range a.steers {
-		if msg.From == "" { // the user's: shown when written, and read as written
+		if msg.From == "" || msg.Notice { // the user's, shown when written, or a notice: read as written
 			out = append(out, msg.Text)
 			continue
 		}
@@ -124,9 +124,11 @@ func (a *agent) unsteerLocked() {
 	var back []Message
 	var user []string
 	for _, msg := range a.steers {
-		if msg.From == "" {
+		switch {
+		case msg.Notice: // about a turn that is over
+		case msg.From == "":
 			user = append(user, msg.Text)
-		} else {
+		default:
 			back = append(back, msg)
 		}
 	}

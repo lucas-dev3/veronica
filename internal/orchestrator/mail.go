@@ -54,7 +54,7 @@ func (m *Manager) mailSnapshotLocked() []byte {
 	for path, a := range m.agents {
 		var box mailBox
 		// A steer the turn did not take yet is still to be read.
-		box.Inbox = slices.Concat(slices.DeleteFunc(slices.Clone(a.steers), func(msg Message) bool { return msg.From == "" }), a.inbox)
+		box.Inbox = slices.Concat(slices.DeleteFunc(slices.Clone(a.steers), func(msg Message) bool { return msg.From == "" || msg.Notice }), a.inbox)
 		if a.running {
 			box.Working = slices.Clone(a.delivered)
 		}
