@@ -334,6 +334,42 @@ O que você vê: a mensagem entregue não aparece no chat do destinatário (o ch
 
 Limites honestos: nada disso foi exercitado com o modelo real, nem no modo conta nem no modo API; os testes usam modelos e um `claude` falsos. Apagar agentes por ferramenta ficou de fora. A sala compartilhada está em "Canais", logo abaixo.
 
+## Tarefas em paralelo
+
+Um agente faz mais de uma coisa ao mesmo tempo abrindo tarefas. Uma tarefa é uma conversa do próprio agente, separada do chat, que roda ao lado dele com contexto próprio. Enquanto ela trabalha, o chat fica livre: você continua falando com o agente e ele responde.
+
+Quem abre a tarefa é o agente, não você. Todo agente tem três ferramentas, quaisquer que sejam os interruptores dele:
+
+- `start_task` abre a tarefa com um título e um brief. O brief é a primeira mensagem dela e precisa trazer tudo, porque a tarefa não vê o chat.
+- `message_task` manda um complemento a uma tarefa já aberta. Ele roda depois do turno atual dela, na mesma conversa. Uma tarefa fechada abre de novo.
+- `close_task` para a tarefa e a fecha, sem relatório.
+
+Quando o turno da tarefa termina, a resposta final dela volta ao chat do agente como um relatório, num turno novo, e o agente responde a você com as palavras dele. Relatórios que esperam juntos são lidos no mesmo turno. O relatório diz quais tarefas ainda trabalham, para o agente não concluir antes da hora. Se a tarefa falha, o relatório traz o erro.
+
+No painel, cada tarefa aberta é uma linha abaixo do agente que a abriu, nas mesmas colunas: o título no nome, `tarefa` na função, o estado, a última coisa pedida ou respondida, o tempo do turno e o id. Enter abre a página da tarefa, só para leitura, com o brief, os complementos e as respostas. Com a linha selecionada ou a página aberta:
+
+- `/stop` interrompe o turno. O agente é avisado de que foi você e instruído a não refazer o trabalho sem você pedir.
+- `/delete` apaga a tarefa e a conversa dela, sem perguntar e sem avisar o agente.
+
+Limites:
+
+- Até 4 tarefas do mesmo agente rodam um turno ao mesmo tempo; as outras esperam na fila. Elas também disputam as 3 vagas de turno da Veronica com os chats, os canais e os fluxos, então uma tarefa "rodando" pode estar esperando uma vaga.
+- Cada agente mantém até 8 tarefas abertas. A nona fecha a mais antiga que não esteja trabalhando; se as 8 trabalham, `start_task` é recusado.
+- Uma tarefa não abre outra tarefa, não usa `send_message` e não faz pergunta a você. Ela tem as ferramentas próprias do agente, as skills e os servidores MCP.
+- As tarefas usam a mesma pasta de trabalho do agente. O prompt manda não trocar de branch nem mexer nos arquivos de outra tarefa; nada impede isso além do prompt.
+- O relatório leva até 6000 caracteres da resposta; o resto fica na página da tarefa.
+
+As tarefas ficam em `tasks/<id>/` na pasta de configuração: `task.json` (o registro, com o que a página mostra) e `session/` (a conversa). Ao reabrir a Veronica, as tarefas continuam no painel. A que trabalhava quando o programa fechou volta marcada como interrompida, e o chat do agente é avisado; ela não recomeça sozinha.
+
+Limites honestos:
+
+- Você não abre uma tarefa à mão nem escreve nela: só o agente abre e complementa.
+- O `/stop` no chat do agente não para as tarefas dele; pare cada uma pela linha dela. Um Stop no chat com relatórios esperando na caixa descarta esses relatórios (o resultado continua na página da tarefa).
+- A página mostra o que foi pedido e respondido, não o texto chegando nem as chamadas de ferramenta.
+- Uma tarefa fechada pelo agente some do painel e a pasta dela fica no disco.
+- Se o agente for renomeado ou movido, as tarefas dele ficam com o caminho antigo e somem do painel.
+- Com o modelo real (modo conta, haiku) foram exercitados: duas tarefas em paralelo com um relatório para cada, o chat respondendo outra pergunta enquanto elas rodavam, o `/stop` pela página, e fechar a Veronica no meio de uma tarefa (ao reabrir o agente foi avisado e a continuou com `message_task`). `close_task`, os limites de 4 e de 8 e o modo API só rodaram com modelos falsos.
+
 ## Canais
 
 Um canal é uma sala compartilhada: você e vários agentes na mesma conversa, com a transcrição à vista de todos. Serve para trabalho que passa por mais de um papel (quem levanta, quem revisa, quem decide) sem você carregar o texto de um chat para o outro.

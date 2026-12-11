@@ -80,7 +80,7 @@ func TestClaudeTools_TalkingAgentListsMessagingTools(t *testing.T) {
 	e := newClaudeEnv(t, cScen{Turns: []cTurn{{Steps: []cStep{{Text: []string{"ok"}}}}}})
 	def := e.saveAgent(t, "chefe", "read_file")
 	r := claudeRunnerFor(t, e, &recBus{}, "chefe")
-	if got := mcpToolNames(t, r); !slices.Equal(got, []string{"read_file", "send_message", "list_agents", "cancel_request", "ask_user"}) {
+	if got := mcpToolNames(t, r); !slices.Equal(got, []string{"read_file", "send_message", "list_agents", "cancel_request", "start_task", "message_task", "close_task", "ask_user"}) {
 		t.Fatalf("tools/list = %v", got)
 	}
 	msgs, err := r.Run(context.Background(), def, nil, "oi", agentrt.Hooks{})
@@ -99,7 +99,7 @@ func TestClaudeTools_SwitchOffNotListed(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := claudeRunnerFor(t, e, &recBus{}, "isolado")
-	if got := mcpToolNames(t, r); !slices.Equal(got, []string{"read_file", "ask_user"}) {
+	if got := mcpToolNames(t, r); !slices.Equal(got, []string{"read_file", "start_task", "message_task", "close_task", "ask_user"}) {
 		t.Fatalf("tools/list = %v", got)
 	}
 }
@@ -113,7 +113,7 @@ func TestClaudeTools_ManagerListsManagementTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := claudeRunnerFor(t, e, &recBus{}, "gerente")
-	if got := mcpToolNames(t, r); !slices.Equal(got, []string{"send_message", "list_agents", "cancel_request", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "ask_user"}) {
+	if got := mcpToolNames(t, r); !slices.Equal(got, []string{"send_message", "list_agents", "cancel_request", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "start_task", "message_task", "close_task", "ask_user"}) {
 		t.Fatalf("tools/list = %v", got)
 	}
 }

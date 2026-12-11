@@ -88,6 +88,16 @@ func (busStub) DeleteSpace(ctx context.Context, caller, ref string, t TurnInfo) 
 	return ref, nil
 }
 
+func (busStub) StartTask(ctx context.Context, from, title, brief string, t TurnInfo) (TaskResult, error) {
+	return TaskResult{Title: title}, nil
+}
+func (busStub) MessageTask(ctx context.Context, from, id, text string, t TurnInfo) (TaskResult, error) {
+	return TaskResult{ID: id}, nil
+}
+func (busStub) CloseTask(ctx context.Context, from, id string, t TurnInfo) (TaskResult, error) {
+	return TaskResult{ID: id}, nil
+}
+
 var _ Bus = busStub{}
 
 func TestBus_StubUsable(t *testing.T) {

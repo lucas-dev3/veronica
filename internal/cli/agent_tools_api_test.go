@@ -132,7 +132,7 @@ func TestAPITools_TalkingAgentGetsMessagingTools(t *testing.T) {
 	apiTurn(t, e, bus, "chefe", def, "mande ao bot")
 
 	got := specNames(e.fake.Requests[0].Tools)
-	if !slices.Equal(got, []string{"read_file", "send_message", "list_agents", "cancel_request", "ask_user"}) {
+	if !slices.Equal(got, []string{"read_file", "send_message", "list_agents", "cancel_request", "start_task", "message_task", "close_task", "ask_user"}) {
 		t.Fatalf("tools offered = %v", got)
 	}
 	if res := toolResult(t, e.fake.Requests[1]); res.IsError || res.Content != "mensagem enfileirada para bot" {
@@ -151,7 +151,7 @@ func TestAPITools_ManagerGetsManagementTools(t *testing.T) {
 	def, _ := e.d.Agents.Load("gerente")
 	apiTurn(t, e, &recBus{}, "gerente", def, "oi")
 	got := specNames(e.fake.Requests[0].Tools)
-	if !slices.Equal(got, []string{"send_message", "list_agents", "cancel_request", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "ask_user"}) {
+	if !slices.Equal(got, []string{"send_message", "list_agents", "cancel_request", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "start_task", "message_task", "close_task", "ask_user"}) {
 		t.Fatalf("tools offered = %v", got)
 	}
 }
@@ -169,7 +169,7 @@ func TestAPITools_SwitchOffIsUnknownTool(t *testing.T) {
 	e.fake.Replies = []llm.Message{toolCall("t1", "send_message", `{"to":"bot","text":"x"}`), endTurn("ok")}
 	def, _ := e.d.Agents.Load("isolado")
 	apiTurn(t, e, bus, "isolado", def, "oi")
-	if got := specNames(e.fake.Requests[0].Tools); !slices.Equal(got, []string{"read_file", "ask_user"}) {
+	if got := specNames(e.fake.Requests[0].Tools); !slices.Equal(got, []string{"read_file", "start_task", "message_task", "close_task", "ask_user"}) {
 		t.Fatalf("tools offered = %v", got)
 	}
 	if res := toolResult(t, e.fake.Requests[1]); !res.IsError || res.Content != `unknown tool "send_message"` {
@@ -201,7 +201,7 @@ func TestAPITools_RecipientUsesOwnToolsAndWorkdir(t *testing.T) {
 	sender, _ := e.d.Agents.Load("chefe")
 	e.fake.Replies = []llm.Message{toolCall("t1", "read_file", `{"path":"nota.txt"}`), endTurn("li")}
 	apiTurn(t, e, &recBus{}, "bot", sender, "[mensagem do agente chefe — não é o usuário]\nleia a nota")
-	if got := specNames(e.fake.Requests[0].Tools); !slices.Equal(got, []string{"read_file", "ask_user"}) {
+	if got := specNames(e.fake.Requests[0].Tools); !slices.Equal(got, []string{"read_file", "start_task", "message_task", "close_task", "ask_user"}) {
 		t.Fatalf("recipient tools = %v (sender's leaked?)", got)
 	}
 	if res := toolResult(t, e.fake.Requests[1]); !strings.Contains(res.Content, "do-destinatario") || strings.Contains(res.Content, "do-remetente") {
@@ -322,6 +322,16 @@ func (b *recBus) Ask(context.Context, string, []ask.Question, agenttools.TurnInf
 }
 
 func (b *recBus) ListModels() ([]agenttools.ModelInfo, error) { return nil, nil }
+
+func (b *recBus) StartTask(context.Context, string, string, string, agenttools.TurnInfo) (agenttools.TaskResult, error) {
+	return agenttools.TaskResult{}, nil
+}
+func (b *recBus) MessageTask(context.Context, string, string, string, agenttools.TurnInfo) (agenttools.TaskResult, error) {
+	return agenttools.TaskResult{}, nil
+}
+func (b *recBus) CloseTask(context.Context, string, string, agenttools.TurnInfo) (agenttools.TaskResult, error) {
+	return agenttools.TaskResult{}, nil
+}
 
 // MSG-60: an agent that talks to agents runs with the collaboration rules
 // ahead of its own instructions.

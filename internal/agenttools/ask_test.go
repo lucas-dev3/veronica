@@ -55,7 +55,7 @@ func TestToolsAlwaysAskUser(t *testing.T) {
 	off := false
 	def := agentdef.Definition{Name: "a", FalaComAgentes: &off}
 	askTool(t, &fakeBus{}, def)
-	if got := ExtraNames(def); !slices.Equal(got, []string{"ask_user"}) {
+	if got := ExtraNames(def); !slices.Equal(got, []string{"start_task", "message_task", "close_task", "ask_user"}) {
 		t.Fatalf("ExtraNames = %v", got)
 	}
 }

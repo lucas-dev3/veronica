@@ -33,13 +33,17 @@ var catalog = []entry{
 	{"update_space", manages, newUpdateSpace},
 	{"move_space", manages, newMoveSpace},
 	{"delete_space", manages, newDeleteSpace},
+	{"start_task", always, newStartTask},
+	{"message_task", always, newMessageTask},
+	{"close_task", always, newCloseTask},
 	{ask.ToolName, always, newAskUser},
 }
 
 // Tools returns the tools self may have: send_message and list_agents when it
 // talks to agents (fala_com_agentes, on by default), create_agent,
 // update_agent, delete_agent and the five space tools when it manages agents (gerencia_agentes, off by default),
-// and always ask_user.
+// and always ask_user and the three task tools (start_task, message_task,
+// close_task).
 // Every tool is bound to self as the sender and to b.
 func Tools(self agentdef.Definition, b Bus) []tools.Tool {
 	var out []tools.Tool

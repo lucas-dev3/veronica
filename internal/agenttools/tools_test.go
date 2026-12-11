@@ -25,16 +25,16 @@ func TestTools_SelectedBySwitches(t *testing.T) {
 		want []string
 	}{
 		// MSG-30/MSG-31: absent fala_com_agentes is on.
-		{"defaults: talks, does not manage", agentdef.Definition{Name: "a"}, []string{"send_message", "list_agents", "cancel_request", "ask_user"}},
-		{"fala explicit true", agentdef.Definition{Name: "a", FalaComAgentes: &on}, []string{"send_message", "list_agents", "cancel_request", "ask_user"}},
+		{"defaults: talks, does not manage", agentdef.Definition{Name: "a"}, []string{"send_message", "list_agents", "cancel_request", "start_task", "message_task", "close_task", "ask_user"}},
+		{"fala explicit true", agentdef.Definition{Name: "a", FalaComAgentes: &on}, []string{"send_message", "list_agents", "cancel_request", "start_task", "message_task", "close_task", "ask_user"}},
 		// MSG-32
-		{"fala false gives neither", agentdef.Definition{Name: "a", FalaComAgentes: &off}, []string{"ask_user"}},
+		{"fala false gives neither", agentdef.Definition{Name: "a", FalaComAgentes: &off}, []string{"start_task", "message_task", "close_task", "ask_user"}},
 		// MSG-42
 		{"gerencia on adds create and update", agentdef.Definition{Name: "a", GerenciaAgentes: true},
-			[]string{"send_message", "list_agents", "cancel_request", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "ask_user"}},
+			[]string{"send_message", "list_agents", "cancel_request", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "start_task", "message_task", "close_task", "ask_user"}},
 		// MSG-43 is the default row above; independence of the switches:
 		{"gerencia on, fala off", agentdef.Definition{Name: "a", FalaComAgentes: &off, GerenciaAgentes: true},
-			[]string{"create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "ask_user"}},
+			[]string{"create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "start_task", "message_task", "close_task", "ask_user"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -84,11 +84,11 @@ func TestExtraNames(t *testing.T) {
 		want []string
 	}{
 		{"no tools yet", agentdef.Definition{Name: "a", GerenciaAgentes: true},
-			[]string{"send_message", "list_agents", "cancel_request", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "ask_user"}},
+			[]string{"send_message", "list_agents", "cancel_request", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "start_task", "message_task", "close_task", "ask_user"}},
 		{"skips names already in def.Tools", agentdef.Definition{Name: "a", GerenciaAgentes: true, Tools: []string{"shell", "send_message", "create_agent"}},
-			[]string{"list_agents", "cancel_request", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "ask_user"}},
-		{"all already present", agentdef.Definition{Name: "a", Tools: []string{"send_message", "list_agents"}}, []string{"cancel_request", "ask_user"}},
-		{"switched off", agentdef.Definition{Name: "a", FalaComAgentes: &off, Tools: []string{"shell"}}, []string{"ask_user"}},
+			[]string{"list_agents", "cancel_request", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "start_task", "message_task", "close_task", "ask_user"}},
+		{"all already present", agentdef.Definition{Name: "a", Tools: []string{"send_message", "list_agents"}}, []string{"cancel_request", "start_task", "message_task", "close_task", "ask_user"}},
+		{"switched off", agentdef.Definition{Name: "a", FalaComAgentes: &off, Tools: []string{"shell"}}, []string{"start_task", "message_task", "close_task", "ask_user"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

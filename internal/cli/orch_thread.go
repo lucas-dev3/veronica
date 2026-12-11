@@ -76,21 +76,21 @@ func (b *orchBackend) runThread(ctx context.Context, def agentdef.Definition, th
 		store = &st
 		unlock, err := st.Lock(key)
 		if errors.Is(err, session.ErrLocked) {
-			return nil, fmt.Errorf("a conversa de %s neste canal está aberta em outra Veronica", key)
+			return nil, fmt.Errorf("a conversa separada de %s está aberta em outra Veronica", key)
 		} else if err != nil {
 			return nil, err
 		}
 		defer unlock()
 		if marker, err = st.LoadMarker(key); err != nil {
-			return nil, fmt.Errorf("lendo o modo da conversa do canal: %w", err)
+			return nil, fmt.Errorf("lendo o modo da conversa separada: %w", err)
 		}
 		if history, err = st.Load(key); err != nil {
-			return nil, fmt.Errorf("lendo a conversa do canal: %w", err)
+			return nil, fmt.Errorf("lendo a conversa separada: %w", err)
 		}
 		if !claude {
 			if rep := repairDanglingToolUses(history); rep != nil {
 				if err := st.Append(key, *rep); err != nil {
-					return nil, fmt.Errorf("reparando a conversa do canal: %w", err)
+					return nil, fmt.Errorf("reparando a conversa separada: %w", err)
 				}
 				history = append(history, *rep)
 			}
@@ -169,7 +169,7 @@ func (b *orchBackend) claudeThread(ctx context.Context, def agentdef.Definition,
 		// claude-code transcript that reads as "api" next time.
 		if err := store.SaveMarker(def.Key(), next); err != nil {
 			srv.Close()
-			return nil, fmt.Errorf("gravando o modo da conversa do canal: %w", err)
+			return nil, fmt.Errorf("gravando o modo da conversa separada: %w", err)
 		}
 	}
 	runner := claudecode.NewRunner(opts)
@@ -188,7 +188,7 @@ func (b *orchBackend) claudeThread(ctx context.Context, def agentdef.Definition,
 			next.ClaudeSessionID = id
 		}
 		if serr := store.SaveMarker(def.Key(), next); serr != nil && err == nil {
-			err = fmt.Errorf("gravando o modo da conversa do canal: %w", serr)
+			err = fmt.Errorf("gravando o modo da conversa separada: %w", serr)
 		}
 	}
 	return msgs, err

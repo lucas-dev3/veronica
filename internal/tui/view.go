@@ -117,6 +117,8 @@ func (m *model) pageView(w, h int) []string {
 		out = m.updateView(w, h)
 	case paneChannel:
 		out = m.channelRoomView(w, h)
+	case paneTask:
+		out = m.taskPageView(w, h)
 	default:
 		out = m.agentsView(w, h)
 	}
@@ -191,6 +193,8 @@ func (m *model) statusLine(w int) string {
 		s = seg{logsKeysHint, m.th.Muted}
 	case m.status == "" && m.mode == modeList && m.pane == paneChannel && m.opts.Channels != nil:
 		s = seg{channelRoomHint, m.th.Muted}
+	case m.status == "" && m.mode == modeList && m.pane == paneTask:
+		s = seg{taskPageHint, m.th.Muted}
 	case m.status == "" && m.mode == modeList && m.pane == paneFlows && m.opts.Flows != nil:
 		s = seg{flowsKeysHint, m.th.Muted}
 	case m.status == "" && m.mode == modeList && m.pane == paneFlowRun && m.flowRunGraph:
@@ -342,6 +346,14 @@ func (m *model) agentRows(w, visible int) []string {
 			out = append(out, line([][]seg{
 				{c.name}, {{joinDot(c.agents, c.about), m.th.Muted}}, {{"canal", m.th.Muted}},
 				{c.state}, {{c.lead, m.th.Muted}}, nil,
+			}, i == sel))
+			continue
+		}
+		if tr.task != "" {
+			c := m.taskCells(tr.task, narrowStateLabels)
+			c.name.text = indent + "↳ " + c.name.text
+			out = append(out, line([][]seg{
+				{c.name}, {{"tarefa", m.th.Muted}}, nil, {c.state}, {{c.last, m.th.Muted}}, {{c.time, plain}},
 			}, i == sel))
 			continue
 		}

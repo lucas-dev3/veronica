@@ -31,6 +31,10 @@ type treeRow struct {
 	// channel names the channel of a channel row, which is selected and
 	// moved over as a header is, with the key "#name"; "" for other rows.
 	channel string
+	// task is the id of the task of a task row, which sits under the row of
+	// the agent that started it and is selected as a header is, with the
+	// key "~id"; "" for other rows.
+	task string
 }
 
 // key is the header key (the space path); "" for an agent.
@@ -318,6 +322,9 @@ func (m *model) setCollapsed(k string, c bool) {
 // toggleSelected collapses or expands the selected header.
 func (m *model) toggleSelected() {
 	if _, ch := m.selectedChannel(); ch {
+		return
+	}
+	if _, tk := m.selectedTask(); tk {
 		return
 	}
 	if m.headerSelected() {
