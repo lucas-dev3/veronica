@@ -155,6 +155,14 @@ type Bus interface {
 	// DeleteSpace removes the empty space ref on behalf of caller and
 	// returns the path it removed.
 	DeleteSpace(ctx context.Context, caller, ref string, t TurnInfo) (string, error)
+	// StartTask opens a task of from: a conversation of its own beside its
+	// chat, with brief as the first message. Its answer comes back to the
+	// chat as a report.
+	StartTask(ctx context.Context, from, title, brief string, t TurnInfo) (TaskResult, error)
+	// MessageTask gives text to the task id of from as a follow-up.
+	MessageTask(ctx context.Context, from, id, text string, t TurnInfo) (TaskResult, error)
+	// CloseTask stops and closes the task id of from.
+	CloseTask(ctx context.Context, from, id string, t TurnInfo) (TaskResult, error)
 	// Ask records the questions of from's turn; the user sees them when the
 	// turn ends.
 	Ask(ctx context.Context, from string, qs []ask.Question, t TurnInfo) error

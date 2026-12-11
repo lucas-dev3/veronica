@@ -33,6 +33,7 @@ import (
 	"github.com/lucas-dev3/veronica/internal/secrets"
 	"github.com/lucas-dev3/veronica/internal/skills"
 	"github.com/lucas-dev3/veronica/internal/sound"
+	"github.com/lucas-dev3/veronica/internal/task"
 	"github.com/lucas-dev3/veronica/internal/tui"
 	"github.com/lucas-dev3/veronica/internal/ui"
 	"github.com/lucas-dev3/veronica/internal/update"
@@ -61,7 +62,7 @@ func openScreen(ctx context.Context, d Deps) (code int) {
 	held := &lockedBuffer{}
 	bd := d
 	bd.Out, bd.Err = held, held
-	mgr, agents, closeAudit := screenManager(d, bd)
+	mgr, agents, tasks, closeAudit := screenManagerTasks(d, bd)
 	// The flows run their steps on mgr; the generator's completer gets bd.
 	flows, engine := screenFlows(bd, mgr, agents)
 	// The channels run their members' turns on mgr too.
@@ -76,6 +77,11 @@ func openScreen(ctx context.Context, d Deps) (code int) {
 		if channels != nil {
 			if err := channels.Close(closeCtx); err != nil && flowErr == nil {
 				flowErr = fmt.Errorf("encerrando os canais: %w", err)
+			}
+		}
+		if tasks != nil {
+			if err := tasks.Close(closeCtx); err != nil && flowErr == nil {
+				flowErr = fmt.Errorf("encerrando as tarefas: %w", err)
 			}
 		}
 		closeErr := mgr.Close(closeCtx) // nil when /quit already closed it
@@ -113,6 +119,12 @@ func openScreen(ctx context.Context, d Deps) (code int) {
 	if channels != nil {
 		// Assigned only when set: a nil *channel.Service inside the interface would not be nil.
 		opts.Channels = channels
+	}
+	if tasks != nil {
+		// The chats learn of the tasks the last close interrupted, now that
+		// the Manager knows the agents.
+		tasks.Recover()
+		opts.Tasks = tasks
 	}
 	opts.ClaudeProcs = claudeProcs(mgr)
 	opts.Spaces = agents.Spaces // cached by the Manager's Refresh, no disk read
@@ -162,6 +174,14 @@ func openScreen(ctx context.Context, d Deps) (code int) {
 // the backend. The Bus is set before the Manager is returned, so before any
 // turn can start. closeAudit closes the audit log (after Manager.Close).
 func screenManager(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveSource, closeAudit func() error) {
+	mgr, agents, _, closeAudit = screenManagerTasks(d, bd)
+	return mgr, agents, closeAudit
+}
+
+// screenManagerTasks is screenManager that also returns the service of the
+// agents' own tasks (nil when the tasks folder is not configured), which
+// runs their turns on the Manager and is what start_task reaches.
+func screenManagerTasks(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveSource, tasks *task.Service, closeAudit func() error) {
 	var bus agenttools.Bus
 	backend, closeAudit := newOrchBackend(bd, func() agenttools.Bus { return bus })
 	agents = &effectiveSource{Store: d.Agents}
@@ -187,8 +207,9 @@ func screenManager(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveSour
 	mo.Mover = agentMover(bd)
 	mo.Questions = bd.Sessions
 	mgr = orchestrator.New(mo)
-	bus = &busImpl{d: bd, mgr: mgr, audit: backend.(*orchBackend).audit.get}
-	return mgr, agents, closeAudit
+	tasks = screenTasks(bd, mgr)
+	bus = &busImpl{d: bd, mgr: mgr, audit: backend.(*orchBackend).audit.get, tasks: tasks}
+	return mgr, agents, tasks, closeAudit
 }
 
 // managerOptions configures the screen's Manager: failures are described

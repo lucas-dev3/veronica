@@ -28,11 +28,12 @@ func TestGuidance_TalkingAgentGetsTheRules(t *testing.T) {
 	}
 }
 
-// MSG-60: with fala_com_agentes false there are no rules to give.
-func TestGuidance_SwitchOffIsEmpty(t *testing.T) {
+// MSG-60: with fala_com_agentes false there are no collaboration rules to
+// give; the rules of the agent's own tasks stay.
+func TestGuidance_SwitchOffHasNoCollaboration(t *testing.T) {
 	off := false
-	if g := Guidance(agentdef.Definition{Name: "a", FalaComAgentes: &off}); g != "" {
-		t.Fatalf("guidance = %q, want empty", g)
+	if g := Guidance(agentdef.Definition{Name: "a", FalaComAgentes: &off}); strings.Contains(g, "Colaboração") || !strings.Contains(g, "Tarefas em paralelo") {
+		t.Fatalf("guidance = %q", g)
 	}
 }
 

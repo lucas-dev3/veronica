@@ -12,6 +12,7 @@ import (
 	"github.com/lucas-dev3/veronica/internal/ask"
 	"github.com/lucas-dev3/veronica/internal/audit"
 	"github.com/lucas-dev3/veronica/internal/orchestrator"
+	"github.com/lucas-dev3/veronica/internal/task"
 )
 
 // busManager is what busImpl needs from the Manager; *orchestrator.Manager
@@ -43,6 +44,8 @@ type busImpl struct {
 	// the audit log they are written to (nil: no permanent record).
 	now   func() time.Time
 	audit func() (audit.Logger, error)
+	// tasks runs the agents' own tasks (start_task); nil: there are none.
+	tasks *task.Service
 }
 
 // maxListedAgents caps List.

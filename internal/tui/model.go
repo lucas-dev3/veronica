@@ -20,6 +20,7 @@ import (
 	"github.com/lucas-dev3/veronica/internal/orchestrator"
 	"github.com/lucas-dev3/veronica/internal/providers"
 	"github.com/lucas-dev3/veronica/internal/skills"
+	"github.com/lucas-dev3/veronica/internal/task"
 	"github.com/lucas-dev3/veronica/internal/ui"
 )
 
@@ -126,6 +127,9 @@ type Options struct {
 	// Channels serves the channels: the # rows of the panel, their rooms
 	// and their form. Nil means they are unavailable.
 	Channels ChannelAPI
+	// Tasks serves the tasks the agents started beside their chats: the
+	// rows under each agent on the panel and the page of one. nil: none.
+	Tasks TaskAPI
 	// Spaces lists the spaces with their descriptions; it is read on every
 	// reload of the list (not per frame). Nil means the tree is derived
 	// from the agents' spaces only, without empty spaces or descriptions.
@@ -204,6 +208,7 @@ const (
 	paneVoice                 // /voice: the dictation
 	paneUpdate                // /update, or the question about a new version
 	paneChannel               // the room of one channel (chanName)
+	paneTask                  // the page of one task of an agent (taskID)
 )
 
 // CloseErr returns the error of Orchestrator.Close run by /quit, if any.
@@ -360,6 +365,7 @@ func (m *model) release() {
 	m.sub.release()
 	m.flowSub.release()
 	m.chanSub.release()
+	m.taskSub.release()
 	m.cancelFlowCtx()
 }
 
@@ -574,13 +580,22 @@ type model struct {
 	// draws from (their rows close the panel's tree), the room shown and
 	// how far up it is scrolled, the channel the open form edits, and the
 	// channel whose delete awaits an answer.
-	chanSub        *subscription
-	chanList       []channel.Summary
-	chanName       string
-	chanView       channel.View
-	chanOK         bool
-	chanScroll     int
-	chanEdit       string
+	chanSub    *subscription
+	chanList   []channel.Summary
+	chanName   string
+	chanView   channel.View
+	chanOK     bool
+	chanScroll int
+	chanEdit   string
+	// The agents' tasks (Options.Tasks): the subscription, the copies View
+	// draws from (the open tasks and the one of the page shown) and how far
+	// up that page is scrolled.
+	taskSub        *subscription
+	taskList       []task.Task
+	taskID         string
+	taskView       task.Task
+	taskOK         bool
+	taskScroll     int
 	confirmChanDel string
 	dict           dictation      // see dictate.go
 	hold           spaceHold      // see hold.go
@@ -639,6 +654,7 @@ func New(o Orchestrator, opts Options) tea.Model {
 		m.now = opts.Clock
 	}
 	m.subscribeChannels() // before the first reload, which lays their rows
+	m.subscribeTasks()
 	m.reload()
 	m.subscribeFlows()
 	if opts.Sound != nil {
@@ -653,7 +669,7 @@ func New(o Orchestrator, opts Options) tea.Model {
 
 // Init starts waiting for orchestrator and flow changes.
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.waitChange(), m.armTick(), m.waitFlows(), m.waitChannels(), m.armStatus(), m.autoUpdateCheck())
+	return tea.Batch(m.waitChange(), m.armTick(), m.waitFlows(), m.waitChannels(), m.waitTasks(), m.armStatus(), m.autoUpdateCheck())
 }
 
 // waitChange blocks on the subscription channel and re-arms on every
@@ -888,6 +904,12 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.reload() // the # rows of the panel
 		}
 		return m, m.waitChannels()
+	case tasksChangedMsg:
+		m.refreshTasks()
+		if m.mode != modeForm {
+			m.reload() // the task rows of the panel
+		}
+		return m, m.waitTasks()
 	case channelFormMsg:
 		m.channelFormDone(msg)
 		return m, nil
@@ -995,6 +1017,8 @@ func (m *model) handleKey(k tea.KeyMsg) tea.Cmd {
 	case m.mode == modeList && m.pane == paneFlowNew && m.opts.Flows != nil:
 		return m.flowNewKey(k)
 	case m.mode == modeList && m.pane == paneChannel && m.opts.Channels != nil && m.channelRoomKey(k):
+		return nil
+	case m.mode == modeList && m.pane == paneTask && m.taskPageKey(k):
 		return nil
 	case m.mode == modeList && m.pane == paneFlowRun && k.Type == tea.KeyCtrlC && m.opts.Flows != nil:
 		// On the run page Ctrl+C stops the run shown; it never quits.
@@ -1142,6 +1166,13 @@ func (m *model) handleKey(k tea.KeyMsg) tea.Cmd {
 			// collapses/expands the selected header.
 			if name, ok := m.selectedChannel(); ok && m.pane == paneAgents {
 				m.openChannel(name)
+				return nil
+			}
+			if id, ok := m.selectedTask(); ok && m.pane == paneAgents {
+				m.openTask(id)
+				return nil
+			}
+			if m.pane == paneTask {
 				return nil
 			}
 			if m.headerSelected() {
@@ -1384,6 +1415,10 @@ func (m *model) execute(line string) tea.Cmd {
 	if cmd.Agent == "" && (cmd.Name == "edit" || cmd.Name == "stop" || cmd.Name == "delete") {
 		if name, ok := m.channelTarget(); ok {
 			return m.roomCommand(name, cmd)
+		}
+		if id, ok := m.taskTarget(); ok {
+			m.taskCommand(id, cmd)
+			return nil
 		}
 	}
 	switch cmd.Name {
@@ -1650,7 +1685,7 @@ func (m *model) reload() {
 // setList reads the agents and the spaces and lays them out as the tree.
 func (m *model) setList() {
 	m.list, m.rows, m.spaces = buildTreeOrdered(m.o.List(), m.spaceInfos(), m.order)
-	m.rows = append(m.rows, m.channelRows()...)
+	m.rows = append(m.withTaskRows(m.rows), m.channelRows()...)
 }
 
 // selectIndex moves the selection to path when it is listed.

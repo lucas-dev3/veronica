@@ -45,6 +45,10 @@ type fakeBus struct {
 	spaceRes       string
 	spaceErr       error
 
+	taskCalls []taskCall
+	taskRes   TaskResult
+	taskErr   error
+
 	askCalls []askCall
 	askErr   error
 }
@@ -212,4 +216,21 @@ func (f *fakeBus) Reply(ctx context.Context, from, ref, text, replyTo string, t 
 func (f *fakeBus) Cancel(_ context.Context, from, ref, id string, _ TurnInfo) (CancelResult, error) {
 	f.cancels = append(f.cancels, from+" -> "+ref+" "+id)
 	return f.cancelRes, f.cancelErr
+}
+
+type taskCall struct{ Op, From, ID, Title, Text string }
+
+func (f *fakeBus) StartTask(_ context.Context, from, title, brief string, _ TurnInfo) (TaskResult, error) {
+	f.taskCalls = append(f.taskCalls, taskCall{Op: "start", From: from, Title: title, Text: brief})
+	return f.taskRes, f.taskErr
+}
+
+func (f *fakeBus) MessageTask(_ context.Context, from, id, text string, _ TurnInfo) (TaskResult, error) {
+	f.taskCalls = append(f.taskCalls, taskCall{Op: "message", From: from, ID: id, Text: text})
+	return f.taskRes, f.taskErr
+}
+
+func (f *fakeBus) CloseTask(_ context.Context, from, id string, _ TurnInfo) (TaskResult, error) {
+	f.taskCalls = append(f.taskCalls, taskCall{Op: "close", From: from, ID: id})
+	return f.taskRes, f.taskErr
 }

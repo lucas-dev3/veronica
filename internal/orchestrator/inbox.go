@@ -67,6 +67,10 @@ type Message struct {
 	// GroupNote, on the first answer of a request sent to several agents,
 	// is the note that goes over those answers. Set by the Manager only.
 	GroupNote string
+	// Report, when set, makes the message a report about work of the agent
+	// itself (report.go): the name of that work. Text is then the whole of
+	// what the model reads. Set by the Manager only.
+	Report string `json:",omitempty"`
 }
 
 // inboxState is the messaging part of an agent, embedded in agent and, like
@@ -307,13 +311,22 @@ func (m *Manager) startInboxLocked(a *agent) {
 	var senders []string
 	seen := map[string]bool{}
 	for _, msg := range msgs {
-		a.addLine(Line{At: a.started, Kind: LineAgent, From: msg.From, Text: msg.Text})
-		if !seen[msg.From] {
-			seen[msg.From] = true
-			senders = append(senders, msg.From)
+		from := msg.From
+		if msg.Report != "" {
+			from = msg.Report
+			a.addLine(Line{At: a.started, Kind: LineInfo, Text: "relatório de " + msg.Report})
+		} else {
+			a.addLine(Line{At: a.started, Kind: LineAgent, From: msg.From, Text: msg.Text})
+		}
+		if !seen[from] {
+			seen[from] = true
+			senders = append(senders, from)
 		}
 	}
 	a.origin = strings.Join(senders, ", ")
+	if reportsOnly(msgs) { // the screens show what the turn is about, not the notice
+		a.task = "relatório de " + a.origin
+	}
 }
 
 // userTurnLocked is the TurnInfo of a turn started by the user: a new chain.
@@ -353,6 +366,10 @@ func composeDelivery(msgs []Message) string {
 	for _, msg := range msgs {
 		if msg.GroupNote != "" {
 			parts = append(parts, msg.GroupNote)
+		}
+		if msg.Report != "" {
+			parts = append(parts, msg.Text)
+			continue
 		}
 		parts = append(parts, composeMessage(msg, replyNote(msg.From, msg.ExpectsReply, msg.ID)))
 	}
@@ -445,7 +462,8 @@ func wroteText(msgs []llm.Message) bool {
 // that reached the agent must not end in silence. It reports whether it did;
 // a turn made of messages already given twice is not tried again.
 func (m *Manager) retryEmptyLocked(a *agent) bool {
-	if m.closed || a.turnInfo.FromUser || len(a.delivered) == 0 || a.wrote || len(a.answered)+len(a.answeredIDs) > 0 ||
+	// A turn that only read reports and had nothing to add ends quietly.
+	if m.closed || a.turnInfo.FromUser || len(a.delivered) == 0 || reportsOnly(a.delivered) || a.wrote || len(a.answered)+len(a.answeredIDs) > 0 ||
 		anyIn(a.turnInfo.Chains, m.stopped) || slices.ContainsFunc(a.delivered, func(msg Message) bool { return msg.Retry }) {
 		return false
 	}

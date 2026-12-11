@@ -831,6 +831,14 @@ func (m *model) dashTable(w, h int) []string {
 			}, i == selRow))
 			continue
 		}
+		if tr.task != "" {
+			c := m.taskCells(tr.task, stateLabels)
+			c.name.text = clip(c.name.text, cols[0])
+			rows = append(rows, m.renderCells(cols, [6][]seg{
+				{conn, c.name}, m.taskTag(cols[1]), {c.state}, {{clip(c.last, cols[3]), m.th.Muted}}, {{c.time, plain}}, {{tr.task, m.th.Muted}},
+			}, i == selRow))
+			continue
+		}
 		if tr.agent < 0 {
 			arrow, label, counts := m.headerText(tr, cw)
 			segs := []seg{conn, {arrow, m.th.Accent}, {label, m.th.Accent.Bold(true)}, {counts, m.th.Muted}}

@@ -292,6 +292,10 @@ func (m *model) selectionSpace() string {
 	if _, ch := m.selectedChannel(); ch {
 		return ""
 	}
+	if id, tk := m.selectedTask(); tk {
+		space, _ := agentdef.SplitPath(m.taskOf(id).Agent)
+		return space
+	}
 	if m.headerSelected() {
 		return m.selHdr
 	}

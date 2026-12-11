@@ -74,7 +74,7 @@ func (m *model) siblingKeys(parent string) []string {
 		if r.depth < depth {
 			break
 		}
-		if r.depth != depth || r.channel != "" {
+		if r.depth != depth || r.channel != "" || r.task != "" {
 			continue
 		}
 		if r.agent < 0 {
@@ -109,6 +109,10 @@ func (m *model) reorder(dir int) {
 	var parent, cur, name string
 	if _, ch := m.selectedChannel(); ch {
 		m.setStatus("os canais ficam no fim do painel, em ordem de nome", true)
+		return
+	}
+	if _, tk := m.selectedTask(); tk {
+		m.setStatus("as tarefas ficam abaixo do agente que as abriu, da mais antiga à mais nova", true)
 		return
 	}
 	if m.headerSelected() {
