@@ -41,7 +41,7 @@ func TestDeliver_ToAgentWithMessagingOffIsRefused(t *testing.T) {
 	if err := m.Refresh(); err != nil {
 		t.Fatal(err)
 	}
-	err := m.Deliver(Message{From: "x/a", To: "x/mudo", Text: "oi", Chains: []uint64{1}, Hops: 1})
+	err := m.Deliver(Message{From: "x/a", To: "x/mudo", Text: "oi", Chains: []uint64{1}})
 	if !errors.Is(err, ErrNoMessaging) {
 		t.Fatalf("Deliver to fala_com_agentes:false = %v, want ErrNoMessaging", err)
 	}
@@ -53,37 +53,21 @@ func TestDeliver_ToAgentWithMessagingOffIsRefused(t *testing.T) {
 	}
 }
 
-func TestDeliver_HopLimitEightPassesNineRefused(t *testing.T) {
-	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
-	startBusy(t, m, b, "x/b")
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "oito", Chains: []uint64{7}, Hops: 8}); err != nil {
-		t.Fatalf("Deliver with 8 hops = %v, want accepted", err)
-	}
-	err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "nove", Chains: []uint64{7}, Hops: 9})
-	if !errors.Is(err, ErrHopLimit) {
-		t.Fatalf("Deliver with 9 hops = %v, want ErrHopLimit", err)
-	}
-	got := inboxOf(m, "x/b")
-	if len(got) != 1 || got[0].Text != "oito" || got[0].Hops != 8 || fmt.Sprint(got[0].Chains) != "[7]" {
-		t.Fatalf("inbox = %+v, want only the 8-hop message", got)
-	}
-}
-
 func TestDeliver_TwentiethAcceptedTwentyFirstRefused(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
 	startBusy(t, m, b, "x/b")
 	for i := 1; i <= 19; i++ {
-		if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: fmt.Sprint(i), Hops: 1}); err != nil {
+		if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: fmt.Sprint(i)}); err != nil {
 			t.Fatalf("message %d: %v", i, err)
 		}
 	}
 	if n := len(inboxOf(m, "x/b")); n != 19 {
 		t.Fatalf("inbox has %d, want 19", n)
 	}
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "20", Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "20"}); err != nil {
 		t.Fatalf("20th message = %v, want accepted", err)
 	}
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "21", Hops: 1}); !errors.Is(err, ErrInboxFull) {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "21"}); !errors.Is(err, ErrInboxFull) {
 		t.Fatalf("21st message = %v, want ErrInboxFull", err)
 	}
 	got := inboxOf(m, "x/b")
@@ -142,13 +126,13 @@ func TestDeliver_AgentBeingReleasedIsBusy(t *testing.T) {
 func TestDeliver_RunningAgentKeepsMessageInInboxWithoutNewTurn(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
 	startBusy(t, m, b, "x/b")
-	msg := Message{From: "x/a", To: "x/b", Text: "veja isto", Chains: []uint64{3, 5}, Hops: 2}
+	msg := Message{From: "x/a", To: "x/b", Text: "veja isto", Chains: []uint64{3, 5}}
 	if err := m.Deliver(msg); err != nil {
 		t.Fatal(err)
 	}
 	got := inboxOf(m, "x/b")
 	if len(got) != 1 || got[0].From != "x/a" || got[0].To != "x/b" || got[0].Text != "veja isto" ||
-		fmt.Sprint(got[0].Chains) != "[3 5]" || got[0].Hops != 2 {
+		fmt.Sprint(got[0].Chains) != "[3 5]" {
 		t.Fatalf("inbox = %+v, want the message as given", got)
 	}
 	b.mu.Lock()
@@ -201,7 +185,7 @@ func TestDeliver_ConcurrentSendersKeepAllInPerSenderOrder(t *testing.T) {
 			defer wg.Done()
 			<-start
 			for i := 0; i < 10; i++ {
-				errs <- m.Deliver(Message{From: from, To: "x/b", Text: fmt.Sprintf("%s#%d", from, i), Hops: 1})
+				errs <- m.Deliver(Message{From: from, To: "x/b", Text: fmt.Sprintf("%s#%d", from, i)})
 			}
 		}()
 	}
@@ -228,7 +212,7 @@ func TestDeliver_ConcurrentSendersKeepAllInPerSenderOrder(t *testing.T) {
 	if next["x/a"] != 10 || next["x/c"] != 10 {
 		t.Fatalf("per-sender counts = %v, want 10 each", next)
 	}
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "21", Hops: 1}); !errors.Is(err, ErrInboxFull) {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "21"}); !errors.Is(err, ErrInboxFull) {
 		t.Fatalf("21st message = %v, want ErrInboxFull", err)
 	}
 }

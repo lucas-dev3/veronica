@@ -69,18 +69,18 @@ func (f *fakeBusManager) Refresh() error { f.refreshes++; return nil }
 func (f *fakeBusManager) Note(path, text string) error { return nil }
 
 // MSG-01, MSG-02, MSG-20: a short name and a full path deliver to the
-// resolved agent, with the sender, the text, the chains and one more hop.
+// resolved agent, with the sender, the text and the chains.
 func TestBusSend_DeliversToResolvedPath(t *testing.T) {
 	f := &fakeBusManager{resolve: map[string]string{"bot": "metro/bot", "metro/bot": "metro/bot"}}
 	b := &busImpl{mgr: f}
-	turn := agenttools.TurnInfo{TurnID: 7, Chains: []uint64{3, 5}, Hops: 2}
+	turn := agenttools.TurnInfo{TurnID: 7, Chains: []uint64{3, 5}}
 	for _, ref := range []string{"bot", "metro/bot"} {
 		res, err := b.Send(context.Background(), "acme/chefe", ref, "faça o relatório", true, turn)
 		if err != nil || res.To != "metro/bot" {
 			t.Fatalf("Send(%q) = %+v, %v", ref, res, err)
 		}
 	}
-	want := orchestrator.Message{From: "acme/chefe", To: "metro/bot", Text: "faça o relatório", Chains: []uint64{3, 5}, Hops: 3, ExpectsReply: true}
+	want := orchestrator.Message{From: "acme/chefe", To: "metro/bot", Text: "faça o relatório", Chains: []uint64{3, 5}, ExpectsReply: true}
 	if len(f.delivered) != 2 || !reflect.DeepEqual(f.delivered[0], want) || !reflect.DeepEqual(f.delivered[1], want) {
 		t.Fatalf("delivered %+v, want twice %+v", f.delivered, want)
 	}
@@ -127,7 +127,6 @@ func TestBusSend_TranslatesDeliverErrors(t *testing.T) {
 		err  error
 		want string
 	}{
-		{orchestrator.ErrHopLimit, "limite de 8 saltos atingido; o usuário precisa escrever para continuar"},
 		{orchestrator.ErrInboxFull, "a caixa de entrada de metro/bot está cheia (20 mensagens esperando); tente mais tarde"},
 		{orchestrator.ErrNoMessaging, "metro/bot: o agente não recebe mensagens de agentes"},
 		{orchestrator.ErrChainStopped, "a cadeia foi interrompida pelo usuário; não envie mais mensagens nela"},
@@ -144,8 +143,8 @@ func TestBusSend_TranslatesDeliverErrors(t *testing.T) {
 }
 
 // MSG-01, MSG-02, MSG-09 and MSG-21 over the real Manager: the message
-// starts a turn of the destination with the attributed text, and a message
-// past the hop limit is refused with the clear text.
+// starts a turn of the destination with the attributed text, in the chains
+// of the sender's turn.
 func TestBusSend_RealManagerStartsDestinationTurn(t *testing.T) {
 	e := newEnv(t)
 	e.space(t, agentdef.Space{Path: "metro"})
@@ -162,13 +161,8 @@ func TestBusSend_RealManagerStartsDestinationTurn(t *testing.T) {
 	if !strings.HasPrefix(run.input, "[mensagem do agente chefe — não é o usuário]\nfaça X\n(chefe espera uma resposta") {
 		t.Fatalf("turn input = %q", run.input)
 	}
-	if ti, ok := agenttools.TurnFrom(run.ctx); !ok || ti.FromUser || ti.Hops != 1 || !reflect.DeepEqual(ti.Chains, []uint64{1}) {
+	if ti, ok := agenttools.TurnFrom(run.ctx); !ok || ti.FromUser || !reflect.DeepEqual(ti.Chains, []uint64{1}) {
 		t.Fatalf("turn info = %+v, %v", ti, ok)
-	}
-
-	_, err = b.Send(context.Background(), "chefe", "metro/bot", "de novo", true, agenttools.TurnInfo{Chains: []uint64{1}, Hops: orchestrator.MaxHops})
-	if err == nil || err.Error() != "limite de 8 saltos atingido; o usuário precisa escrever para continuar" {
-		t.Fatalf("9th hop err = %v", err)
 	}
 }
 
@@ -323,3 +317,35 @@ func newBusManager(t *testing.T, e *env, b orchestrator.Backend) *orchestrator.M
 }
 
 func (f *fakeBusManager) Ask(string, uint64, []ask.Question) error { return nil }
+
+// MSG-63: a coordinator asks one agent after another, each request sent from
+// the turn the previous answer started; no count of the chain stops it.
+func TestBusSend_CoordinatorAsksManyAgentsInSequence(t *testing.T) {
+	e := newEnv(t)
+	e.saveAt(t, "chefe", nil)
+	workers := []string{"w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8", "w9", "w10"}
+	for _, w := range workers {
+		e.saveAt(t, w, nil)
+	}
+	fo := &fakeOrch{}
+	b := &busImpl{d: e.d, mgr: newBusManager(t, e, fo)}
+	turn := agenttools.TurnInfo{FromUser: true, Chains: []uint64{1}}
+	for i, w := range workers {
+		if _, err := b.Send(context.Background(), "chefe", w, "pedido", true, turn); err != nil {
+			t.Fatalf("request %d (to %s): %v", i+1, w, err)
+		}
+		// The worker's turn ends and what it owes chefe starts a turn of chefe.
+		deadline := time.Now().Add(5 * time.Second)
+		for len(fo.runsOf("chefe")) <= i {
+			if time.Now().After(deadline) {
+				t.Fatalf("chefe got no answer to request %d", i+1)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		ti, ok := agenttools.TurnFrom(fo.runsOf("chefe")[i].ctx)
+		if !ok || ti.FromUser || !reflect.DeepEqual(ti.Chains, []uint64{1}) {
+			t.Fatalf("chefe turn %d info = %+v, %v", i+1, ti, ok)
+		}
+		turn = ti
+	}
+}

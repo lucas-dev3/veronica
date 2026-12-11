@@ -61,7 +61,7 @@ func TestAlter_RefusesBusyTargetsWithoutCallingFn(t *testing.T) {
 		if err := m.Submit("x/b", "oi"); err != nil {
 			t.Fatal(err)
 		}
-		if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "espera", Chains: []uint64{5}, Hops: 1}); err != nil {
+		if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "espera", Chains: []uint64{5}}); err != nil {
 			t.Fatal(err)
 		}
 		close(gate)
@@ -218,7 +218,7 @@ func TestAlter_DeliverDuringFnIsBusy(t *testing.T) {
 	m, _, _ := newPathManager(t, Options{}, "x/a", "x/b")
 	var during, submit error
 	if _, err := m.Alter("x/b", func() (string, error) {
-		during = m.Deliver(Message{From: "x/a", To: "x/b", Text: "oi", Chains: []uint64{1}, Hops: 1})
+		during = m.Deliver(Message{From: "x/a", To: "x/b", Text: "oi", Chains: []uint64{1}})
 		submit = m.Submit("x/b", "oi")
 		return "x/b", nil
 	}); err != nil {

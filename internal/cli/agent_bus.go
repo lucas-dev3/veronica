@@ -45,7 +45,7 @@ type busImpl struct {
 const maxListedAgents = 100
 
 // Send resolves ref (a full path or an unambiguous short name), refuses the
-// caller itself and delivers text with the chains of turn and one more hop.
+// caller itself and delivers text with the chains of turn.
 func (b *busImpl) Send(_ context.Context, from, ref, text string, expectsReply bool, turn agenttools.TurnInfo) (agenttools.SendResult, error) {
 	to, err := b.resolve(ref)
 	if err != nil {
@@ -55,7 +55,7 @@ func (b *busImpl) Send(_ context.Context, from, ref, text string, expectsReply b
 		return agenttools.SendResult{}, errors.New("não é possível enviar mensagem a si mesmo")
 	}
 	msg := orchestrator.Message{From: from, To: to, Text: text,
-		Chains: append([]uint64(nil), turn.Chains...), Hops: turn.Hops + 1, ExpectsReply: expectsReply}
+		Chains: append([]uint64(nil), turn.Chains...), ExpectsReply: expectsReply}
 	if err := b.mgr.Deliver(msg); err != nil {
 		return agenttools.SendResult{}, deliverError(to, err)
 	}
@@ -82,8 +82,6 @@ func deliverError(to string, err error) error {
 	switch {
 	case errors.Is(err, orchestrator.ErrInboxFull):
 		return fmt.Errorf("a caixa de entrada de %s está cheia (%d mensagens esperando); tente mais tarde", to, orchestrator.MaxInbox)
-	case errors.Is(err, orchestrator.ErrHopLimit):
-		return fmt.Errorf("limite de %d saltos atingido; o usuário precisa escrever para continuar", orchestrator.MaxHops)
 	case errors.Is(err, orchestrator.ErrNoMessaging):
 		return fmt.Errorf("%s: o agente não recebe mensagens de agentes", to)
 	case errors.Is(err, orchestrator.ErrChainStopped):

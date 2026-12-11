@@ -312,3 +312,36 @@ func (b *recBus) Ask(context.Context, string, []ask.Question, agenttools.TurnInf
 }
 
 func (b *recBus) ListModels() ([]agenttools.ModelInfo, error) { return nil, nil }
+
+// MSG-60: an agent that talks to agents runs with the collaboration rules
+// ahead of its own instructions.
+func TestAPITools_TalkingAgentGetsCollaborationRules(t *testing.T) {
+	e := newEnv(t)
+	e.saveAt(t, "chefe", func(d *agentdef.Definition) { d.Instructions = "Você é o CHEFE." })
+	e.fake.Replies = []llm.Message{endTurn("ok")}
+	def, _ := e.d.Agents.Load("chefe")
+	apiTurn(t, e, &recBus{}, "chefe", def, "oi")
+	sys := e.fake.Requests[0].System
+	rules, own := strings.Index(sys, agenttools.Guidance(def)), strings.Index(sys, "Você é o CHEFE.")
+	if rules < 0 || own < 0 || rules > own {
+		t.Fatalf("system = %q, want the rules before the agent's instructions", sys)
+	}
+}
+
+// MSG-60: no rules with fala_com_agentes false, nor without a Bus.
+func TestAPITools_NoCollaborationRulesWithoutMessaging(t *testing.T) {
+	e := newEnv(t)
+	off := false
+	e.saveAt(t, "isolado", func(d *agentdef.Definition) { d.FalaComAgentes = &off })
+	e.saveAt(t, "semonibus", nil)
+	e.fake.Replies = []llm.Message{endTurn("ok"), endTurn("ok")}
+	def, _ := e.d.Agents.Load("isolado")
+	apiTurn(t, e, &recBus{}, "isolado", def, "oi")
+	def, _ = e.d.Agents.Load("semonibus")
+	apiTurn(t, e, nil, "semonibus", def, "oi")
+	for i, req := range e.fake.Requests {
+		if strings.Contains(req.System, "Colaboração com outros agentes") {
+			t.Errorf("request %d has the rules: %q", i, req.System)
+		}
+	}
+}

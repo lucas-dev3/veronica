@@ -25,7 +25,7 @@ func userCtx(id uint64) context.Context {
 }
 
 func agentCtx(id uint64) context.Context {
-	return WithTurn(context.Background(), TurnInfo{TurnID: id, FromUser: false, Chains: []uint64{1}, Hops: 1})
+	return WithTurn(context.Background(), TurnInfo{TurnID: id, FromUser: false, Chains: []uint64{1}})
 }
 
 func js(t *testing.T, m map[string]any) json.RawMessage {

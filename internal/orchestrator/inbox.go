@@ -7,20 +7,13 @@ import (
 	"github.com/lucas-dev3/veronica/internal/agenttools"
 )
 
-const (
-	// MaxInbox is how many messages may wait in an agent's inbox; one more is
-	// refused with ErrInboxFull.
-	MaxInbox = 20
-	// MaxHops is the highest hop count a message may carry; a message from a
-	// turn the user started has 1.
-	MaxHops = 8
-)
+// MaxInbox is how many messages may wait in an agent's inbox; one more is
+// refused with ErrInboxFull.
+const MaxInbox = 20
 
 var (
 	// ErrInboxFull is returned by Deliver when MaxInbox messages already wait.
 	ErrInboxFull = errors.New("orchestrator: inbox is full")
-	// ErrHopLimit is returned by Deliver for a message with more than MaxHops.
-	ErrHopLimit = errors.New("orchestrator: hop limit reached")
 	// ErrNoMessaging is returned by Deliver when the destination does not
 	// take messages from agents (fala_com_agentes: false).
 	ErrNoMessaging = errors.New("orchestrator: agent does not take agent messages")
@@ -30,12 +23,18 @@ var (
 )
 
 // Message is a message from one agent to another. From and To are agent
-// paths (the caller resolves To); Chains and Hops come from the sender's turn.
+// paths (the caller resolves To); Chains come from the sender's turn.
+//
+// Nothing counts the messages of a chain. What keeps two agents from going
+// on forever is the shape of an exchange: only a message that expects a
+// reply is owed one (agent.owed), what the Manager sends back (the relayed
+// final text, the notice of a stopped turn) expects none, and so is never
+// answered by the Manager again. A chain the agents themselves keep alive
+// ends with the user's Stop.
 type Message struct {
 	From, To string
 	Text     string
 	Chains   []uint64
-	Hops     int
 	// ExpectsReply is true when the sender waits for an answer: the
 	// recipient is told to answer, and its final text is sent back when it
 	// does not. A result or a notice has it false.
@@ -53,7 +52,7 @@ type inboxState struct {
 	// to run its inbox (as opposed to a user message, hasPending).
 	inboxQueued bool
 	// turnInfo describes the current (or last) turn: who started it, its
-	// chains and hops. Meaningful while running.
+	// chains. Meaningful while running.
 	turnInfo agenttools.TurnInfo
 	// origin is the sender (or senders) of the current delivery turn, kept
 	// in its run; "" for a user turn.
@@ -70,9 +69,8 @@ type inboxState struct {
 // Deliver puts msg in the inbox of the agent at msg.To. It refuses an
 // unknown agent (ErrUnknownAgent), one whose file failed to load
 // (ErrBrokenAgent), one being released or moved (ErrBusy), one that does not
-// take agent messages (ErrNoMessaging), a message with more than MaxHops
-// (ErrHopLimit), a message of a chain cut by Stop (ErrChainStopped) and a
-// full inbox (ErrInboxFull).
+// take agent messages (ErrNoMessaging), a message of a chain cut by Stop
+// (ErrChainStopped) and a full inbox (ErrInboxFull).
 func (m *Manager) Deliver(msg Message) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -94,8 +92,6 @@ func (m *Manager) deliverLocked(msg Message) error {
 		return ErrBusy
 	case !a.def.EffectiveFala():
 		return ErrNoMessaging
-	case msg.Hops > MaxHops:
-		return ErrHopLimit
 	case anyIn(msg.Chains, m.stopped):
 		return ErrChainStopped
 	case len(a.inbox) >= MaxInbox:
@@ -196,15 +192,14 @@ func (m *Manager) startInboxLocked(a *agent) {
 	a.origin = strings.Join(senders, ", ")
 }
 
-// userTurnLocked is the TurnInfo of a turn started by the user: a new chain
-// and zero hops.
+// userTurnLocked is the TurnInfo of a turn started by the user: a new chain.
 func (m *Manager) userTurnLocked() agenttools.TurnInfo {
 	m.chainSeq++
 	return agenttools.TurnInfo{FromUser: true, Chains: []uint64{m.chainSeq}}
 }
 
 // deliveryTurn is the TurnInfo of a turn that delivers msgs: the union of
-// their chains (first-seen order) and the highest of their hops.
+// their chains (first-seen order).
 func deliveryTurn(msgs []Message) agenttools.TurnInfo {
 	ti := agenttools.TurnInfo{}
 	seen := map[uint64]bool{}
@@ -215,7 +210,6 @@ func deliveryTurn(msgs []Message) agenttools.TurnInfo {
 				ti.Chains = append(ti.Chains, c)
 			}
 		}
-		ti.Hops = max(ti.Hops, msg.Hops)
 	}
 	return ti
 }
@@ -237,14 +231,23 @@ func composeDelivery(msgs []Message) string {
 }
 
 // replyNote is the line under a delivered message that says what to do with
-// it: answer the sender, or report to the user in natural language.
+// it. A request: finish it and answer the sender in the reply format
+// (situation, result, evidence). A result or a notice: do not answer; the
+// recipient still owns what it asked for and reports to the user in natural
+// language.
 func replyNote(from string, expectsReply bool) string {
 	if expectsReply {
 		return "(" + from + " espera uma resposta: responda com send_message para " + from +
-			" (expectsReply false), ou termine o turno com a resposta em texto, que será enviada a " + from + ".)"
+			" (expectsReply false), ou termine o turno com a resposta em texto, que será enviada a " + from + ". " +
+			"Conclua o pedido inteiro antes de responder; se algo falhar, procure a causa e tente outro caminho antes de responder bloqueado. " +
+			"Responda em três linhas: Situação: feito | parcial | bloqueado; Resultado: o que foi obtido; Evidência: arquivo, comando, link ou nenhuma. " +
+			"Quando bloqueado, acrescente Destrava: a única ação que destrava. Não responda só para confirmar o recebimento.)"
 	}
 	return "(" + from + " não espera resposta. Não responda a " + from +
-		". Se o usuário aguarda esse resultado, responda a ele em linguagem natural, com as suas palavras, sem copiar a mensagem.)"
+		". Se o usuário aguarda esse resultado, responda a ele em linguagem natural, com as suas palavras, sem copiar a mensagem. " +
+		"Se isto responde a um pedido seu e veio parcial ou bloqueado, o pedido continua seu: termine o resto você mesmo ou com outro agente, " +
+		"e leve o bloqueio ao usuário só quando for ele quem precisa agir. Mande nova mensagem a " + from +
+		" só para pedir outra ação ou dar uma informação que destrave o trabalho dele, nunca para agradecer ou confirmar.)"
 }
 
 // failureNote is the line under a notice that from stopped.
@@ -255,13 +258,12 @@ func failureNote(from string) string {
 }
 
 // failedLocked tells each of to that a's turn stopped, and why. The notice
-// is delivered even at the hop limit (the recipient can then send nothing
-// further, so it cannot loop); another refusal (stopped chain, full
-// inbox...) is noted in a's transcript.
+// expects no reply, so a recipient whose turn stops too sends none back. A
+// refusal (stopped chain, full inbox...) is noted in a's transcript.
 func (m *Manager) failedLocked(a *agent, to []string, reason string) {
 	for _, dest := range to {
 		err := m.deliverLocked(Message{From: a.def.Key(), To: dest, Text: capRunes(reason, maxRelayRunes),
-			Chains: a.turnInfo.Chains, Hops: min(a.turnInfo.Hops+1, MaxHops), Failed: true})
+			Chains: a.turnInfo.Chains, Failed: true})
 		if err != nil {
 			a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: "aviso a " + dest + " não entregue: " + err.Error()})
 		}
@@ -270,8 +272,8 @@ func (m *Manager) failedLocked(a *agent, to []string, reason string) {
 
 // relayLocked sends the final text of a's finished delivery turn to each
 // sender that expected a reply and got none from a send_message, as a
-// message that expects no reply, one hop further. A refusal (hop limit,
-// stopped chain, full inbox...) is noted in a's transcript.
+// message that expects no reply. A refusal (stopped chain, full inbox...)
+// is noted in a's transcript.
 func (m *Manager) relayLocked(a *agent) {
 	text := strings.TrimSpace(a.finalText)
 	if text == "" {
@@ -283,7 +285,7 @@ func (m *Manager) relayLocked(a *agent) {
 	}
 	for _, to := range a.awaiting() {
 		err := m.deliverLocked(Message{From: a.def.Key(), To: to, Text: text,
-			Chains: a.turnInfo.Chains, Hops: a.turnInfo.Hops + 1})
+			Chains: a.turnInfo.Chains})
 		if err != nil {
 			a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: "resposta a " + to + " não entregue: " + err.Error()})
 		}

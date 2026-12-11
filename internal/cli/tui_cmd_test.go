@@ -396,8 +396,9 @@ func TestOpenScreen_AgentsComeFromEffectiveSource(t *testing.T) {
 	if code := e.run(); code != 0 {
 		t.Fatalf("code %d err %q", code, e.err)
 	}
-	if got, want := e.fake.Requests[0].System, "## Contexto do espaço metro\nCliente Metro.\n\nAnalise."; got != want {
-		t.Fatalf("system = %q, want %q", got, want)
+	// The collaboration rules (agenttools.Guidance) come first.
+	if got, want := e.fake.Requests[0].System, "\n\n## Contexto do espaço metro\nCliente Metro.\n\nAnalise."; !strings.HasSuffix(got, want) {
+		t.Fatalf("system = %q, want it to end with %q", got, want)
 	}
 	msgs := e.fake.Requests[1].Messages
 	last := msgs[len(msgs)-1]
@@ -569,7 +570,8 @@ func TestOpenScreen_SameShortNameInTwoSpacesRunIndependently(t *testing.T) {
 	if len(ha) != 2 || ha[0].Blocks[0].Text != "oi-a" || len(hb) != 2 || hb[0].Blocks[0].Text != "oi-b" {
 		t.Fatalf("histories mixed: a=%+v b=%+v", ha, hb)
 	}
-	if e.fake.Requests[0].System != "sou a" || e.fake.Requests[1].System != "sou b" {
+	// Each ends with its own instructions, after the collaboration rules.
+	if !strings.HasSuffix(e.fake.Requests[0].System, "\n\nsou a") || !strings.HasSuffix(e.fake.Requests[1].System, "\n\nsou b") {
 		t.Fatalf("systems %q %q", e.fake.Requests[0].System, e.fake.Requests[1].System)
 	}
 	if n := len(e.fake.Requests[1].Messages); n != 1 {

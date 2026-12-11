@@ -121,7 +121,7 @@ func TestAskSpaceRenameKeepsHeldAndWaiting(t *testing.T) {
 	if err := mgr.Refresh(); err != nil {
 		t.Fatal(err)
 	}
-	if err := mgr.Deliver(orchestrator.Message{From: "metro/b", To: "metro/a", Text: "retida", Hops: 1}); err != nil {
+	if err := mgr.Deliver(orchestrator.Message{From: "metro/b", To: "metro/a", Text: "retida"}); err != nil {
 		t.Fatal(err)
 	}
 	b := &busImpl{d: e.d, mgr: mgr}

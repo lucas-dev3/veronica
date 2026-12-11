@@ -22,10 +22,10 @@ type TurnInfo struct {
 	TurnID uint64
 	// FromUser is true when the turn was started by a message from the user.
 	FromUser bool
-	// Chains are the chains the turn belongs to.
+	// Chains are the chains the turn belongs to. Nothing counts how long a
+	// chain gets: an exchange ends by itself (a reply asks for none) and the
+	// user's Stop cuts the chain.
 	Chains []uint64
-	// Hops is the hop count of the chain; a user turn is 0.
-	Hops int
 }
 
 type turnKey struct{}

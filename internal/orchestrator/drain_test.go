@@ -14,10 +14,10 @@ import (
 func TestFinish_InboxBecomesOneTurnInArrivalOrder(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b", "x/c")
 	startBusy(t, m, b, "x/b")
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "primeira", Chains: []uint64{1}, Hops: 2}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "primeira", Chains: []uint64{1}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Deliver(Message{From: "x/c", To: "x/b", Text: "segunda", Chains: []uint64{2, 1}, Hops: 5}); err != nil {
+	if err := m.Deliver(Message{From: "x/c", To: "x/b", Text: "segunda", Chains: []uint64{2, 1}}); err != nil {
 		t.Fatal(err)
 	}
 	if inputs, _ := b.runsOf(t, "x/b"); len(inputs) != 1 {
@@ -33,8 +33,8 @@ func TestFinish_InboxBecomesOneTurnInArrivalOrder(t *testing.T) {
 		t.Fatalf("inbox after the drain = %+v", got)
 	}
 	ti := turns[1]
-	if ti.FromUser || ti.Hops != 5 || fmt.Sprint(ti.Chains) != "[1 2]" {
-		t.Fatalf("coalesced TurnInfo = %+v, want hops max 5 and chains union [1 2]", ti)
+	if ti.FromUser || fmt.Sprint(ti.Chains) != "[1 2]" {
+		t.Fatalf("coalesced TurnInfo = %+v, want chains union [1 2]", ti)
 	}
 	if ti.TurnID == turns[0].TurnID || ti.TurnID == 0 {
 		t.Fatalf("coalesced turn reuses TurnID %d", ti.TurnID)
@@ -52,7 +52,7 @@ func TestFinish_InboxWaitsForAFreeSlotBehindTheQueue(t *testing.T) {
 	if err := m.Submit("x/c", "fila"); err != nil { // x/c waits first
 		t.Fatal(err)
 	}
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "oi", Chains: []uint64{1}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "oi", Chains: []uint64{1}}); err != nil {
 		t.Fatal(err)
 	}
 	b.release(t, "x/b", fakeResult{})
@@ -72,7 +72,7 @@ func TestFinish_InboxWaitsForAFreeSlotBehindTheQueue(t *testing.T) {
 func TestSubmit_UserRefusedWhileInboxWaits(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{MaxConcurrent: 1}, "x/a", "x/b")
 	startBusy(t, m, b, "x/a")
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "oi", Chains: []uint64{1}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "oi", Chains: []uint64{1}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Submit("x/b", "do usuário"); !errors.Is(err, ErrBusy) {
@@ -104,7 +104,7 @@ func TestFinish_LockedTurnKeepsInboxForNextTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	// While the open is in flight a message arrives.
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "espera", Chains: []uint64{9}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "espera", Chains: []uint64{9}}); err != nil {
 		t.Fatal(err)
 	}
 	close(openGate)
@@ -117,7 +117,7 @@ func TestFinish_LockedTurnKeepsInboxForNextTurn(t *testing.T) {
 	}
 	// The lock is gone; the next delivery runs the kept message with it.
 	b.setOpenErr("x/b", nil)
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "outra", Chains: []uint64{9}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "outra", Chains: []uint64{9}}); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/b")
@@ -131,7 +131,7 @@ func TestFinish_LockedTurnKeepsInboxForNextTurn(t *testing.T) {
 func TestFinish_FailedDeliveryTurnIsRecordedAndSendsNothingBack(t *testing.T) {
 	store := newFakeRunStore()
 	m, b, _ := newPathManager(t, Options{RunStore: store}, "x/a", "x/b")
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "faça", Chains: []uint64{1}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "faça", Chains: []uint64{1}}); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/b")
@@ -157,7 +157,7 @@ func TestFinish_DeliveryLockedOnOpenIsRecordedAsFailed(t *testing.T) {
 	store := newFakeRunStore()
 	m, b, _ := newPathManager(t, Options{RunStore: store}, "x/a", "x/b")
 	b.setOpenErr("x/b", fmt.Errorf("trava: %w", session.ErrLocked))
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "faça", Chains: []uint64{1}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "faça", Chains: []uint64{1}}); err != nil {
 		t.Fatal(err)
 	}
 	waitState(t, m, "x/b", StateBusy)
@@ -173,7 +173,7 @@ func TestFinish_DeliveryLockedOnOpenIsRecordedAsFailed(t *testing.T) {
 func TestRefresh_KeepsAgentWithWaitingInbox(t *testing.T) {
 	m, b, defs := newPathManager(t, Options{MaxConcurrent: 1}, "x/a", "x/b")
 	startBusy(t, m, b, "x/a")
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "oi", Chains: []uint64{1}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "oi", Chains: []uint64{1}}); err != nil {
 		t.Fatal(err)
 	}
 	defs.setDefs(pathDefs("x/a")) // x/b's file disappears
@@ -196,10 +196,10 @@ func TestClose_DiscardsInboxesWithoutDelivering(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{MaxConcurrent: 1}, "x/a", "x/b")
 	startBusy(t, m, b, "x/a")
 	// x/a is running with a message in its inbox; x/b is queued with one.
-	if err := m.Deliver(Message{From: "x/b", To: "x/a", Text: "para a", Chains: []uint64{1}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/b", To: "x/a", Text: "para a", Chains: []uint64{1}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "para b", Chains: []uint64{1}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "para b", Chains: []uint64{1}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

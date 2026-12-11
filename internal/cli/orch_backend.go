@@ -203,7 +203,8 @@ type baseHandle struct {
 // runDef returns the definition the agent's turns run with and the
 // registry of its tools: the built-in tools and, when there is a Bus, the
 // agent tools its switches give it (agenttools.Tools), whose names are
-// appended to a copy of def.Tools so the executor accepts them; then its
+// appended to a copy of def.Tools so the executor accepts them, and the
+// collaboration rules (agenttools.Guidance) ahead of its instructions; then its
 // account's skills (withSkills) and the tools of the MCP servers it lists
 // (withMCP), with the notices for the user and the func that closes those
 // sessions. The agent file never gets those names.
@@ -238,6 +239,10 @@ func (h *baseHandle) localDef() (agentdef.Definition, *tools.Registry) {
 	all = append(all, agenttools.Tools(h.def, bus)...)
 	def := base
 	def.Tools = append(slices.Clone(h.def.Tools), agenttools.ExtraNames(h.def)...)
+	// Ahead of the instructions, so the agent's own text has the last word.
+	if g := agenttools.Guidance(h.def); g != "" {
+		def.Instructions = g + "\n\n" + def.Instructions
+	}
 	return withSkills(h.skillsHome, def, tools.NewRegistry(all...))
 }
 

@@ -20,10 +20,10 @@ func linesOfKind(m *Manager, path string, k LineKind) []Line {
 func TestDelivery_AddsAgentLinesToRecipientTranscript(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b", "x/c")
 	startBusy(t, m, b, "x/b")
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "primeira", Chains: []uint64{1}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "primeira", Chains: []uint64{1}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Deliver(Message{From: "x/c", To: "x/b", Text: "segunda", Chains: []uint64{2}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/c", To: "x/b", Text: "segunda", Chains: []uint64{2}}); err != nil {
 		t.Fatal(err)
 	}
 	b.release(t, "x/b", fakeResult{})
@@ -53,13 +53,13 @@ func TestDelivery_RunRecordCarriesOriginAndChain(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{RunStore: store}, "x/a", "x/b", "x/c")
 	// A user turn: no origin.
 	startBusy(t, m, b, "x/b")
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "um", Chains: []uint64{7}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "um", Chains: []uint64{7}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Deliver(Message{From: "x/c", To: "x/b", Text: "dois", Chains: []uint64{8, 7}, Hops: 2}); err != nil {
+	if err := m.Deliver(Message{From: "x/c", To: "x/b", Text: "dois", Chains: []uint64{8, 7}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "três", Chains: []uint64{7}, Hops: 1}); err != nil {
+	if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "três", Chains: []uint64{7}}); err != nil {
 		t.Fatal(err)
 	}
 	b.release(t, "x/b", fakeResult{})
@@ -70,7 +70,7 @@ func TestDelivery_RunRecordCarriesOriginAndChain(t *testing.T) {
 	store.waitAppends(t, 1)
 	// A single delivery from x/c.
 	waitState(t, m, "x/b", StateDone)
-	if err := m.Deliver(Message{From: "x/c", To: "x/b", Text: "quatro", Chains: []uint64{9}, Hops: 3}); err != nil {
+	if err := m.Deliver(Message{From: "x/c", To: "x/b", Text: "quatro", Chains: []uint64{9}}); err != nil {
 		t.Fatal(err)
 	}
 	b.waitStarted(t, "x/b")
@@ -103,7 +103,7 @@ func TestSummary_InboxCountsWaitingMessages(t *testing.T) {
 	m, b, _ := newPathManager(t, Options{}, "x/a", "x/b")
 	startBusy(t, m, b, "x/b")
 	for i := 0; i < 3; i++ {
-		if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "m", Chains: []uint64{1}, Hops: 1}); err != nil {
+		if err := m.Deliver(Message{From: "x/a", To: "x/b", Text: "m", Chains: []uint64{1}}); err != nil {
 			t.Fatal(err)
 		}
 	}
