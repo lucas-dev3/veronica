@@ -53,9 +53,10 @@ var requestIDNote = regexp.MustCompile(`Este é o pedido (\S+)\. `)
 // ParseDelivery reads back the input of a delivery turn (IsDelivery) as it
 // was saved in the history of the recipient: the messages composeDelivery
 // and composeSteer wrote, in order, without the notes for the model. It is
-// for showing the conversation to the user and nothing else: the parts are
-// found by their headers, so a message whose own text imitates a header
-// reads as more than one.
+// for showing the conversation to the user and nothing else. The parts are
+// found by their headers; composeMessage marks the lines of a message that
+// imitate one (guardBody), so a message reads as one part. A history saved
+// before that mark existed can still hold a message that reads as more.
 func ParseDelivery(text string) []Delivered {
 	var out []Delivered
 	for _, part := range splitDelivery(text) {

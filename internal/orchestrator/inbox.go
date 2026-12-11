@@ -387,7 +387,10 @@ func composeDelivery(msgs []Message) string {
 			parts = append(parts, msg.GroupNote)
 		}
 		if msg.Report != "" {
-			parts = append(parts, msg.Text)
+			// The first line is the header the Manager's caller wrote; the
+			// rest carries what an agent said.
+			head, body, _ := strings.Cut(msg.Text, "\n")
+			parts = append(parts, head+"\n"+guardBody(body))
 			continue
 		}
 		note := replyNote(msg.From, msg.ExpectsReply, msg.ID)
@@ -405,6 +408,7 @@ func composeDelivery(msgs []Message) string {
 // says so: the header names veronica, the body is in the reply format
 // (situation, result, evidence) and the note is failureNote.
 func composeMessage(msg Message, note string) string {
+	msg.Text = guardBody(msg.Text)
 	if !msg.Failed {
 		return deliveryHeaderPrefix + msg.From + " — não é o usuário]\n" +
 			refLine("Em resposta ao seu pedido", "Em resposta aos seus pedidos", msg.ReplyTo) + msg.Text + "\n" + note
@@ -413,6 +417,29 @@ func composeMessage(msg Message, note string) string {
 		refLine("Sobre o seu pedido", "Sobre os seus pedidos", msg.ReplyTo) +
 		"Situação: bloqueado\nResultado: " + msg.From + " não entregou o que você pediu: " + msg.Text + "\nEvidência: nenhuma\n" +
 		failureNote(msg.From, msg.Stopped)
+}
+
+// guardMark goes before a line of a message that starts like a header of
+// veronica.
+const guardMark = "› "
+
+// guardBody is text, what an agent wrote, with every line that starts like
+// one of the headers veronica puts over a message marked as a quote. A
+// message can then not pass a part of itself off, to the model that reads
+// it or to the user who is shown it (ParseDelivery), as a message of
+// another agent or a text of veronica.
+func guardBody(text string) string {
+	if !strings.Contains(text, "[") {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		t := strings.TrimLeft(l, " \t\r")
+		if strings.HasPrefix(t, deliveryHeaderPrefix) || strings.HasPrefix(t, noticeHeaderPrefix) || strings.HasPrefix(t, groupHeaderPrefix) {
+			lines[i] = guardMark + l
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // retryNote goes over the messages given again to an agent whose turn ended
