@@ -26,6 +26,7 @@ import (
 	"github.com/lucas-dev3/veronica/internal/agenttools"
 	"github.com/lucas-dev3/veronica/internal/claudecode"
 	"github.com/lucas-dev3/veronica/internal/config"
+	"github.com/lucas-dev3/veronica/internal/mailstore"
 	"github.com/lucas-dev3/veronica/internal/orchestrator"
 	"github.com/lucas-dev3/veronica/internal/providers"
 	"github.com/lucas-dev3/veronica/internal/runstore"
@@ -160,6 +161,17 @@ func screenManager(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveSour
 	// *runstore.Store inside the interface would not be nil.
 	if d.Config.RunsPath != "" {
 		mo.RunStore = runstore.Store{Path: d.Config.RunsPath}
+	}
+	// Only one veronica owns the mailbox file. A second one open at the same
+	// time (or a file that cannot be locked) keeps its mail in memory, as
+	// before: it must not read as left behind what the first still works on.
+	if d.Config.MailboxPath != "" {
+		store := mailstore.Store{Path: d.Config.MailboxPath}
+		if unlock, err := store.Lock(); err == nil {
+			mo.Mail = store
+			closeBackend := closeAudit
+			closeAudit = func() error { return errors.Join(closeBackend(), unlock()) }
+		}
 	}
 	mo.Mover = agentMover(bd)
 	mo.Questions = bd.Sessions

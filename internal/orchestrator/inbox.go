@@ -50,6 +50,9 @@ type Message struct {
 	// Retry marks a message given again to a turn because the one that got
 	// it first ended without a word. Set by the Manager only.
 	Retry bool
+	// Requeued marks a message a turn was working on when veronica closed,
+	// given to the agent again when it opened. Set by the Manager only.
+	Requeued bool
 	// GroupNote, on the first answer of a request sent to several agents,
 	// is the note that goes over those answers. Set by the Manager only.
 	GroupNote string
@@ -298,8 +301,11 @@ func deliveryTurn(msgs []Message) agenttools.TurnInfo {
 // turn input, so the attribution is kept in the session history too.
 func composeDelivery(msgs []Message) string {
 	parts := make([]string, 0, len(msgs)+1)
-	if slices.ContainsFunc(msgs, func(msg Message) bool { return msg.Retry }) {
+	switch {
+	case slices.ContainsFunc(msgs, func(msg Message) bool { return msg.Retry }):
 		parts = append(parts, retryNote)
+	case slices.ContainsFunc(msgs, func(msg Message) bool { return msg.Requeued }):
+		parts = append(parts, requeueNote)
 	}
 	for _, msg := range msgs {
 		if msg.GroupNote != "" {

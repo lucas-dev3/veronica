@@ -74,6 +74,10 @@ type Options struct {
 	RunStore RunStore
 	// Questions persists the pending questions. Nil keeps them in memory.
 	Questions QuestionStore
+	// Mail persists the messages between agents that wait or are being
+	// worked on, so an exchange survives closing veronica: the first
+	// Refresh puts them back. Nil keeps them in memory.
+	Mail MailStore
 	// ProviderLabel resolves the account an agent runs on into its id and
 	// display label. It is called under the Manager's mutex, so it must be
 	// a pure in-memory lookup (no I/O; the registry has its own mutex) and
@@ -183,6 +187,10 @@ type Manager struct {
 
 	groups   map[uint64]*group // requests sent to several agents, waiting for answers
 	groupSeq uint64            // last group id
+
+	mailKick     chan struct{} // tells mailWriter that something changed
+	mailRestored bool          // the saved mail was put back (or there was none)
+	mailErr      string        // why the mail could not be read or saved; cleared by a good save
 }
 
 // New returns a Manager. Call Refresh to load the agent definitions.
@@ -209,9 +217,15 @@ func New(o Options) *Manager {
 		cancel: cancel,
 		agents: map[string]*agent{},
 		subs:   map[int]chan struct{}{},
+
+		mailKick: make(chan struct{}, 1),
 	}
 	if o.RunStore != nil {
 		m.loadRuns()
+	}
+	if o.Mail != nil {
+		m.wg.Add(1)
+		go m.mailWriter()
 	}
 	return m
 }
@@ -327,6 +341,9 @@ func (m *Manager) StoreErr() string {
 	if m.appendErr != "" {
 		return m.appendErr
 	}
+	if m.mailErr != "" {
+		return m.mailErr
+	}
 	return m.loadErr
 }
 
@@ -380,6 +397,7 @@ func (m *Manager) Refresh() error {
 		}
 	}
 	saved := m.savedQuestions(defs) // read before m.mu: it is disk I/O
+	mail := m.loadMail()            // the same
 	seen := make(map[string]bool, len(defs))
 	var toClose []closer
 	m.mu.Lock()
@@ -412,7 +430,8 @@ func (m *Manager) Refresh() error {
 			stale = append(stale, key)
 		}
 	}
-	m.sweepGroupsLocked() // an agent that is gone owes no answer
+	m.restoreMailLocked(mail) // once, now that the agents are known
+	m.sweepGroupsLocked()     // an agent that is gone owes no answer
 	m.notifyLocked()
 	m.mu.Unlock()
 	closeAll(toClose)
@@ -1176,6 +1195,12 @@ func (m *Manager) Close(ctx context.Context) error {
 		m.mu.Unlock()
 		return nil
 	}
+	// What waits, and what the turns about to be cancelled were reading, is
+	// saved as it is now; the next run puts it back.
+	var mail []byte
+	if m.o.Mail != nil && m.mailRestored {
+		mail = m.mailSnapshotLocked()
+	}
 	m.closed = true
 	for _, a := range m.agents {
 		a.stopIdle()
@@ -1207,6 +1232,9 @@ func (m *Manager) Close(ctx context.Context) error {
 	case <-done:
 	case <-ctx.Done():
 		waitErr = ctx.Err()
+	}
+	if mail != nil {
+		m.saveMail(mail) // after the writer stopped: this is the last word
 	}
 
 	var runners, handles []closer
@@ -1893,6 +1921,10 @@ func (m *Manager) dequeueLocked(a *agent) {
 // notifyLocked signals every subscriber without blocking; a subscriber that
 // has not read the previous signal keeps just one.
 func (m *Manager) notifyLocked() {
+	select {
+	case m.mailKick <- struct{}{}:
+	default:
+	}
 	for _, ch := range m.subs {
 		select {
 		case ch <- struct{}{}:

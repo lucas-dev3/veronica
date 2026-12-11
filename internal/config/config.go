@@ -21,6 +21,7 @@ type Config struct {
 	SessionsDir   string
 	AuditPath     string
 	RunsPath      string
+	MailboxPath   string // messages between agents that wait or are being worked on
 	ProvidersPath string
 	SecretsPath   string // api keys of the accounts (secrets.yaml, 0600)
 	UsagePath     string // usage of every turn (jsonl, 0600)
@@ -95,6 +96,7 @@ func Load(getenv func(string) string) (Config, error) {
 		SessionsDir:   filepath.Join(base, "sessions"),
 		AuditPath:     filepath.Join(base, "audit.jsonl"),
 		RunsPath:      filepath.Join(base, "runs.jsonl"),
+		MailboxPath:   filepath.Join(base, "mailbox.json"),
 		ProvidersPath: filepath.Join(base, "providers.yaml"),
 		SecretsPath:   filepath.Join(base, "secrets.yaml"),
 		UsagePath:     filepath.Join(base, "usage.jsonl"),
