@@ -110,8 +110,11 @@ type agent struct {
 	turn       uint64 // id of the current turn; stale hooks are ignored
 	pending    string
 	hasPending bool
-	textRunes  int  // runes in the last line when it is an open LineText
-	textOpen   bool // the last line is LineText of the current turn and may grow
+	// pendingShown: the transcript already shows pending (it was written
+	// while a turn ran), so the turn that reads it adds no LineUser.
+	pendingShown bool
+	textRunes    int  // runes in the last line when it is an open LineText
+	textOpen     bool // the last line is LineText of the current turn and may grow
 
 	idle        *time.Timer   // closes runner after IdleAfter without a turn
 	idleClosing bool          // an idle runner is being closed outside the lock
@@ -774,22 +777,68 @@ func (m *Manager) Submit(path, input string) error {
 	if !ok {
 		return ErrUnknownAgent
 	}
-	// An agent that waits on the user takes the answer before its inbox.
-	if a.running || a.hasPending || len(a.inbox) > 0 && a.question == nil || a.releasing {
+	if a.releasing { // being moved or changed: its files are in use
 		return ErrBusy
 	}
-	if m.active < m.o.MaxConcurrent {
+	// The user is never left outside: a message for a working agent joins
+	// the turn or waits right behind it, ahead of what agents sent.
+	switch {
+	case a.running && a.userSteersLocked():
+		a.addLine(Line{At: m.o.Now(), Kind: LineUser, Text: input})
+		a.steerLocked(Message{Text: input})
+	case a.running:
+		a.addLine(Line{At: m.o.Now(), Kind: LineUser, Text: input})
+		a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: "mensagem na fila: o agente a lê assim que o turno atual terminar, antes das mensagens de outros agentes"})
+		a.pendLocked(input, true)
+	case a.hasPending: // already waits for a slot with a message: one turn reads both
+		a.pendLocked(input, false)
+		a.task = a.pending
+	case a.inboxQueued:
+		// It waits for a slot to read its inbox: the user's message takes
+		// that place in the queue, and the inbox is read after it.
+		a.inboxQueued = false
+		a.pendLocked(input, false)
+		a.task = input
+	case m.active < m.o.MaxConcurrent:
+		// Whatever waits in the inbox is read after this turn.
 		m.startLocked(a, input, m.userTurnLocked())
-	} else {
+	default:
 		a.state = StateWaiting
 		a.queuedAt = m.o.Now()
 		a.task = input
-		a.pending = input
-		a.hasPending = true
+		a.pendLocked(input, false)
 		m.queue = append(m.queue, a)
 	}
 	m.notifyLocked()
 	return nil
+}
+
+// pendLocked adds input to the message of the user that waits for a's next
+// turn. shown tells that the transcript already has it.
+func (a *agent) pendLocked(input string, shown bool) {
+	if a.hasPending {
+		a.pending += "\n\n" + input
+	} else {
+		a.pending, a.hasPending = input, true
+		a.pendingShown = true
+	}
+	a.pendingShown = a.pendingShown && shown
+}
+
+// queueUserLocked puts a, whose turn just ended with a message of the user
+// waiting, in the queue ahead of every agent that waits only for its inbox.
+func (m *Manager) queueUserLocked(a *agent) {
+	if !a.hasPending || a.running || m.closed {
+		return
+	}
+	a.state = StateWaiting
+	a.queuedAt = m.o.Now()
+	a.task = a.pending
+	i := 0
+	for i < len(m.queue) && m.queue[i].hasPending {
+		i++
+	}
+	m.queue = slices.Insert(m.queue, i, a)
 }
 
 // Stop cancels the running turn of the agent at path, or drops its waiting
@@ -835,6 +884,7 @@ func (m *Manager) Stop(path string) error {
 	a.steers = nil
 	switch {
 	case a.running:
+		a.pending, a.hasPending, a.pendingShown = "", false, false
 		a.cancel()
 	case a.hasPending:
 		m.dequeueLocked(a)
@@ -1170,7 +1220,8 @@ func (m *Manager) startLocked(a *agent, input string, ti agenttools.TurnInfo) {
 	a.stopIdle()
 	a.turn++
 	a.running = true
-	a.pending, a.hasPending = "", false
+	shown := a.pendingShown
+	a.pending, a.hasPending, a.pendingShown = "", false, false
 	a.state = StateWorking
 	a.task = input
 	a.started = now
@@ -1182,7 +1233,7 @@ func (m *Manager) startLocked(a *agent, input string, ti agenttools.TurnInfo) {
 	a.delivered, a.answered, a.finalText = nil, nil, ""
 	a.steers, a.joined, a.steerable, a.steerReady = nil, nil, false, make(chan struct{}, 1)
 	a.asked = nil
-	if ti.FromUser {
+	if ti.FromUser && !shown {
 		a.addLine(Line{At: a.started, Kind: LineUser, Text: input})
 	}
 	ctx, cancel := context.WithCancel(agenttools.WithTurn(m.root, ti))
@@ -1351,6 +1402,7 @@ func (m *Manager) finishLocked(ctx context.Context, a *agent, msgs []llm.Message
 	// Messages that arrived during the turn become one new turn, behind the
 	// queue. Not after a lock failure: it would retry at once and fail again;
 	// the next delivery (or Stop) deals with them.
+	m.queueUserLocked(a) // what the user wrote meanwhile goes first
 	if !errors.Is(err, session.ErrLocked) {
 		m.queueInboxLocked(a)
 	}

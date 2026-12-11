@@ -65,7 +65,15 @@ func (a *agent) steersLocked() bool {
 	return a.running && a.steerable && !a.turnInfo.FromUser && len(a.asked) == 0
 }
 
-// steerLocked puts msg, already checked, in the running turn of a.
+// userSteersLocked reports whether a message of the user joins the running
+// turn of a: only a turn the user started. A turn that works for another
+// agent goes on undisturbed, and the user's message is read right after it.
+func (a *agent) userSteersLocked() bool {
+	return a.running && a.steerable && a.turnInfo.FromUser && len(a.asked) == 0
+}
+
+// steerLocked puts msg, already checked, in the running turn of a. A message
+// with no sender is the user's.
 func (a *agent) steerLocked(msg Message) {
 	a.steers = append(a.steers, msg)
 	select {
@@ -85,6 +93,10 @@ func (a *agent) takeSteersLocked(now time.Time) []string {
 	chains := append([]uint64(nil), a.turnInfo.Chains...) // the turn's context holds the old slice
 	senders := strings.Split(a.origin, ", ")
 	for _, msg := range a.steers {
+		if msg.From == "" { // the user's: shown when written, and read as written
+			out = append(out, msg.Text)
+			continue
+		}
 		a.delivered = append(a.delivered, msg)
 		a.addLine(Line{At: now, Kind: LineAgent, From: msg.From, Text: msg.Text})
 		for _, c := range msg.Chains {
@@ -104,13 +116,29 @@ func (a *agent) takeSteersLocked(now time.Time) []string {
 	return out
 }
 
-// unsteerLocked returns the steers the turn of a never took to the front of
-// its inbox: they arrived before whatever is there.
+// unsteerLocked returns the steers the turn of a never took: those of agents
+// to the front of its inbox (they arrived before whatever is there), those
+// of the user to the message that waits for its next turn.
 func (a *agent) unsteerLocked() {
-	if len(a.steers) > 0 {
-		a.inbox = append(a.steers, a.inbox...)
-		a.steers = nil
+	var back []Message
+	var user []string
+	for _, msg := range a.steers {
+		if msg.From == "" {
+			user = append(user, msg.Text)
+		} else {
+			back = append(back, msg)
+		}
 	}
+	if len(user) > 0 { // written before whatever waits by now, and already shown
+		later, had, shown := a.pending, a.hasPending, a.pendingShown
+		a.pending, a.hasPending = strings.Join(user, "\n\n"), true
+		a.pendingShown = !had || shown
+		if had {
+			a.pending += "\n\n" + later
+		}
+	}
+	a.inbox = append(back, a.inbox...)
+	a.steers = nil
 	a.steerable = false
 }
 
