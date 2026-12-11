@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -116,9 +117,19 @@ type Options struct {
 	NewID  func() string    // nil: a random id
 }
 
+// stored is a task as task.json keeps it: what is shown, and the inputs
+// that wait for a turn, so a task that waited when veronica closed still
+// has what it was asked when veronica opens again.
+type stored struct {
+	Task
+	Queue []string `json:",omitempty"`
+}
+
 type task struct {
 	Task
-	queue   []string // inputs that wait for a turn
+	queue   []string // inputs that wait for a turn; saved with the task
+	lostIn  int      // follow-ups dropped because the turn ahead of them was interrupted
+	requeue bool     // waited when veronica closed: Recover starts it
 	busy    bool     // a turn runs
 	stopped bool     // the user stopped the turn that runs
 	cancel  context.CancelFunc
@@ -143,8 +154,10 @@ type Service struct {
 	subSeq int
 }
 
-// New opens the tasks kept in o.Dir. A task that was working when veronica
-// closed is marked interrupted; Recover tells its agent's chat.
+// New opens the tasks kept in o.Dir. A task whose turn ran when veronica
+// closed is marked interrupted, and Recover tells its agent's chat. One
+// that only waited for a turn lost nothing: it waits again, and Recover
+// starts it.
 func New(o Options) *Service {
 	if o.Now == nil {
 		o.Now = time.Now
@@ -176,12 +189,12 @@ func (s *Service) load() {
 		if err != nil {
 			continue // a folder without a task: nothing to show
 		}
-		t := &task{}
-		if err := json.Unmarshal(data, &t.Task); err != nil || t.ID != e.Name() || t.Agent == "" {
+		var st stored
+		if err := json.Unmarshal(data, &st); err != nil || st.ID != e.Name() || st.Agent == "" {
 			s.problems = append(s.problems, fmt.Sprintf("tarefa %s ilegível", e.Name()))
 			continue
 		}
-		all = append(all, t)
+		all = append(all, &task{Task: st.Task, queue: st.Queue})
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].Created.Before(all[j].Created) })
 	s.mu.Lock()
@@ -192,26 +205,88 @@ func (s *Service) load() {
 	}
 	for _, t := range all {
 		if !t.Working() {
+			if len(t.queue) > 0 { // nothing waits in a task at rest
+				t.queue = nil
+				s.save(t)
+			}
 			continue
 		}
+		if t.State == StateQueued {
+			if len(t.queue) == 0 {
+				t.queue = briefOnly(t.Task) // saved before the queue was kept
+			}
+			if len(t.queue) > 0 {
+				// No turn ran: what it was asked is whole, and it runs.
+				t.requeue = true
+				s.note(t, "voltou para a fila: a Veronica fechou antes de o turno começar")
+				s.save(t)
+				continue
+			}
+		}
+		// The follow-ups behind an interrupted turn assumed its work.
+		t.lostIn, t.queue = len(t.queue), nil
 		t.State, t.Outcome, t.Started = StateIdle, OutcomeInterrupted, time.Time{}
-		s.note(t, "interrompida: a Veronica fechou enquanto a tarefa trabalhava")
+		text := "interrompida: a Veronica fechou enquanto a tarefa trabalhava"
+		if t.lostIn > 0 {
+			text += fmt.Sprintf("; %d complemento(s) que esperavam não foram entregues", t.lostIn)
+		}
+		s.note(t, text)
 		s.save(t)
 		s.lost = append(s.lost, t)
 	}
 }
 
-// Recover tells the chats about the tasks that were working when veronica
-// closed. Called once the Runner knows the agents.
+// briefOf is the brief t was started with.
+func briefOf(t Task) string {
+	for _, e := range t.Entries {
+		if e.Kind == KindBrief {
+			return e.Text
+		}
+	}
+	return ""
+}
+
+// briefOnly is the queue of a task that waited for its first turn and was
+// saved without one: its brief, when that is all the task has.
+func briefOnly(t Task) []string {
+	if len(t.Entries) != 1 || t.Entries[0].Kind != KindBrief {
+		return nil
+	}
+	return []string{briefInput(t.Title, t.Entries[0].Text)}
+}
+
+// Recover tells the chats about the tasks whose turn ran when veronica
+// closed, and starts the ones that only waited. Called once the Runner
+// knows the agents.
 func (s *Service) Recover() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var agents []string
+	for _, id := range s.order {
+		if t := s.tasks[id]; t.requeue {
+			t.requeue = false
+			if !slices.Contains(agents, t.Agent) {
+				agents = append(agents, t.Agent)
+			}
+		}
+	}
+	// The waiting ones count as working in the reports of the others.
 	for _, t := range s.lost {
 		if s.tasks[t.ID] == t && t.Outcome == OutcomeInterrupted {
-			s.report(t, "")
+			lost := ""
+			if t.lostIn > 0 {
+				lost = fmt.Sprintf("%d complemento(s) que você mandou com message_task esperavam atrás desse turno e não foram entregues: reenvie o que ainda valer.", t.lostIn)
+			}
+			s.report(t, lost)
 		}
 	}
 	s.lost = nil
+	for _, a := range agents {
+		s.pump(a)
+	}
+	if len(agents) > 0 {
+		s.changed()
+	}
 }
 
 // Problems are what went wrong reading or writing the tasks.
@@ -364,7 +439,13 @@ func (s *Service) Message(agent, id, text string) (Started, error) {
 	if len(t.queue) >= maxFollowUps {
 		return Started{}, fmt.Errorf("a tarefa já tem %d complementos esperando; aguarde um relatório", len(t.queue))
 	}
-	t.queue = append(t.queue, followUpInput(text))
+	input := followUpInput(text)
+	if t.Outcome == OutcomeInterrupted && !t.busy && len(t.queue) == 0 {
+		// The interrupted turn may not be in the task's conversation: the
+		// follow-up carries what the task was asked.
+		input = resumeInput(t.Title, briefOf(t.Task), text)
+	}
+	t.queue = append(t.queue, input)
 	t.Entries = append(t.Entries, Entry{At: s.o.Now(), Kind: KindFollowUp, Text: text})
 	if !t.busy {
 		t.State = StateQueued
@@ -572,7 +653,7 @@ func (s *Service) note(t *task, text string) {
 // save writes t; a failure is a problem the screen shows.
 func (s *Service) save(t *task) {
 	t.Updated = s.o.Now()
-	data, err := json.MarshalIndent(t.Task, "", "  ")
+	data, err := json.MarshalIndent(stored{Task: t.Task, Queue: t.queue}, "", "  ")
 	if err == nil {
 		err = safefile.WriteAtomic(filepath.Join(s.o.Dir, t.ID, "task.json"), data, ".task-")
 	}
