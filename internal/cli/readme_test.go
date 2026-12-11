@@ -206,7 +206,7 @@ func TestReadme_AgentMessagingSection(t *testing.T) {
 	sec, _, _ = strings.Cut(sec, "\n## ")
 	for _, want := range []string{
 		"`send_message`", "`list_agents`",
-		"caixa de entrada", "as mensagens que estão esperando se perdem quando a Veronica fecha",
+		"caixa de entrada", "a troca continua quando você abre a Veronica de novo", "é entregue a ele mais uma vez", "só a primeira usa o arquivo",
 		"20 mensagens", "8000 caracteres",
 		"não conta as mensagens de uma cadeia", "Cada mensagem sua abre uma cadeia nova",
 		"`Stop`", "corta a cadeia inteira",
