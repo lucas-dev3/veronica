@@ -96,7 +96,7 @@ func TestStop_CutsTheChainInOtherAgentsButNotDisjointOnes(t *testing.T) {
 	waitFor(t, "x/a to be interrupted", func() bool { return lastLineText(m, "x/a") == "interrompido" })
 	b.waitStarted(t, "x/b")
 	inB, tB := b.runsOf(t, "x/b")
-	if len(inB) != 2 || inB[1] != "[mensagem do agente x/d — não é o usuário]\nb-fica\n"+replyNote("x/d", false) {
+	if len(inB) != 2 || inB[1] != "[mensagem do agente x/d — não é o usuário]\nb-fica\n"+noticeNote("x/d") {
 		t.Fatalf("x/b inputs = %q, want the cut turn then only the disjoint message", inB)
 	}
 	if fmt.Sprint(tB[1].Chains) != "[999]" {

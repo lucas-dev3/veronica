@@ -486,6 +486,8 @@ func agentToolSummary(name, input string) (string, bool) {
 		return "enviou uma mensagem a " + to, true
 	case "list_agents":
 		return "consultou a lista de agentes", true
+	case "no_update":
+		return "nada de novo para você: terminou sem responder", true
 	case "create_agent":
 		if in.Name == "" {
 			return "criou um agente", true

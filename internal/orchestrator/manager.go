@@ -1300,6 +1300,7 @@ func (m *Manager) startLocked(a *agent, input string, ti agenttools.TurnInfo) {
 	a.startTurn(now)
 	a.origin = ""
 	a.delivered, a.answered, a.answeredIDs, a.finalText, a.wrote = nil, nil, nil, "", false
+	a.quiet = false
 	a.sent = nil
 	a.steers, a.joined, a.steerable, a.steerReady = nil, nil, false, make(chan struct{}, 1)
 	a.asked = nil
@@ -1447,7 +1448,12 @@ func (m *Manager) finishLocked(ctx context.Context, a *agent, msgs []llm.Message
 			m.askingLocked(a, asked)
 			break
 		}
-		if !wroteText(msgs) && m.retryEmptyLocked(a) {
+		if a.quiet {
+			// Nothing for the user (quiet.go): no finished run, no "done",
+			// and no second try for a turn without text.
+			a.state, a.task, record = StateIdle, "", false
+			a.addLine(Line{At: now, Kind: LineInfo, Text: "nada de novo para você: o turno terminou em silêncio"})
+		} else if !wroteText(msgs) && m.retryEmptyLocked(a) {
 			break // nobody is told yet: the second try answers
 		}
 		m.relayLocked(a)
@@ -1882,6 +1888,9 @@ func (m *Manager) hooks(a *agent, turn uint64) runtime.Hooks {
 		OnText: func(s string) {
 			with(func(now time.Time) {
 				a.live.LastSignal, a.live.Sent = now, true
+				if a.quiet {
+					return // said after "nothing new": not shown (quiet.go)
+				}
 				a.addText(now, s)
 				a.wrote = a.wrote || strings.TrimSpace(s) != ""
 				if len(a.finalText) < 4*maxRelayRunes {
