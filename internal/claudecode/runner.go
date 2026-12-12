@@ -651,6 +651,8 @@ func (r *Runner) turn(ctx context.Context, p *proc, def agentdef.Definition, inp
 	running := map[string]bool{}  // top-level tool calls without a result
 	unread := map[string]string{} // uuid → text of the steers claude did not read yet
 	var carried llm.Usage         // spent by results that did not end the turn
+	var limited time.Time         // when the window that refused this turn comes back; zero: none refused
+	var refused bool              // a rate_limit_event of this turn said the limit ran out
 	steer := func() error {
 		if !p.replays || h.Steer == nil || cancelled || len(running) == 0 {
 			return nil
@@ -734,13 +736,28 @@ func (r *Runner) turn(ctx context.Context, p *proc, def agentdef.Definition, inp
 				spent.ContextWindow = contextWindow(tu.Windows, first(r.o.Model, def.Model))
 				ferr := flush(spent)
 				if res.IsError {
-					return produced, joinSave(fmt.Errorf("claudecode: the turn ended with an error (%s)", safeWord(ev.Subtype)), ferr)
+					terr := fmt.Errorf("claudecode: the turn ended with an error (%s)", safeWord(ev.Subtype))
+					if refused {
+						// The usage limit of the account ran out: the turn
+						// can run again when it comes back.
+						terr = &llm.LimitError{Err: terr, ResetsAt: limited, Usage: true}
+					}
+					return produced, joinSave(terr, ferr)
 				}
 				return produced, ferr
 			case "rate_limit_event":
-				if r.o.OnLimits != nil {
-					if l, ok := parseLimits(ev.RateLimitInfo, r.now()); ok {
+				if l, ok := parseLimits(ev.RateLimitInfo, r.now()); ok {
+					if r.o.OnLimits != nil {
 						r.o.OnLimits(l)
+					}
+					refused, limited = false, time.Time{} // the newest event tells
+					for _, w := range []*usage.Window{l.FiveHour, l.SevenDay} {
+						if w != nil && (w.Status == "rejected" || w.Utilization >= 1) {
+							refused = true
+							if w.ResetsAt.After(limited) {
+								limited = w.ResetsAt // both must be back
+							}
+						}
 					}
 				}
 			default:

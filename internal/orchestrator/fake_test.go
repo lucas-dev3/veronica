@@ -26,6 +26,7 @@ type fakeResult struct {
 // fakeBackend is a scripted Backend. Each Run blocks until the test releases
 // it with release(name, ...) or its context is cancelled.
 type fakeBackend struct {
+	emptyPass  bool            // a turn with no text runs once more for its answer (answerEmpty); set before the first turn
 	steers     map[string]bool // agents whose runner takes messages mid-turn (guarded by mu)
 	mu         sync.Mutex
 	openCalls  map[string]int
@@ -317,6 +318,10 @@ func (r *fakeRunner) Steers() bool {
 	return r.b.steers[r.name]
 }
 
+// skipEmptyAnswer keeps the turns of the tests as they are released: a
+// turn with no text ends there, unless the test asks for the second pass.
+func (b *fakeBackend) skipEmptyAnswer() bool { return !b.emptyPass }
+
 func (r *fakeRunner) Run(ctx context.Context, def agentdef.Definition, history []llm.Message, input string, h runtime.Hooks) ([]llm.Message, error) {
 	b := r.b
 	g := b.gate(def.Key())
@@ -343,10 +348,11 @@ func (r *fakeRunner) Run(ctx context.Context, def agentdef.Definition, history [
 		if res.do != nil {
 			res.do(h)
 		}
-		// A delivery turn released with nothing at all still says a word, as
-		// a model does: a turn with no text is given its messages again
-		// (retryEmptyLocked). silent asks for the turn with no text.
-		if !ti.FromUser && res.do == nil && res.err == nil && res.panic == nil && !res.silent && h.OnText != nil {
+		// A turn released with nothing at all still says a word, as a model
+		// does: a turn with no text is given its messages again
+		// (retryEmptyLocked) or runs once more (answerEmpty). silent asks
+		// for the turn with no text.
+		if res.do == nil && res.err == nil && res.panic == nil && !res.silent && h.OnText != nil {
 			h.OnText("ok")
 		}
 		if res.panic != nil {

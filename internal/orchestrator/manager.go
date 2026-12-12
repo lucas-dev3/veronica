@@ -70,6 +70,9 @@ type Options struct {
 	IdleAfter     time.Duration // 0 → 2m (idle runner shutdown)
 	BufferLines   int           // 0 → 2000
 	Now           func() time.Time
+	// After is time.After, for the waits of a turn (limithold.go); nil
+	// means time.After.
+	After func(time.Duration) <-chan time.Time
 	// DescribeErr turns a failure (of a turn or of opening the agent) into
 	// the text shown to the user; it may span lines. Nil → err.Error().
 	DescribeErr func(error) string
@@ -220,6 +223,9 @@ func New(o Options) *Manager {
 	}
 	if o.Now == nil {
 		o.Now = time.Now
+	}
+	if o.After == nil {
+		o.After = time.After
 	}
 	if o.DescribeErr == nil {
 		o.DescribeErr = func(err error) string { return err.Error() }
@@ -1446,16 +1452,43 @@ func (m *Manager) turnBody(ctx context.Context, a *agent, turn uint64, input str
 	}
 	m.mu.Unlock()
 	msgs, err := r.Run(ctx, def, hist, input, hk)
-	tb, ok := m.o.Backend.(ThreadBackend)
-	if err != nil || !ok {
+	again := func(history []llm.Message, note string) ([]llm.Message, error) {
+		return r.Run(ctx, def, history, note, hk)
+	}
+	// A provider that refuses for now is waited for, and the turn goes on
+	// (limithold.go). The runner that failed is not used again.
+	fresh := func(history []llm.Message, note string) ([]llm.Message, error) {
+		m.mu.Lock()
+		old := a.runner
+		a.runner = nil
+		m.mu.Unlock()
+		if old != nil {
+			closeAll([]closer{old})
+		}
+		nr, err := h.NewRunner(ctx)
+		if err != nil {
+			return nil, err
+		}
+		m.mu.Lock()
+		a.runner, a.runnerGen = nr, gen
+		m.mu.Unlock()
+		r = nr
+		return r.Run(ctx, def, history, note, hk)
+	}
+	if msgs, err = m.waitLimit(ctx, a, turn, input, msgs, err, fresh); err != nil {
 		return msgs, err
 	}
-	// The turn ended well: is the request done? (finishcheck.go)
-	return m.finishChecks(ctx, a, turn, input, msgs,
-		func(history []llm.Message, note string) ([]llm.Message, error) {
-			return r.Run(ctx, def, history, note, hk)
-		},
-		askFinish(tb, def))
+	// The turn ended well. With no text for the user, it answers first
+	// (emptyturn.go).
+	if msgs, err = m.answerEmpty(a, turn, msgs, again); err != nil {
+		return msgs, err
+	}
+	tb, ok := m.o.Backend.(ThreadBackend)
+	if !ok {
+		return msgs, nil
+	}
+	// Is the request done? (finishcheck.go)
+	return m.finishChecks(ctx, a, turn, input, msgs, again, askFinish(tb, def))
 }
 
 // finish records the outcome of a turn, frees its slot and starts the next

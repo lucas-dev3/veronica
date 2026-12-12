@@ -10,7 +10,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	sdk "github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
@@ -313,9 +315,27 @@ func (p *provider) wrapErr(ctx context.Context, err error) error {
 	}
 	var ae *sdk.Error
 	if errors.As(err, &ae) {
-		return errors.New(p.scrub(describeAPIError(ae)))
+		out := errors.New(p.scrub(describeAPIError(ae)))
+		// Too many requests, or overloaded: the same call works later.
+		if ae.StatusCode == http.StatusTooManyRequests || ae.StatusCode == 529 {
+			return &llm.LimitError{Err: out, ResetsAt: retryAfter(ae.Response, time.Now())}
+		}
+		return out
 	}
 	return errors.New(p.scrub("anthropic: " + err.Error()))
+}
+
+// retryAfter reads when the API said to call again (the retry-after
+// header, in seconds); zero when it did not say or said more than a day.
+func retryAfter(res *http.Response, now time.Time) time.Time {
+	if res == nil {
+		return time.Time{}
+	}
+	secs, err := strconv.Atoi(strings.TrimSpace(res.Header.Get("retry-after")))
+	if err != nil || secs <= 0 || secs > 86400 {
+		return time.Time{}
+	}
+	return now.Add(time.Duration(secs) * time.Second)
 }
 
 func describeAPIError(ae *sdk.Error) string {

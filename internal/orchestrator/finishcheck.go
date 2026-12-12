@@ -183,26 +183,31 @@ func (m *Manager) finishChecks(ctx context.Context, a *agent, turn uint64, reque
 		if !ok || strings.TrimSpace(answer) == "" {
 			return msgs, nil // an empty turn has its own second try (retryEmptyLocked)
 		}
-		cctx, cancel := context.WithTimeout(ctx, finishCheckTimeout)
-		out, err := ask(cctx, finishCheck{request: request, answer: answer, steps: stepsOf(msgs)}.input())
-		cancel()
-		if ctx.Err() != nil {
-			return msgs, ctx.Err() // stopped while it was checked
-		}
-		if err != nil {
-			m.noteTurn(a, turn, "conferência de término não rodou: "+capRunes(err.Error(), 200))
-			return msgs, nil
-		}
-		verdict, missing := parseVerdict(out)
-		if verdict != verdictContinue {
-			return msgs, nil
+		// A step announced or offered and not done needs no model to be
+		// seen (nextstep.go); anything else is for the checking model.
+		note, line := nextStepNote(n), fmt.Sprintf("continuação automática: continua %d de %d (anunciou o próximo passo e parou)", n, MaxFinishContinues)
+		if !stoppedBeforeNextStep(answer) {
+			cctx, cancel := context.WithTimeout(ctx, finishCheckTimeout)
+			out, err := ask(cctx, finishCheck{request: request, answer: answer, steps: stepsOf(msgs)}.input())
+			cancel()
+			if ctx.Err() != nil {
+				return msgs, ctx.Err() // stopped while it was checked
+			}
+			if err != nil {
+				m.noteTurn(a, turn, "conferência de término não rodou: "+capRunes(err.Error(), 200))
+				return msgs, nil
+			}
+			verdict, missing := parseVerdict(out)
+			if verdict != verdictContinue {
+				return msgs, nil
+			}
+			note, line = continueNote(missing, n), fmt.Sprintf("conferência de término: continua %d de %d. Falta: %s", n, MaxFinishContinues, missing)
 		}
 		m.mu.Lock()
 		still := a.running && a.turn == turn
 		if still {
 			a.finalText, a.wrote = "", false // the answer is the one of the pass that follows
-			a.addLine(Line{At: m.o.Now(), Kind: LineInfo,
-				Text: fmt.Sprintf("conferência de término: continua %d de %d. Falta: %s", n, MaxFinishContinues, missing)})
+			a.addLine(Line{At: m.o.Now(), Kind: LineInfo, Text: line})
 			m.notifyLocked()
 		}
 		hist := append(append([]llm.Message(nil), a.history...), msgs...)
@@ -210,7 +215,7 @@ func (m *Manager) finishChecks(ctx context.Context, a *agent, turn uint64, reque
 		if !still {
 			return msgs, nil
 		}
-		more, err := run(hist, continueNote(missing, n))
+		more, err := run(hist, note)
 		msgs = append(msgs, more...)
 		if err != nil {
 			return msgs, err
@@ -218,14 +223,14 @@ func (m *Manager) finishChecks(ctx context.Context, a *agent, turn uint64, reque
 		pass = more
 		if len(stepsOf(more)) == 0 {
 			if idle++; idle >= maxIdleContinues {
-				m.noteTurn(a, turn, "conferência de término: parou depois de duas continuações sem nenhum passo")
+				m.noteTurn(a, turn, "continuação automática: parou depois de duas continuações sem nenhum passo")
 				return msgs, nil
 			}
 		} else {
 			idle = 0
 		}
 	}
-	m.noteTurn(a, turn, fmt.Sprintf("conferência de término: limite de %d continuações atingido", MaxFinishContinues))
+	m.noteTurn(a, turn, fmt.Sprintf("continuação automática: limite de %d continuações atingido", MaxFinishContinues))
 	return msgs, nil
 }
 
