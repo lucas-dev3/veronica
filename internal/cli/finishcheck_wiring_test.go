@@ -51,7 +51,7 @@ func TestWiring_FinishCheckMakesTheAgentGoOn(t *testing.T) {
 		}
 		check := p.reqs("")
 		if len(check) == 0 || len(check[0].Tools) != 0 || !strings.Contains(check[0].System, "Você confere se um agente de IA concluiu o pedido") ||
-			!strings.Contains(lastUserText(check[0]), "PEDIDO:\nrevise os 10 itens") {
+			!strings.Contains(lastUserText(check[0]), "<<<INÍCIO PEDIDO>>>\nrevise os 10 itens\n<<<FIM PEDIDO>>>") {
 			t.Fatalf("the check request: %+v", check)
 		}
 	}
