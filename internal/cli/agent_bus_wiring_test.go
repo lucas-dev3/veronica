@@ -84,7 +84,12 @@ func lastUserText(req llm.Request) string {
 // the screen's Manager over them, with the agent bus wired.
 func wiredEnv(t *testing.T, script func(marker string, n int) llm.Message) (*env, *orchestrator.Manager, *agentScriptProvider) {
 	t.Helper()
-	e := newEnv(t)
+	return wiredEnvIn(t, newEnv(t), script)
+}
+
+// wiredEnvIn is wiredEnv over e, already made (and its environment set).
+func wiredEnvIn(t *testing.T, e *env, script func(marker string, n int) llm.Message) (*env, *orchestrator.Manager, *agentScriptProvider) {
+	t.Helper()
 	p := &agentScriptProvider{script: script}
 	e.d.NewProvider = func(string) llm.Provider { return p }
 	e.d.NewIsolatedProvider = e.d.NewProvider

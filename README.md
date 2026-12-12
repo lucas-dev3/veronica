@@ -186,6 +186,20 @@ Limites honestos:
 - Sprint, Jira, repositório e "arquivos relevantes" da imagem de referência não existem na Veronica e não aparecem.
 - A tela da conversa só foi exercitada com dados de teste (agentes falsos e renderizações sem modelo), nunca com o modelo real.
 
+## Conferência de término
+
+Um turno que termina sem erro nem sempre é um pedido concluído: o agente pode ter feito 3 de 10 itens, ou escrito "vou verificar agora" e parado. Por isso, antes de o turno contar como terminado, a Veronica faz uma conferência: uma chamada a mais ao modelo do próprio agente, sem nenhuma ferramenta e sem as instruções dele, que lê o pedido, as ferramentas que o agente usou e a resposta final, e classifica em uma palavra: feito, continuar, depende do usuário, bloqueado ou aguardando. Na dúvida, ou se a chamada falhar ou responder outra coisa, vale "feito".
+
+Quando o veredito é continuar, o agente recebe um aviso com o que falta e trabalha de novo, no mesmo turno: o chat mostra "conferência de término: continua 1 de 8. Falta: …", o painel segue mostrando o agente trabalhando, e o turno é um só no histórico. Se foi outro agente que pediu, ele recebe só a resposta da última passada. `Stop` interrompe também uma continuação.
+
+Quando a conferência roda: em turno seu e em turno que atende ao pedido de outro agente (um que espera resposta). Não roda quando o turno já diz o que vem depois: fez uma pergunta a você (`ask_user`), terminou em silêncio (`no_update`), deixou pedido com outro agente ou tarefa aberta (a resposta fica em espera), leu só avisos ou relatórios, ou terminou sem texto.
+
+Limites da própria conferência: no máximo 8 continuações por turno, e ela para depois de duas continuações seguidas sem nenhuma chamada de ferramenta (o agente não está saindo do lugar).
+
+Como desligar: `confere_termino: false` no arquivo do agente desliga só para ele (não há campo no formulário); a variável de ambiente `VERONICA_NO_FINISH_CHECK=1` desliga para todos.
+
+Custo e limites: cada turno conferido faz uma chamada a mais ao modelo, que soma alguns segundos ao fim do turno (num teste com uma pergunta de uma palavra, o turno inteiro levou cerca de 7 segundos) e consome tokens da conta do agente; esse consumo não entra nos totais de uso que o painel mostra para o agente. A conferência usa o mesmo modelo do agente, não um mais barato. O veredito é a opinião de um modelo: pode mandar continuar um trabalho que estava bom, ou dar por feito um que não estava. Continuar sozinho quando o agente só anuncia o próximo passo num texto curto, sem conferência, não existe; hoje isso passa pela conferência.
+
 ## Perguntas de múltipla escolha
 
 Quando precisa de uma decisão sua, o agente pode perguntar com opções (ferramenta `ask_user`), em qualquer provedor. São até 4 perguntas, cada uma com 2 a 4 opções, de escolha única ou múltipla, e sempre com **Outra resposta…**.
