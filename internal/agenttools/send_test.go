@@ -419,3 +419,19 @@ func TestSendMessage_SaidNote(t *testing.T) {
 		t.Fatalf("no quotation: %q", got)
 	}
 }
+
+// AW-11: the result of a send says why the agent does not read the message
+// now and how many are ahead of it.
+func TestSendMessage_SaysTheQueueAndTheQuestion(t *testing.T) {
+	fb := &fakeBus{sendRes: SendResult{To: "time/qa", State: SendBehindQuestion, Ahead: 2}}
+	out, err := newSendTool(fb).Run(context.Background(), sendInput(t, map[string]any{"to": "time/qa", "text": "oi", "expectsReply": false}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "time/qa fez uma pergunta ao usuário e espera a resposta: a mensagem fica na fila e só será lida depois que o usuário responder (há 2 mensagens na fila dele antes desta)"; out != want {
+		t.Fatalf("out = %q", out)
+	}
+	if ahead(SendResult{Ahead: 1}) != " (há 1 mensagem na fila dele antes desta)" || ahead(SendResult{}) != "" {
+		t.Fatal("ahead")
+	}
+}

@@ -160,13 +160,15 @@ func (t sendMessage) Run(ctx context.Context, input json.RawMessage) (string, er
 		case SendSteered:
 			return "mensagem entregue a " + dest + ", que está trabalhando: ela entra no turno em andamento e é lida no próximo passo dele" + id, nil
 		case SendBehindUser:
-			return dest + " está ocupado com um pedido do usuário: a mensagem fica na fila e só será lida quando esse turno terminar" + id, nil
+			return dest + " está ocupado com um pedido do usuário: a mensagem fica na fila e só será lida quando esse turno terminar" + ahead(res) + id, nil
 		case SendBehind:
-			return dest + " está ocupado: a mensagem fica na fila e será lida num turno próprio, depois do atual" + id, nil
+			return dest + " está ocupado: a mensagem fica na fila e será lida num turno próprio, depois do atual" + ahead(res) + id, nil
+		case SendBehindQuestion:
+			return dest + " fez uma pergunta ao usuário e espera a resposta: a mensagem fica na fila e só será lida depois que o usuário responder" + ahead(res) + id, nil
 		case SendHeld:
 			return "resposta guardada para " + dest + ": ela chega junto com as respostas dos outros agentes do mesmo pedido", nil
 		}
-		return "mensagem enfileirada para " + dest + id, nil
+		return "mensagem enfileirada para " + dest + ahead(res) + id, nil
 	}
 	sent, err := t.bus.SendAll(ctx, t.self.Key(), to, in.Text, expectsReply, turnOrZero(ctx))
 	if err != nil {
@@ -190,6 +192,8 @@ func (t sendMessage) Run(ctx context.Context, input json.RawMessage) (string, er
 			notes = append(notes, dest+" está ocupado com um pedido do usuário e só lê a mensagem quando esse turno terminar")
 		case SendBehind:
 			notes = append(notes, dest+" está ocupado e lê a mensagem quando o turno atual dele terminar")
+		case SendBehindQuestion:
+			notes = append(notes, dest+" fez uma pergunta ao usuário e só lê a mensagem depois que ele responder")
 		}
 	}
 	out := "mensagem enfileirada para " + strings.Join(names[:len(names)-1], ", ") + " e " + names[len(names)-1]
@@ -214,6 +218,17 @@ func saidNote(res SendResult) string {
 	case res.Quoted > 0:
 		return ". Nenhuma das aspas da mensagem confere com o que o usuário escreveu neste turno: o destinatário não vai tratá-las como autorização dele. " +
 			"Se o pedido envolve ação arriscada, reenvie copiando a frase exata do usuário, ou o destinatário perguntará a ele"
+	}
+	return ""
+}
+
+// ahead tells the sender how many messages the agent reads before this one.
+func ahead(res SendResult) string {
+	switch {
+	case res.Ahead == 1:
+		return " (há 1 mensagem na fila dele antes desta)"
+	case res.Ahead > 1:
+		return fmt.Sprintf(" (há %d mensagens na fila dele antes desta)", res.Ahead)
 	}
 	return ""
 }

@@ -383,7 +383,7 @@ func (m *model) agentRows(w, visible int) []string {
 		}
 		out = append(out, line([][]seg{
 			{{indent + oneLine(s.Name), plain}}, {{oneLine(resp), m.th.Muted}}, {{oneLine(s.Backend), plain}},
-			{m.stateCellWith(s.State, narrowStateLabels)}, {{oneLine(s.Task), plain}}, {{m.elapsed(s), plain}},
+			{m.stateCellWith(s.Shown(), narrowStateLabels)}, {{oneLine(s.Task), plain}}, {{m.elapsed(s), plain}},
 		}, i == sel))
 	}
 	return out
@@ -417,7 +417,7 @@ func (m *model) detailView(w, h int) []string {
 		field("Descrição", oneLine(s.Description), plain, 1),
 		field("Modo", oneLine(s.Backend), plain, 3),
 		field("Modelo", modelLabel(s.Summary), plain, 2),
-		field("Estado", string(s.State), m.th.State(s.State), 10),
+		field("Estado", string(s.Shown()), m.th.State(s.Shown()), 10),
 		field("Última ferramenta", oneLine(s.LastTool), plain, 5),
 	}
 	if s.Account != "" { // set by the cli; summaries without one show no row

@@ -29,7 +29,8 @@ func newListAgents(self agentdef.Definition, b Bus) tools.Tool {
 func (listAgents) Name() string { return "list_agents" }
 
 func (listAgents) Description() string {
-	return "Lista os outros agentes da Veronica (até 100) com caminho, espaço, responsabilidade, estado e o que cada um faz. " +
+	return "Lista os outros agentes da Veronica (até 100) com caminho, espaço, responsabilidade, estado, o que cada um espera (o usuário, outro agente, uma tarefa), " +
+		"quantas mensagens tem na fila, desde quando trabalha e o que faz. " +
 		"Use para descobrir o destino de send_message. Você não aparece na lista."
 }
 
@@ -80,7 +81,17 @@ func (t listAgents) Run(ctx context.Context, _ json.RawMessage) (string, error) 
 		if r != "" {
 			fmt.Fprintf(&b, " | responsabilidade: %s", r)
 		}
-		fmt.Fprintf(&b, " | estado: %s\n", oneLine(a.State))
+		fmt.Fprintf(&b, " | estado: %s", oneLine(a.State))
+		if !a.Since.IsZero() {
+			fmt.Fprintf(&b, " desde %s", a.Since.Local().Format("15:04"))
+		}
+		if w := oneLine(a.Waiting); w != "" {
+			fmt.Fprintf(&b, " | espera: %s", w)
+		}
+		if a.Inbox > 0 {
+			fmt.Fprintf(&b, " | mensagens na fila: %d", a.Inbox)
+		}
+		b.WriteString("\n")
 		if d := oneLine(a.Description); d != "" && d != r {
 			if runes := []rune(d); len(runes) > maxDescriptionRunes {
 				d = string(runes[:maxDescriptionRunes-1]) + "…"

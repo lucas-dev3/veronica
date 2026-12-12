@@ -25,6 +25,9 @@ const (
 	// still starting, it asked the user something, or its runner cannot
 	// take a message mid-turn). The message is read when the turn ends.
 	Behind
+	// BehindQuestion: the agent asked the user something and reads nothing
+	// until the user answers. The message waits in its inbox.
+	BehindQuestion
 	// Held: the message answers a request that went to several agents and
 	// waits for the other answers.
 	Held

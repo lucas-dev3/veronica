@@ -8,6 +8,7 @@ package agenttools
 
 import (
 	"context"
+	"time"
 
 	"github.com/lucas-dev3/veronica/internal/agentdef"
 	"github.com/lucas-dev3/veronica/internal/ask"
@@ -50,6 +51,9 @@ type SendResult struct {
 	// ID is the id the message got, "" when the bus gives none. The answer
 	// to a request names it.
 	ID string
+	// Ahead is how many messages wait in the inbox of the agent before this
+	// one; zero when none or when the message did not go to the inbox.
+	Ahead int
 	// Quoted is how many passages the message has in quotation marks, and
 	// Said how many of them the bus checked as written by the user.
 	Quoted, Said int
@@ -70,6 +74,9 @@ const (
 	SendBehindUser
 	// SendBehind: the agent is working and reads this one when the turn ends.
 	SendBehind
+	// SendBehindQuestion: the agent asked the user something and reads the
+	// message only after the user answers.
+	SendBehindQuestion
 	// SendHeld: the message answers a request sent to several agents and
 	// waits for the other answers.
 	SendHeld
@@ -83,6 +90,12 @@ type AgentInfo struct {
 	Responsabilidade string
 	Description      string
 	State            string
+	// Waiting says what the agent waits for ("" for nothing), Inbox how
+	// many messages wait to be read by it, and Since when its running turn
+	// started (zero when it is not working).
+	Waiting string
+	Inbox   int
+	Since   time.Time
 }
 
 // Patch is a partial update of an agent; nil fields are left unchanged.

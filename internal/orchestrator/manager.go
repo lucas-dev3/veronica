@@ -2094,8 +2094,39 @@ func (m *Manager) notifyLocked() {
 	}
 }
 
+// waitsForLocked returns the agents that hold a request of a not answered
+// yet: it waits in their inbox, their running turn owes the answer, or they
+// keep the answer until something of their own arrives (held.go).
+func (m *Manager) waitsForLocked(a *agent) []string {
+	me := a.def.Key()
+	var out []string
+	for path, b := range m.agents {
+		if b == a {
+			continue
+		}
+		owes := b.running && slices.Contains(b.awaiting(), me)
+		for _, msg := range b.inbox {
+			owes = owes || (msg.From == me && msg.ExpectsReply && !msg.Failed && !msg.Notice)
+		}
+		for _, h := range b.held {
+			for _, r := range h.Requests {
+				owes = owes || r.From == me
+			}
+		}
+		if owes {
+			out = append(out, path)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func (m *Manager) summaryOf(a *agent) Summary {
 	sum := a.summary()
+	sum.WaitsFor = m.waitsForLocked(a)
+	for _, h := range a.held {
+		sum.WaitsTask = sum.WaitsTask || h.Tasks
+	}
 	sum.Provider = a.def.EffectiveProvider()
 	sum.Account = sum.Provider
 	if m.o.ProviderLabel != nil {

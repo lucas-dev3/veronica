@@ -856,7 +856,7 @@ func (m *model) chatTitleBar(w int) string {
 		base = append(base, seg{ver, m.th.Muted})
 	}
 	base = append(base, seg{sep, m.th.Muted}, seg{conv, m.th.Bold})
-	state := seg{stateSymbol(m.snap.State) + " " + oneLine(string(m.snap.State)), m.th.State(m.snap.State)}
+	state := seg{stateSymbol(m.snap.Shown()) + " " + oneLine(string(m.snap.Shown())), m.th.State(m.snap.Shown())}
 	if left := w - segsWidth(base) - 2 - lipgloss.Width(state.text); left >= 2 && m.snap.State != "" {
 		base = append(base, seg{" " + strings.Repeat("─", left) + " ", m.th.Muted}, state)
 	} else if left := w - segsWidth(base) - 1; left > 0 {

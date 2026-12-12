@@ -90,6 +90,8 @@ func (th theme) State(s orchestrator.State) lipgloss.Style {
 		return th.Busy
 	case orchestrator.StateAsking:
 		return th.Warn.Bold(true)
+	case orchestrator.StateAwaiting:
+		return th.Warn
 	}
 	return th.Muted
 }
@@ -122,6 +124,8 @@ func stateSymbol(s orchestrator.State) string {
 		return "⊘"
 	case orchestrator.StateAsking:
 		return "?"
+	case orchestrator.StateAwaiting:
+		return "⇄"
 	}
 	return "?"
 }

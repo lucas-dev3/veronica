@@ -3,6 +3,7 @@
 package orchestrator
 
 import (
+	"strings"
 	"time"
 
 	"github.com/lucas-dev3/veronica/internal/agentdef"
@@ -22,6 +23,10 @@ const (
 	StateBusy    State = "ocupado (outra Veronica)"
 	// StateAsking is an agent that asked the user and waits for the answer.
 	StateAsking State = "esperando você"
+	// StateAwaiting is shown, never held: an agent whose turn is over and
+	// that waits for the answer of another agent or for a task it started
+	// (Summary.Shown). Its real state is StateDone or StateIdle.
+	StateAwaiting State = "aguardando colega"
 )
 
 // LineKind classifies a line of an agent's transcript.
@@ -133,6 +138,36 @@ type Summary struct {
 	LastTool         string
 	HasPending       bool
 	Inbox            int // agent messages waiting in the inbox
+	// WaitsFor are the agents that have a request of this one and have not
+	// answered it yet, sorted; WaitsTask is true while an answer of this
+	// agent is held for a task it started.
+	WaitsFor  []string
+	WaitsTask bool
+}
+
+// Shown is the state to show for the agent: StateAwaiting when its turn is
+// over and it waits for another agent or a task, State otherwise.
+func (s Summary) Shown() State {
+	if (s.State == StateDone || s.State == StateIdle) && (len(s.WaitsFor) > 0 || s.WaitsTask) {
+		return StateAwaiting
+	}
+	return s.State
+}
+
+// Waiting says in words what the agent waits for, "" when for nothing: the
+// user, other agents, a task.
+func (s Summary) Waiting() string {
+	var parts []string
+	if s.State == StateAsking {
+		parts = append(parts, "a resposta do usuário a uma pergunta")
+	}
+	if len(s.WaitsFor) > 0 {
+		parts = append(parts, "a resposta de "+strings.Join(s.WaitsFor, ", "))
+	}
+	if s.WaitsTask {
+		parts = append(parts, "o relatório de uma tarefa")
+	}
+	return strings.Join(parts, "; ")
 }
 
 // Snapshot is the full view of an agent shown in the detail pane.
