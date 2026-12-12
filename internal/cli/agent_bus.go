@@ -83,6 +83,14 @@ func (b *busImpl) send(from, ref, text string, expectsReply bool, replyTo string
 		return agenttools.SendResult{}, deliverError(to, err)
 	}
 	res := agenttools.SendResult{To: to, State: sendState(d), ID: msg.ID}
+	if d != orchestrator.Steered && d != orchestrator.Held {
+		// The message is the last of the inbox: the others are ahead.
+		for _, s := range b.mgr.List() {
+			if s.Path == to && s.Inbox > 1 {
+				res.Ahead = s.Inbox - 1
+			}
+		}
+	}
 	if expectsReply {
 		quoted, said := b.mgr.UserSaid(from, text)
 		res.Quoted, res.Said = quoted, len(said)
@@ -116,6 +124,8 @@ func sendState(d orchestrator.Delivery) agenttools.SendState {
 		return agenttools.SendBehindUser
 	case orchestrator.Behind:
 		return agenttools.SendBehind
+	case orchestrator.BehindQuestion:
+		return agenttools.SendBehindQuestion
 	case orchestrator.Held:
 		return agenttools.SendHeld
 	}
@@ -214,9 +224,13 @@ func (b *busImpl) List(from string) ([]agenttools.AgentInfo, int, error) {
 		}
 		total++
 		if len(out) < maxListedAgents {
-			out = append(out, agenttools.AgentInfo{Path: s.Path, Space: s.Space,
+			info := agenttools.AgentInfo{Path: s.Path, Space: s.Space,
 				Responsabilidade: s.Responsabilidade, Description: s.Description,
-				State: string(s.State)})
+				State: string(s.Shown()), Waiting: s.Waiting(), Inbox: s.Inbox}
+			if s.State == orchestrator.StateWorking {
+				info.Since = s.Started
+			}
+			out = append(out, info)
 		}
 	}
 	return out, total, nil

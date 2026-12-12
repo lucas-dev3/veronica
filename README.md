@@ -233,6 +233,16 @@ O teto é configurável por agente: `max_chamadas: 60` no arquivo do agente (de 
 
 Limites: cada teto atingido custa uma chamada a mais ao modelo, a do relato. O aviso de nova passada não autoriza nada e mantém as regras de ação arriscada. Não foi testado com o modelo real no modo API, só com o modelo falso.
 
+## Agente em espera
+
+Um agente que pediu algo a um colega e encerrou o turno não está "concluído": ele espera a resposta. O painel mostra esse agente com o símbolo `⇄` e a palavra "em espera" (na lista estreita, no chat e na página de detalhe, "aguardando colega"), enquanto algum agente tiver um pedido dele sem resposta: na fila, no turno em andamento ou guardado até um resultado chegar. Vale também enquanto a resposta dele está guardada por causa de uma tarefa que ele abriu. Quando a resposta chega, o agente volta a trabalhar e depois aparece como concluído. É só a forma de mostrar: por dentro o agente continua parado ou concluído, e pode receber um pedido seu normalmente.
+
+`list_agents` passou a dizer, para cada agente, além do estado: o que ele espera (a resposta do usuário a uma pergunta, a resposta de quais agentes, o relatório de uma tarefa), quantas mensagens tem na fila e, se está trabalhando, desde que horas.
+
+O resultado de `send_message` passou a dizer quantas mensagens estão na fila do destinatário antes da enviada e, quando o destinatário fez uma pergunta a você e espera a resposta, que a mensagem só será lida depois que você responder (antes dizia só "mensagem enfileirada").
+
+Limites: o painel não diz de qual colega o agente espera; isso aparece só em `list_agents`. A espera por uma tarefa aberta num turno seu (sem pedido de outro agente) não aparece como "em espera". O número de mensagens na fila é lido logo depois do envio e pode estar defasado se outro agente enviou no mesmo instante.
+
 ## Perguntas de múltipla escolha
 
 Quando precisa de uma decisão sua, o agente pode perguntar com opções (ferramenta `ask_user`), em qualquer provedor. São até 4 perguntas, cada uma com 2 a 4 opções, de escolha única ou múltipla, e sempre com **Outra resposta…**.

@@ -755,7 +755,7 @@ var stateLabels = map[orchestrator.State]string{
 	orchestrator.StateWorking: "rodando", orchestrator.StateWaiting: "na fila",
 	orchestrator.StateIdle: "pausado", orchestrator.StateDone: "concluído",
 	orchestrator.StateFailed: "com falha", orchestrator.StateBusy: "ocupado",
-	orchestrator.StateAsking: "esperando você",
+	orchestrator.StateAsking: "esperando você", orchestrator.StateAwaiting: "em espera",
 }
 
 // narrowStateLabels are the words of the agent states in the narrow list.
@@ -763,7 +763,7 @@ var narrowStateLabels = map[orchestrator.State]string{
 	orchestrator.StateWorking: "trabalhando", orchestrator.StateWaiting: "aguardando vaga",
 	orchestrator.StateIdle: "parado", orchestrator.StateDone: "terminou",
 	orchestrator.StateFailed: "com falha", orchestrator.StateBusy: "ocupado",
-	orchestrator.StateAsking: "esperando você",
+	orchestrator.StateAsking: "esperando você", orchestrator.StateAwaiting: "aguardando colega",
 }
 
 // stateCell is the state of an agent with its symbol and its word in the
@@ -867,7 +867,7 @@ func (m *model) dashTable(w, h int) []string {
 			act = append(act, seg{" " + clip(s.LastTool, cols[5]), toolSt})
 		}
 		rows = append(rows, m.renderCells(cols, [6][]seg{
-			name, m.roleTag(s, cols[1]), {m.stateCell(s.State)}, {{clip(s.Task, cols[3]), plain}}, {{m.elapsed(s), plain}}, act,
+			name, m.roleTag(s, cols[1]), {m.stateCell(s.Shown())}, {{clip(s.Task, cols[3]), plain}}, {{m.elapsed(s), plain}}, act,
 		}, i == selRow))
 	}
 	total := fmt.Sprintf(" (%d)", len(m.list))

@@ -278,7 +278,10 @@ func (m *Manager) acceptLocked(msg Message) Delivery {
 	}
 	// A running agent, or one with a turn already waiting, reads the inbox
 	// when that turn ends (finishLocked).
-	if !a.hasPending && !a.inboxQueued && !a.holding() {
+	if a.holding() {
+		return BehindQuestion
+	}
+	if !a.hasPending && !a.inboxQueued {
 		m.scheduleInboxLocked(a)
 	}
 	return Queued
