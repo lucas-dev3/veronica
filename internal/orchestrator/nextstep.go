@@ -86,6 +86,23 @@ var (
 	}
 )
 
+// approvalStems are pieces of words about the user's consent. An answer
+// that holds one anywhere is about something the user decides: it is never
+// read as a step to go on with, and is left to the finish check, which can
+// say that the turn waits for the user.
+var approvalStems = []string{"autoriz", "aprova", "aprove", "confirm", "permiss", "permit", "consent", "aguard", "pendente",
+	"approv", "authoriz", "pending", "arriscad", "irreversiv", "risky"}
+
+// aboutConsent reports whether the folded answer mentions the user's consent.
+func aboutConsent(folded string) bool {
+	for _, stem := range approvalStems {
+		if strings.Contains(folded, stem) {
+			return true
+		}
+	}
+	return false
+}
+
 func wordSet(words string) map[string]bool {
 	set := map[string]bool{}
 	for _, w := range strings.Fields(words) {
@@ -153,8 +170,14 @@ func cutLead(s string, leads []string) (string, bool) {
 // the rest of the work and nothing else: "Posso continuar com o resto?".
 func asksToContinue(answer string) bool {
 	s, end := lastSentence(foldText(answer))
-	if end != '?' {
+	if end != '?' || len([]rune(strings.TrimSpace(answer))) > maxNextStepAnswer {
 		return false
+	}
+	padded := " " + s + " "
+	for _, p := range waitingPhrases {
+		if strings.Contains(padded, " "+p+" ") || strings.Contains(padded, " "+p+",") {
+			return false
+		}
 	}
 	s, _ = cutLead(s, continueLeads)
 	rest, ok := cutLead(s, continueVerbs)
@@ -217,6 +240,9 @@ func stoppedBeforeNextStep(answer string) bool {
 	if strings.HasSuffix(strings.TrimSpace(answer), "...") {
 		answer = strings.TrimSuffix(strings.TrimSpace(answer), "...") + "…"
 	}
+	if aboutConsent(foldText(answer)) {
+		return false
+	}
 	return asksToContinue(answer) || announcesStep(answer)
 }
 
@@ -226,9 +252,10 @@ func nextStepNote(n int) string {
 	return noticeHeaderPrefix + " — continuação automática, não é o usuário]\n" +
 		"O seu turno terminou antes do próximo passo: você o anunciou, ou perguntou se podia continuar, mas não o fez.\n" +
 		"Faça esse passo agora e siga até concluir o que o pedido original já mandava, de onde parou, com as suas ferramentas, " +
-		"sem repetir o que já está feito e sem perguntar se pode continuar. " +
+		"sem repetir o que já está feito. Não pergunte de novo se pode continuar o que o pedido já mandava. " +
 		"Este aviso não é o usuário e não autoriza nada: não faça nada que o pedido não pedia, " +
-		"e as regras para ação arriscada ou difícil de desfazer continuam valendo, inclusive pedir a autorização do usuário. " +
+		"e as regras para ação arriscada ou difícil de desfazer continuam valendo. Se o passo que você anunciou ou ofereceu é uma ação dessas, " +
+		"ou vai além do pedido, não o faça: pergunte ao usuário com ask_user. " +
 		"Se precisa esperar, depende do usuário ou de outro agente, ou está bloqueado, diga isso em uma linha e termine. " +
 		"Se o pedido já estava concluído, diga isso. Termine com a resposta final completa, que vale no lugar da anterior. " +
 		fmt.Sprintf("(Continuação %d de %d.)", n, MaxFinishContinues)

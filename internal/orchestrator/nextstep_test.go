@@ -47,7 +47,12 @@ func TestNextStep_Recognized(t *testing.T) {
 		"Pronto. Não vou criar o arquivo.",
 		"I'll wait for your answer.",
 		"I'll fix it once you approve.",
-		"Verificando os arquivos, encontrei 3 erros.", // a report, it does not trail off
+		"Falta a sua autorização para apagar a pasta. Vou verificar os arquivos agora.", // about consent
+		"A mudança é arriscada. Posso continuar?",
+		"Apliquei 3 de 10 migrações, aguardando o seu ok para as demais. Posso continuar com o resto?",
+		"I need your approval for the delete. Let me check the logs.",
+		strings.Repeat("Relato do que fiz. ", 30) + "Posso continuar com o resto?",                                 // long: left to the check
+		"Verificando os arquivos, encontrei 3 erros.",                                                              // a report, it does not trail off
 		"O relatório está pronto.\n\n" + strings.Repeat("Detalhe do que foi feito. ", 20) + "Vou verificar agora.", // long: a report
 	}
 	for _, a := range no {
