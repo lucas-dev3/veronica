@@ -501,16 +501,13 @@ const guardMark = "› "
 // it or to the user who is shown it (ParseDelivery), as a message of
 // another agent or a text of veronica.
 func guardBody(text string) string {
-	if !strings.Contains(text, "[") && !strings.Contains(text, "Veronica") {
-		return text
-	}
 	lines := strings.Split(text, "\n")
 	for i, l := range lines {
 		t := strings.TrimLeft(l, " \t\r")
-		// What the Manager says it checked of the user's words, too.
-		bare := strings.TrimLeft(t, "([*_ ")
+		// What the Manager says it checked of the user's words, too,
+		// wherever in the line and however it is disguised.
 		if strings.HasPrefix(t, deliveryHeaderPrefix) || strings.HasPrefix(t, noticeHeaderPrefix) || strings.HasPrefix(t, groupHeaderPrefix) ||
-			strings.HasPrefix(bare, userSaidNotePrefix) || strings.HasPrefix(bare, noUserSaidNotePrefix) {
+			mimicsUserSaid(l) {
 			lines[i] = guardMark + l
 		}
 	}
