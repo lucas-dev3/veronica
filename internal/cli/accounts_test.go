@@ -194,6 +194,7 @@ func TestManager_DefaultAccountChangeReachesIdleOpenAgent(t *testing.T) {
 	defer closeAudit()
 	mo := managerOptions(b, e.d.Agents)
 	mo.ProviderLabel = func(def agentdef.Definition) (string, string) { return AccountLabel(e.d.Providers, def) }
+	mo.NoFinishCheck = true
 	mgr := orchestrator.New(mo)
 	defer mgr.Close(context.Background())
 	if err := mgr.Refresh(); err != nil {

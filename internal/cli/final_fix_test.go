@@ -82,7 +82,7 @@ func TestManager_StaleAgentMovedFromCLIReappearsAtNewPath(t *testing.T) {
 	e.saveAt(t, "metro/x", nil)
 	b, closeAudit := NewOrchBackend(e.d)
 	defer closeAudit()
-	m := orchestrator.New(orchestrator.Options{Backend: b, Agents: &effectiveSource{Store: e.d.Agents}})
+	m := orchestrator.New(orchestrator.Options{Backend: b, Agents: &effectiveSource{Store: e.d.Agents}, NoFinishCheck: true})
 	defer m.Close(context.Background())
 	if err := m.Refresh(); err != nil {
 		t.Fatal(err)

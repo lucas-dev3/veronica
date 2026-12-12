@@ -81,6 +81,9 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	home := t.TempDir()
+	// The finish check adds a model call to every turn: the tests that want
+	// it turn it on (finishCheckOn).
+	t.Setenv("VERONICA_NO_FINISH_CHECK", "1")
 	e := &env{out: &bytes.Buffer{}, err: &bytes.Buffer{}, home: home}
 	e.fake = &llmtest.Fake{}
 	cfg := config.Config{

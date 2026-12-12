@@ -331,7 +331,7 @@ func (r *fakeOrchRunner) Close() error { return nil }
 func newBusManager(t *testing.T, e *env, b orchestrator.Backend) *orchestrator.Manager {
 	t.Helper()
 	var ids atomic.Uint64 // m1, m2... in place of the random ids
-	m := orchestrator.New(orchestrator.Options{Backend: b, Agents: &effectiveSource{Store: e.d.Agents},
+	m := orchestrator.New(orchestrator.Options{Backend: b, Agents: &effectiveSource{Store: e.d.Agents}, NoFinishCheck: true,
 		NewID: func() string { return fmt.Sprintf("m%d", ids.Add(1)) }})
 	t.Cleanup(func() {
 		if err := m.Close(context.Background()); err != nil && !errors.Is(err, orchestrator.ErrClosed) {

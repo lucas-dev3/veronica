@@ -245,7 +245,7 @@ func TestBusUpdate_RefusesTargetWithInbox(t *testing.T) {
 			<-release
 		}
 	}
-	m := orchestrator.New(orchestrator.Options{Backend: fo, Agents: &effectiveSource{Store: e.d.Agents}, MaxConcurrent: 1})
+	m := orchestrator.New(orchestrator.Options{Backend: fo, Agents: &effectiveSource{Store: e.d.Agents}, MaxConcurrent: 1, NoFinishCheck: true})
 	defer m.Close(context.Background())
 	if err := m.Refresh(); err != nil {
 		t.Fatal(err)

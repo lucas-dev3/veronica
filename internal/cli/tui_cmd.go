@@ -206,6 +206,10 @@ func screenManagerTasks(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiv
 	}
 	mo.Mover = agentMover(bd)
 	mo.Questions = bd.Sessions
+	// VERONICA_NO_FINISH_CHECK set to anything but blanks turns the finish
+	// check off for every agent (an agent turns its own off with
+	// confere_termino: false).
+	mo.NoFinishCheck = strings.TrimSpace(d.getenv()("VERONICA_NO_FINISH_CHECK")) != ""
 	mgr = orchestrator.New(mo)
 	tasks = screenTasks(bd, mgr)
 	bus = &busImpl{d: bd, mgr: mgr, audit: backend.(*orchBackend).audit.get, tasks: tasks}

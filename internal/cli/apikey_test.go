@@ -395,7 +395,9 @@ func TestKeyNeverInAuditOrHistory(t *testing.T) {
 		return l, l, nil
 	}
 	b, closeAudit := NewOrchBackend(e.d)
-	m := orchestrator.New(managerOptions(b, &effectiveSource{Store: e.d.Agents}))
+	mo := managerOptions(b, &effectiveSource{Store: e.d.Agents})
+	mo.NoFinishCheck = true // the test counts the requests of the turn
+	m := orchestrator.New(mo)
 	if err := m.Refresh(); err != nil {
 		t.Fatal(err)
 	}

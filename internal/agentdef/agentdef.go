@@ -103,6 +103,10 @@ type Definition struct {
 	// FalaComAgentes switches agent messaging (send_message, list_agents) on
 	// or off; nil (field absent) means on (see EffectiveFala).
 	FalaComAgentes *bool `yaml:"fala_com_agentes,omitempty"`
+	// ConfereTermino switches the finish check on or off: after a turn that
+	// ended well, the model is asked whether the request is done, and the
+	// agent goes on when it is not. nil (field absent) means on.
+	ConfereTermino *bool `yaml:"confere_termino,omitempty"`
 	// GerenciaAgentes gives the agent create_agent, update_agent and delete_agent; absent
 	// means off.
 	GerenciaAgentes bool `yaml:"gerencia_agentes,omitempty"`
@@ -170,6 +174,11 @@ func (d Definition) EffectiveProvider() string {
 		return ProviderAPI
 	}
 	return ""
+}
+
+// EffectiveConfere reports whether the finish check runs for the agent.
+func (d Definition) EffectiveConfere() bool {
+	return d.ConfereTermino == nil || *d.ConfereTermino
 }
 
 // EffectiveFala reports whether the agent talks to other agents. An agent

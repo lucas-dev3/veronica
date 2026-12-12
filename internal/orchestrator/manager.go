@@ -61,7 +61,10 @@ var loadTimeout = 2 * time.Second
 
 // Options configures a Manager.
 type Options struct {
-	Backend       Backend
+	Backend Backend
+	// NoFinishCheck turns the finish check (finishcheck.go) off for every
+	// agent.
+	NoFinishCheck bool
 	Agents        DefSource
 	MaxConcurrent int           // 0 → 3
 	IdleAfter     time.Duration // 0 → 2m (idle runner shutdown)
@@ -1438,7 +1441,17 @@ func (m *Manager) turnBody(ctx context.Context, a *agent, turn uint64, input str
 		hk.SteerReady = a.steerReady
 	}
 	m.mu.Unlock()
-	return r.Run(ctx, def, hist, input, hk)
+	msgs, err := r.Run(ctx, def, hist, input, hk)
+	tb, ok := m.o.Backend.(ThreadBackend)
+	if err != nil || !ok {
+		return msgs, err
+	}
+	// The turn ended well: is the request done? (finishcheck.go)
+	return m.finishChecks(ctx, a, turn, input, msgs,
+		func(history []llm.Message, note string) ([]llm.Message, error) {
+			return r.Run(ctx, def, history, note, hk)
+		},
+		askFinish(tb, def))
 }
 
 // finish records the outcome of a turn, frees its slot and starts the next
