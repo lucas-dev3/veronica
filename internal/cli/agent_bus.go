@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/lucas-dev3/veronica/internal/bgjob"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lucas-dev3/veronica/internal/agentdef"
@@ -40,9 +42,55 @@ var _ busManager = (*orchestrator.Manager)(nil)
 // Manager, agents are created and changed on disk with the checks of /new.
 // Its errors are texts for the agent that called the tool, in Portuguese and
 // without secrets.
+// jobService is what the Bus needs of the commands in the background.
+type jobService interface {
+	Start(agent, workdir, command string, limit time.Duration) (bgjob.Job, error)
+	Stop(agent, id string) (string, error)
+}
+
+// errNoJobs is what the background tools get on a veronica without them.
+var errNoJobs = errors.New("os comandos em segundo plano não estão disponíveis nesta Veronica")
+
+// StartJob starts a command of from in the background (agenttools.Bus).
+// What the turn owes another agent waits for the report, as with a task.
+func (b *busImpl) StartJob(_ context.Context, from, workdir, command string, minutes int, turn agenttools.TurnInfo) (agenttools.JobResult, error) {
+	if b.jobs == nil {
+		return agenttools.JobResult{}, errNoJobs
+	}
+	j, err := b.jobs.Start(from, workdir, command, time.Duration(minutes)*time.Minute)
+	switch {
+	case errors.Is(err, bgjob.ErrTooMany):
+		return agenttools.JobResult{}, fmt.Errorf("você já tem %d comandos em segundo plano rodando: espere um terminar ou mate um com stop_background", bgjob.MaxPerAgent)
+	case errors.Is(err, bgjob.ErrClosed):
+		return agenttools.JobResult{}, errors.New("a Veronica está fechando: nenhum comando novo é iniciado")
+	case err != nil:
+		return agenttools.JobResult{}, err
+	}
+	b.mgr.TaskStarted(from, turn.TurnID)
+	_ = b.mgr.Note(from, fmt.Sprintf("comando em segundo plano iniciado (%s, limite de %s): o resultado volta a este chat quando ele terminar", j.ID, j.Limit))
+	return agenttools.JobResult{ID: j.ID, Limit: j.Limit}, nil
+}
+
+// StopJob kills a command of from (agenttools.Bus).
+func (b *busImpl) StopJob(_ context.Context, from, id string, _ agenttools.TurnInfo) (agenttools.JobResult, error) {
+	if b.jobs == nil {
+		return agenttools.JobResult{}, errNoJobs
+	}
+	out, err := b.jobs.Stop(from, id)
+	if errors.Is(err, bgjob.ErrUnknown) {
+		return agenttools.JobResult{}, fmt.Errorf("não há comando seu rodando com o jobId %q: ele já terminou (o resultado chega como mensagem) ou o id está errado", strings.TrimSpace(id))
+	}
+	if err != nil {
+		return agenttools.JobResult{}, err
+	}
+	_ = b.mgr.Note(from, "comando em segundo plano "+strings.TrimSpace(id)+" morto pelo agente")
+	return agenttools.JobResult{ID: strings.TrimSpace(id), Output: out}, nil
+}
+
 type busImpl struct {
-	d   Deps
-	mgr busManager
+	jobs jobService // nil: no commands in the background
+	d    Deps
+	mgr  busManager
 	// now is the clock of the update records (nil: time.Now); audit opens
 	// the audit log they are written to (nil: no permanent record).
 	now   func() time.Time

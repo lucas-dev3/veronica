@@ -235,13 +235,24 @@ Limites: cada teto atingido custa uma chamada a mais ao modelo, a do relato. O a
 
 ## Agente em espera
 
-Um agente que pediu algo a um colega e encerrou o turno não está "concluído": ele espera a resposta. O painel mostra esse agente com o símbolo `⇄` e a palavra "em espera" (na lista estreita, no chat e na página de detalhe, "aguardando colega"), enquanto algum agente tiver um pedido dele sem resposta: na fila, no turno em andamento ou guardado até um resultado chegar. Vale também enquanto a resposta dele está guardada por causa de uma tarefa que ele abriu. Quando a resposta chega, o agente volta a trabalhar e depois aparece como concluído. É só a forma de mostrar: por dentro o agente continua parado ou concluído, e pode receber um pedido seu normalmente.
+Um agente que pediu algo a um colega e encerrou o turno não está "concluído": ele espera a resposta. O painel mostra esse agente com o símbolo `⇄` e a palavra "em espera", enquanto algum agente tiver um pedido dele sem resposta: na fila, no turno em andamento ou guardado até um resultado chegar. Vale também enquanto a resposta dele está guardada por causa de uma tarefa que ele abriu, e enquanto um comando dele roda em segundo plano. Quando a resposta chega, o agente volta a trabalhar e depois aparece como concluído. É só a forma de mostrar: por dentro o agente continua parado ou concluído, e pode receber um pedido seu normalmente.
 
 `list_agents` passou a dizer, para cada agente, além do estado: o que ele espera (a resposta do usuário a uma pergunta, a resposta de quais agentes, o relatório de uma tarefa), quantas mensagens tem na fila e, se está trabalhando, desde que horas.
 
 O resultado de `send_message` passou a dizer quantas mensagens estão na fila do destinatário antes da enviada e, quando o destinatário fez uma pergunta a você e espera a resposta, que a mensagem só será lida depois que você responder (antes dizia só "mensagem enfileirada").
 
 Limites: o painel não diz de qual colega o agente espera; isso aparece só em `list_agents`. A espera por uma tarefa aberta num turno seu (sem pedido de outro agente) não aparece como "em espera". O número de mensagens na fila é lido logo depois do envio e pode estar defasado se outro agente enviou no mesmo instante.
+
+## Comando em segundo plano
+
+A ferramenta `shell` mata o comando em 120 segundos. Para trabalho mais longo (um build, uma bateria de testes), o agente que tem `shell` ganha duas ferramentas:
+
+- `start_background`: inicia um comando do `bash` na pasta de trabalho e volta na hora, com um `jobId`. O comando continua rodando depois que o turno termina. Quando ele acaba, o agente recebe sozinho um relatório, pelo mesmo caminho do relatório de tarefa: o código de saída, quanto tempo levou e o fim da saída (os últimos 12 KB). O agente então confere o resultado e conta a você.
+- `stop_background`: mata um comando do próprio agente e devolve o fim da saída.
+
+O limite de tempo é de 30 minutos por padrão; o agente pode pedir de 1 a 360 minutos (`minutes`). No limite o comando é morto, com os processos que criou, e o relatório diz isso. Cada agente roda até 3 comandos ao mesmo tempo. O chat do agente mostra "comando em segundo plano iniciado (j-1, limite de 30m0s)", e o painel mostra o agente "em espera" enquanto o comando roda. Se foi outro agente que pediu o trabalho, a resposta a ele fica em espera até o relatório chegar, como acontece com as tarefas.
+
+Limites: os comandos vivem com a Veronica aberta. Ao fechar, todos são mortos e nenhum relatório chega; nada é retomado ao reabrir. Você não tem um comando para ver ou matar os comandos em segundo plano: peça ao agente (`stop_background`) ou feche a Veronica. `Stop` no agente interrompe o turno dele, mas não mata um comando já iniciado. Só o fim da saída é guardado: para saída grande, o agente deve redirecionar para um arquivo. As tarefas em paralelo não têm essas ferramentas; elas continuam com o `shell` de 120 segundos. Não há espera por outros tipos de evento (um arquivo mudar, uma hora chegar).
 
 ## Perguntas de múltipla escolha
 

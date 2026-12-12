@@ -178,6 +178,11 @@ type Bus interface {
 	// chat, with brief as the first message. Its answer comes back to the
 	// chat as a report.
 	StartTask(ctx context.Context, from, title, brief string, t TurnInfo) (TaskResult, error)
+	// StartJob starts command in the background for from, in workdir, for
+	// at most minutes (zero: the default); the agent is told when it ends.
+	// StopJob kills the command id of from.
+	StartJob(ctx context.Context, from, workdir, command string, minutes int, t TurnInfo) (JobResult, error)
+	StopJob(ctx context.Context, from, id string, t TurnInfo) (JobResult, error)
 	// MessageTask gives text to the task id of from as a follow-up.
 	MessageTask(ctx context.Context, from, id, text string, t TurnInfo) (TaskResult, error)
 	// CloseTask stops and closes the task id of from.

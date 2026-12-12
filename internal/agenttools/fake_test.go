@@ -2,6 +2,7 @@ package agenttools
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/lucas-dev3/veronica/internal/agentdef"
 	"github.com/lucas-dev3/veronica/internal/ask"
@@ -9,6 +10,9 @@ import (
 
 // fakeBus records calls and returns scripted results; no real Manager.
 type fakeBus struct {
+	jobCalls  []string
+	jobRes    JobResult
+	jobErr    error
 	cancels   []string // "from -> ref id" of each Cancel call
 	cancelRes CancelResult
 	cancelErr error
@@ -241,4 +245,14 @@ func (f *fakeBus) CloseTask(_ context.Context, from, id string, _ TurnInfo) (Tas
 func (f *fakeBus) Quiet(_ context.Context, from string, _ TurnInfo) error {
 	f.quiets = append(f.quiets, from)
 	return f.quietErr
+}
+
+func (f *fakeBus) StartJob(_ context.Context, from, workdir, command string, minutes int, _ TurnInfo) (JobResult, error) {
+	f.jobCalls = append(f.jobCalls, fmt.Sprintf("%s|%s|%s|%d", from, workdir, command, minutes))
+	return f.jobRes, f.jobErr
+}
+
+func (f *fakeBus) StopJob(_ context.Context, from, id string, _ TurnInfo) (JobResult, error) {
+	f.jobCalls = append(f.jobCalls, "stop "+from+" "+id)
+	return f.jobRes, f.jobErr
 }

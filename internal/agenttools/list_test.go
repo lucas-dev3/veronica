@@ -226,7 +226,7 @@ func TestListAgents_WaitingInboxAndSince(t *testing.T) {
 	since := time.Date(2026, 12, 11, 14, 5, 0, 0, time.Local)
 	fb := &fakeBus{listRes: []AgentInfo{
 		{Path: "time/qa", State: "trabalhando", Since: since, Inbox: 2},
-		{Path: "time/doc", State: "aguardando colega", Waiting: "a resposta de time/qa"},
+		{Path: "time/doc", State: "em espera", Waiting: "a resposta de time/qa"},
 		{Path: "time/ops", State: "parado"},
 	}, listTotal: 3}
 	out, err := newListTool(fb).Run(context.Background(), json.RawMessage(`{}`))
@@ -235,7 +235,7 @@ func TestListAgents_WaitingInboxAndSince(t *testing.T) {
 	}
 	for _, want := range []string{
 		"- time/qa | estado: trabalhando desde 14:05 | mensagens na fila: 2\n",
-		"- time/doc | estado: aguardando colega | espera: a resposta de time/qa\n",
+		"- time/doc | estado: em espera | espera: a resposta de time/qa\n",
 		"- time/ops | estado: parado\n",
 	} {
 		if !strings.Contains(out, want) {

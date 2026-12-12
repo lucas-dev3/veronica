@@ -166,10 +166,11 @@ type openCall struct {
 
 // Manager runs agent turns in parallel, at most MaxConcurrent at a time.
 type Manager struct {
-	o      Options
-	root   context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	background func(path string) int // commands an agent runs in the background; nil: none (guarded by mu)
+	o          Options
+	root       context.Context
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
 
 	mu     sync.Mutex
 	agents map[string]*agent
@@ -2121,11 +2122,22 @@ func (m *Manager) waitsForLocked(a *agent) []string {
 	return out
 }
 
+// SetBackground gives the Manager the count of the commands an agent runs
+// in the background, for its summary. count must not call the Manager.
+func (m *Manager) SetBackground(count func(path string) int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.background = count
+}
+
 func (m *Manager) summaryOf(a *agent) Summary {
 	sum := a.summary()
 	sum.WaitsFor = m.waitsForLocked(a)
 	for _, h := range a.held {
 		sum.WaitsTask = sum.WaitsTask || h.Tasks
+	}
+	if m.background != nil {
+		sum.WaitsJobs = m.background(sum.Path)
 	}
 	sum.Provider = a.def.EffectiveProvider()
 	sum.Account = sum.Provider

@@ -58,10 +58,10 @@ func (w *capWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// childEnv returns env without ANTHROPIC_API_KEY or any other variable whose
+// ChildEnv returns env without ANTHROPIC_API_KEY or any other variable whose
 // name ends in _API_KEY, so a command (or a prompt-injected agent) cannot read
 // the keys and leak them into the history, the audit log or a fetched URL.
-func childEnv(env []string) []string {
+func ChildEnv(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
@@ -101,7 +101,7 @@ func (t shell) Run(ctx context.Context, input json.RawMessage) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(tctx, "bash", "-c", in.Command)
 	cmd.Dir = t.workdir
-	cmd.Env = childEnv(os.Environ())
+	cmd.Env = ChildEnv(os.Environ())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	// Kill the whole process group, not only bash.
 	cmd.Cancel = func() error {

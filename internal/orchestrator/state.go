@@ -3,6 +3,7 @@
 package orchestrator
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -24,9 +25,10 @@ const (
 	// StateAsking is an agent that asked the user and waits for the answer.
 	StateAsking State = "esperando você"
 	// StateAwaiting is shown, never held: an agent whose turn is over and
-	// that waits for the answer of another agent or for a task it started
-	// (Summary.Shown). Its real state is StateDone or StateIdle.
-	StateAwaiting State = "aguardando colega"
+	// that waits for the answer of another agent, for a task it started or
+	// for a command it runs in the background (Summary.Shown). Its real
+	// state is StateDone or StateIdle.
+	StateAwaiting State = "em espera"
 )
 
 // LineKind classifies a line of an agent's transcript.
@@ -143,12 +145,14 @@ type Summary struct {
 	// agent is held for a task it started.
 	WaitsFor  []string
 	WaitsTask bool
+	// WaitsJobs is how many commands of the agent run in the background.
+	WaitsJobs int
 }
 
 // Shown is the state to show for the agent: StateAwaiting when its turn is
 // over and it waits for another agent or a task, State otherwise.
 func (s Summary) Shown() State {
-	if (s.State == StateDone || s.State == StateIdle) && (len(s.WaitsFor) > 0 || s.WaitsTask) {
+	if (s.State == StateDone || s.State == StateIdle) && (len(s.WaitsFor) > 0 || s.WaitsTask || s.WaitsJobs > 0) {
 		return StateAwaiting
 	}
 	return s.State
@@ -166,6 +170,12 @@ func (s Summary) Waiting() string {
 	}
 	if s.WaitsTask {
 		parts = append(parts, "o relatório de uma tarefa")
+	}
+	switch {
+	case s.WaitsJobs == 1:
+		parts = append(parts, "o fim de 1 comando em segundo plano")
+	case s.WaitsJobs > 1:
+		parts = append(parts, fmt.Sprintf("o fim de %d comandos em segundo plano", s.WaitsJobs))
 	}
 	return strings.Join(parts, "; ")
 }

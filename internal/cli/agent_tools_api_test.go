@@ -377,3 +377,11 @@ func (b *recBus) Cancel(context.Context, string, string, string, agenttools.Turn
 func (b *recBus) Quiet(_ context.Context, from string, _ agenttools.TurnInfo) error {
 	return nil
 }
+
+func (b *recBus) StartJob(context.Context, string, string, string, int, agenttools.TurnInfo) (agenttools.JobResult, error) {
+	return agenttools.JobResult{}, nil
+}
+
+func (b *recBus) StopJob(context.Context, string, string, agenttools.TurnInfo) (agenttools.JobResult, error) {
+	return agenttools.JobResult{}, nil
+}

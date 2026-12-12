@@ -37,6 +37,8 @@ var catalog = []entry{
 	{"start_task", always, newStartTask},
 	{"message_task", always, newMessageTask},
 	{"close_task", always, newCloseTask},
+	{"start_background", shells, newStartBackground},
+	{"stop_background", shells, newStopBackground},
 	{ask.ToolName, always, newAskUser},
 }
 
