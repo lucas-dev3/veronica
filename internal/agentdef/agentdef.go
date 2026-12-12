@@ -107,6 +107,9 @@ type Definition struct {
 	// ended well, the model is asked whether the request is done, and the
 	// agent goes on when it is not. nil (field absent) means on.
 	ConfereTermino *bool `yaml:"confere_termino,omitempty"`
+	// MaxChamadas is the ceiling of model calls of one pass of the agent in
+	// API mode (the account mode has none); zero means the default, 25.
+	MaxChamadas int `yaml:"max_chamadas,omitempty"`
 	// GerenciaAgentes gives the agent create_agent, update_agent and delete_agent; absent
 	// means off.
 	GerenciaAgentes bool `yaml:"gerencia_agentes,omitempty"`
@@ -176,6 +179,9 @@ func (d Definition) EffectiveProvider() string {
 	return ""
 }
 
+// MaxMaxChamadas is the largest max_chamadas an agent can have.
+const MaxMaxChamadas = 200
+
 // EffectiveConfere reports whether the finish check runs for the agent.
 func (d Definition) EffectiveConfere() bool {
 	return d.ConfereTermino == nil || *d.ConfereTermino
@@ -194,6 +200,9 @@ func (d Definition) Validate(knownTools []string) error {
 	}
 	if strings.TrimSpace(d.Instructions) == "" {
 		return fmt.Errorf("agent %q: instructions are required", d.Name)
+	}
+	if d.MaxChamadas < 0 || d.MaxChamadas > MaxMaxChamadas {
+		return fmt.Errorf("agent %q: max_chamadas must be between 1 and %d (or absent)", d.Name, MaxMaxChamadas)
 	}
 	switch d.Backend {
 	case "", BackendAPI, BackendClaudeCode:

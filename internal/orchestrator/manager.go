@@ -1475,7 +1475,9 @@ func (m *Manager) turnBody(ctx context.Context, a *agent, turn uint64, input str
 		r = nr
 		return r.Run(ctx, def, history, note, hk)
 	}
-	if msgs, err = m.waitLimit(ctx, a, turn, input, msgs, err, fresh); err != nil {
+	msgs, err = m.waitLimit(ctx, a, turn, input, msgs, err, fresh)
+	// A pass that stopped at its ceiling of model calls goes on (callcap.go).
+	if msgs, err = m.pastCap(a, turn, msgs, err, again); err != nil {
 		return msgs, err
 	}
 	// The turn ended well. With no text for the user, it answers first

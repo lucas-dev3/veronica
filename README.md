@@ -223,6 +223,16 @@ Quanto espera:
 
 Limites: cada turno espera no máximo 12 vezes, e não espera por um limite que só volta em mais de 24 horas (o limite semanal, por exemplo): nesses casos termina com falha, como antes, e o chat diz o motivo. O agente que espera continua ocupando a sua vaga de execução e aparece como "trabalhando" na coluna de estado. Cada agente descobre o limite por conta própria, ao falhar: não há uma fila única segurada para a conta. A espera vive na memória: se você fechar a Veronica, o turno é interrompido como qualquer outro. Não há troca para um modelo ou conta reserva. A detecção no modo conta depende do aviso de limite do `claude` (janela com situação "rejected" ou uso em 100%) e não foi exercitada contra um limite real.
 
+## Teto de chamadas no modo API
+
+No modo API, cada passada de um agente faz no máximo 25 chamadas ao modelo (o modo conta não tem esse teto). Antes, o turno falhava na 25ª com "exceeded the limit of 25 model calls". Agora o teto encerra a passada sem perder o trabalho: uma última chamada, sem ferramentas, faz o agente escrever o que já fez e o que falta, e o turno continua com uma nova passada, no mesmo turno, com as ferramentas de volta. O chat mostra "teto de chamadas ao modelo atingido: continua 1 de 8". São até 8 continuações, o mesmo número da conferência de término.
+
+O turno continua sozinho nas mesmas condições em que a conferência de término roda (turno seu ou que atende ao pedido de outro agente, com a conferência ligada). Fora delas, ou depois das 8 continuações, o turno termina bem, com o relato do agente como resposta, e o chat mostra "teto de chamadas ao modelo atingido: o turno termina com o que foi feito. Peça ao agente para continuar".
+
+O teto é configurável por agente: `max_chamadas: 60` no arquivo do agente (de 1 a 200; não há campo no formulário). Sem o campo, vale 25.
+
+Limites: cada teto atingido custa uma chamada a mais ao modelo, a do relato. O aviso de nova passada não autoriza nada e mantém as regras de ação arriscada. Não foi testado com o modelo real no modo API, só com o modelo falso.
+
 ## Perguntas de múltipla escolha
 
 Quando precisa de uma decisão sua, o agente pode perguntar com opções (ferramenta `ask_user`), em qualquer provedor. São até 4 perguntas, cada uma com 2 a 4 opções, de escolha única ou múltipla, e sempre com **Outra resposta…**.
