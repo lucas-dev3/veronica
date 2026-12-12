@@ -31,6 +31,7 @@ type busManager interface {
 	Ask(path string, turnID uint64, qs []ask.Question) error
 	Quiet(path string, turnID uint64) error
 	TaskStarted(path string, turnID uint64)
+	UserSaid(from, text string) (int, []string)
 }
 
 var _ busManager = (*orchestrator.Manager)(nil)
@@ -81,7 +82,12 @@ func (b *busImpl) send(from, ref, text string, expectsReply bool, replyTo string
 	if err != nil {
 		return agenttools.SendResult{}, deliverError(to, err)
 	}
-	return agenttools.SendResult{To: to, State: sendState(d), ID: msg.ID}, nil
+	res := agenttools.SendResult{To: to, State: sendState(d), ID: msg.ID}
+	if expectsReply {
+		quoted, said := b.mgr.UserSaid(from, text)
+		res.Quoted, res.Said = quoted, len(said)
+	}
+	return res, nil
 }
 
 // Cancel resolves ref and takes back what from asked of it (the request id,

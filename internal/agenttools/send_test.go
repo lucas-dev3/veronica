@@ -406,3 +406,16 @@ func TestSendMessage_TellsTheIdOfARequest(t *testing.T) {
 		t.Fatalf("notice: %q", out)
 	}
 }
+
+// US-10: the result of a request says what was checked of the user's words.
+func TestSendMessage_SaidNote(t *testing.T) {
+	if got := saidNote(SendResult{Quoted: 2, Said: 1}); !strings.Contains(got, "conferiu 1 fala(s) do usuário") {
+		t.Fatalf("checked: %q", got)
+	}
+	if got := saidNote(SendResult{Quoted: 1}); !strings.Contains(got, "Nenhuma das aspas da mensagem confere") {
+		t.Fatalf("not checked: %q", got)
+	}
+	if got := saidNote(SendResult{}); got != "" {
+		t.Fatalf("no quotation: %q", got)
+	}
+}
