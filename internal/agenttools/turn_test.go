@@ -123,3 +123,11 @@ func (busStub) Cancel(ctx context.Context, from, ref, id string, t TurnInfo) (Ca
 func (busStub) Quiet(_ context.Context, from string, _ TurnInfo) error {
 	return nil
 }
+
+func (busStub) StartJob(context.Context, string, string, string, int, TurnInfo) (JobResult, error) {
+	return JobResult{}, nil
+}
+
+func (busStub) StopJob(context.Context, string, string, TurnInfo) (JobResult, error) {
+	return JobResult{}, nil
+}

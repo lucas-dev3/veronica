@@ -86,9 +86,9 @@ func TestExtraNames(t *testing.T) {
 		{"no tools yet", agentdef.Definition{Name: "a", GerenciaAgentes: true},
 			[]string{"send_message", "list_agents", "cancel_request", "no_update", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "start_task", "message_task", "close_task", "ask_user"}},
 		{"skips names already in def.Tools", agentdef.Definition{Name: "a", GerenciaAgentes: true, Tools: []string{"shell", "send_message", "create_agent"}},
-			[]string{"list_agents", "cancel_request", "no_update", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "start_task", "message_task", "close_task", "ask_user"}},
+			[]string{"list_agents", "cancel_request", "no_update", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "start_task", "message_task", "close_task", "start_background", "stop_background", "ask_user"}},
 		{"all already present", agentdef.Definition{Name: "a", Tools: []string{"send_message", "list_agents"}}, []string{"cancel_request", "no_update", "start_task", "message_task", "close_task", "ask_user"}},
-		{"switched off", agentdef.Definition{Name: "a", FalaComAgentes: &off, Tools: []string{"shell"}}, []string{"start_task", "message_task", "close_task", "ask_user"}},
+		{"switched off", agentdef.Definition{Name: "a", FalaComAgentes: &off, Tools: []string{"shell"}}, []string{"start_task", "message_task", "close_task", "start_background", "stop_background", "ask_user"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

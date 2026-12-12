@@ -42,6 +42,21 @@ func TestAwaiting_ShownWhileAColleagueOwesTheAnswer(t *testing.T) {
 	}
 }
 
+// AW-03: an agent with a command in the background shows as waiting.
+func TestAwaiting_BackgroundCommand(t *testing.T) {
+	m, _, _ := newPathManager(t, Options{}, "x/a")
+	n := 2
+	m.SetBackground(func(path string) int {
+		if path == "x/a" {
+			return n
+		}
+		return 0
+	})
+	if s := summaryOf(t, m, "x/a"); s.Shown() != StateAwaiting || s.Waiting() != "o fim de 2 comandos em segundo plano" {
+		t.Fatalf("%+v: shown %q, waiting %q", s, s.Shown(), s.Waiting())
+	}
+}
+
 // AW-02: a message for an agent that asked the user something says that it
 // is read only after the user answers; the agent shows what it waits for.
 func TestAwaiting_BehindAQuestion(t *testing.T) {

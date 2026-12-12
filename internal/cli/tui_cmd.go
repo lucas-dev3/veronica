@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/lucas-dev3/veronica/internal/bgjob"
 	"io"
 	"os"
 	"os/signal"
@@ -212,7 +213,16 @@ func screenManagerTasks(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiv
 	mo.NoFinishCheck = strings.TrimSpace(d.getenv()("VERONICA_NO_FINISH_CHECK")) != ""
 	mgr = orchestrator.New(mo)
 	tasks = screenTasks(bd, mgr)
-	bus = &busImpl{d: bd, mgr: mgr, audit: backend.(*orchBackend).audit.get, tasks: tasks}
+	// Commands in the background (start_background): what ends reports to
+	// its agent as a task does. They die with this veronica.
+	jobs := bgjob.New(bgjob.Options{Report: mgr.Report})
+	mgr.SetBackground(func(path string) int { return len(jobs.Running(path)) })
+	closeLog := closeAudit
+	closeAudit = func() error {
+		jobs.Close() // with the screen: no command outlives it
+		return closeLog()
+	}
+	bus = &busImpl{d: bd, mgr: mgr, audit: backend.(*orchBackend).audit.get, tasks: tasks, jobs: jobs}
 	return mgr, agents, tasks, closeAudit
 }
 

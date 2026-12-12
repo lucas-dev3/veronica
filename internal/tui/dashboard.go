@@ -763,7 +763,7 @@ var narrowStateLabels = map[orchestrator.State]string{
 	orchestrator.StateWorking: "trabalhando", orchestrator.StateWaiting: "aguardando vaga",
 	orchestrator.StateIdle: "parado", orchestrator.StateDone: "terminou",
 	orchestrator.StateFailed: "com falha", orchestrator.StateBusy: "ocupado",
-	orchestrator.StateAsking: "esperando você", orchestrator.StateAwaiting: "aguardando colega",
+	orchestrator.StateAsking: "esperando você", orchestrator.StateAwaiting: "em espera",
 }
 
 // stateCell is the state of an agent with its symbol and its word in the
