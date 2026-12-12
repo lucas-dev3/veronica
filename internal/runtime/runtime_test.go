@@ -449,20 +449,31 @@ func TestRun_NilFieldsUseDefaults(t *testing.T) {
 	}
 }
 
-func TestRun_MaxTurnsExceededIsError(t *testing.T) {
+// At the ceiling the pass ends whole: one more call, with no tools, writes
+// what is left, and the error says where it stopped. The ceiling of the
+// agent wins over the runtime's.
+func TestRun_CeilingEndsWithAnAccount(t *testing.T) {
 	a := &fakeTool{name: "a"}
 	loop := use(tu("1", "a", `{}`))
-	f := &llmtest.Fake{Replies: []llm.Message{loop, loop, loop, loop}}
-	r := &Runtime{Provider: f, Registry: tools.NewRegistry(a), MaxTurns: 2}
-	msgs, err := r.Run(context.Background(), def("a"), nil, "q", Hooks{})
-	if err == nil || !strings.Contains(err.Error(), "2") {
+	f := &llmtest.Fake{Replies: []llm.Message{loop, loop, text("fiz 2, faltam 3"), loop}}
+	r := &Runtime{Provider: f, Registry: tools.NewRegistry(a), MaxTurns: 9}
+	d := def("a")
+	d.MaxChamadas = 2
+	msgs, err := r.Run(context.Background(), d, nil, "q", Hooks{})
+	if !errors.Is(err, ErrCallCap) || !strings.Contains(err.Error(), "2") {
 		t.Fatalf("err = %v", err)
 	}
-	if len(f.Requests) != 2 {
-		t.Fatalf("requests = %d", len(f.Requests))
+	if len(f.Requests) != 3 || len(f.Requests[2].Tools) != 0 || len(f.Requests[0].Tools) == 0 {
+		t.Fatalf("requests = %d, tools of the last = %d", len(f.Requests), len(f.Requests[len(f.Requests)-1].Tools))
 	}
-	if len(msgs) != 5 { // user + 2*(assistant+results)
+	if len(msgs) != 7 { // user + 2*(assistant+results) + note + account
 		t.Fatalf("msgs = %d", len(msgs))
+	}
+	if note := msgs[5]; note.Role != "user" || !strings.Contains(note.Blocks[0].Text, "teto de 2 chamadas") {
+		t.Fatalf("note = %+v", note)
+	}
+	if llm.FinalText(msgs) != "fiz 2, faltam 3" {
+		t.Fatalf("final = %q", llm.FinalText(msgs))
 	}
 }
 

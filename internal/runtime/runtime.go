@@ -6,6 +6,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -18,6 +19,20 @@ import (
 )
 
 const defaultMaxTurns = 25
+
+// ErrCallCap is the error of a Run that stopped at its ceiling of model
+// calls. The messages it returns are whole: every tool use has its result,
+// and the last one is the agent's account of what was done and what is
+// left, when it wrote one. The caller may run the agent again to go on.
+var ErrCallCap = errors.New("runtime: reached the ceiling of model calls of one pass")
+
+// capNote is what the model reads at the ceiling.
+func capNote(n int) string {
+	return fmt.Sprintf("[aviso da Veronica — teto de chamadas, não é o usuário]\n"+
+		"Você atingiu o teto de %d chamadas ao modelo nesta passada, e nesta resposta não há ferramentas. "+
+		"Escreva agora, em texto: o que já foi feito, com o resultado, e o que ainda falta do pedido, na ordem em que falta. "+
+		"Não diga que terminou se não terminou.", n)
+}
 
 // Sink receives every new message (satisfied by session.Store).
 type Sink interface {
@@ -77,6 +92,9 @@ func (r *Runtime) Run(ctx context.Context, def agentdef.Definition, history []ll
 	if maxTurns <= 0 {
 		maxTurns = defaultMaxTurns
 	}
+	if def.MaxChamadas > 0 {
+		maxTurns = def.MaxChamadas // the agent's own ceiling
+	}
 	exec := &Executor{Registry: r.Registry, Gate: gate, Audit: r.Audit, Now: r.Now}
 	now := r.Now
 	if now == nil {
@@ -109,7 +127,30 @@ func (r *Runtime) Run(ctx context.Context, def agentdef.Definition, history []ll
 			return produced, err
 		}
 		if turn >= maxTurns {
-			return produced, fmt.Errorf("runtime: exceeded the limit of %d model calls", maxTurns)
+			// The ceiling ends the pass, it does not lose it: one last
+			// call, with no tools, writes what was done and what is left.
+			if err := emit(llm.Message{Role: "user", Blocks: []llm.Block{{Text: capNote(maxTurns)}}}); err != nil {
+				return produced, err
+			}
+			reply, err := r.Provider.Stream(ctx, llm.Request{Model: def.Model, System: def.Instructions,
+				Messages: llm.Normalize(all), OnActivity: h.OnActivity}, h.OnText)
+			if err != nil {
+				if cerr := ctx.Err(); cerr != nil {
+					return produced, cerr
+				}
+				return produced, fmt.Errorf("runtime: model call: %w", err)
+			}
+			if reply.Usage != nil && h.OnUsage != nil {
+				h.OnUsage(*reply.Usage)
+			}
+			if text := strings.TrimSpace(llm.FinalText([]llm.Message{reply})); text != "" {
+				// Text only: a tool use here would have no result.
+				out := llm.Message{Role: "assistant", Blocks: []llm.Block{{Text: text}}, Usage: reply.Usage}
+				if err := emit(out); err != nil {
+					return produced, err
+				}
+			}
+			return produced, fmt.Errorf("%w (%d)", ErrCallCap, maxTurns)
 		}
 		began := now()
 		if h.OnActivity != nil {
