@@ -210,6 +210,19 @@ Não se aplica ao turno que fez uma pergunta a você (`ask_user`), nem ao turno 
 
 Limite: o aviso de "sem resposta" aparece no chat do agente; o painel não ganha um estado próprio, e o agente continua como "terminou".
 
+## Limite de uso e provedor que recusa
+
+Quando o limite de uso da conta acaba no meio de um turno, ou o provedor recusa a chamada por sobrecarga, o turno não falha: ele espera e continua sozinho, ainda o mesmo turno. O chat mostra "o limite de uso da conta acabou: o turno espera até 15:00 e continua sozinho (espera 1 de 12; Stop desiste)", e a atividade do agente no painel mostra "esperando o provedor até 15:00". Quem pediu algo a esse agente continua esperando a resposta, sem receber "não concluí o pedido". `Stop` encerra a espera como encerra qualquer turno.
+
+Quando a espera acaba, o agente roda de novo num processo novo, com um aviso: continue o que ficou, não repita o que já foi feito e, antes de refazer uma ação com efeito externo, verifique se ela já aconteceu. Se o turno falhou antes de produzir qualquer coisa, o pedido original é entregue de novo, sem o aviso.
+
+Quanto espera:
+
+- Modo conta: até a hora em que o limite volta, que o `claude` informa, mais 30 segundos. Se o limite já devia ter voltado e a chamada ainda é recusada, nova tentativa a cada 15 minutos.
+- Modo API (HTTP 429 ou 529): o tempo que a API manda no cabeçalho `retry-after`; sem ele, 1, 2 e 5 minutos, e depois 15 minutos a cada tentativa.
+
+Limites: cada turno espera no máximo 12 vezes, e não espera por um limite que só volta em mais de 24 horas (o limite semanal, por exemplo): nesses casos termina com falha, como antes, e o chat diz o motivo. O agente que espera continua ocupando a sua vaga de execução e aparece como "trabalhando" na coluna de estado. Cada agente descobre o limite por conta própria, ao falhar: não há uma fila única segurada para a conta. A espera vive na memória: se você fechar a Veronica, o turno é interrompido como qualquer outro. Não há troca para um modelo ou conta reserva. A detecção no modo conta depende do aviso de limite do `claude` (janela com situação "rejected" ou uso em 100%) e não foi exercitada contra um limite real.
+
 ## Perguntas de múltipla escolha
 
 Quando precisa de uma decisão sua, o agente pode perguntar com opções (ferramenta `ask_user`), em qualquer provedor. São até 4 perguntas, cada uma com 2 a 4 opções, de escolha única ou múltipla, e sempre com **Outra resposta…**.

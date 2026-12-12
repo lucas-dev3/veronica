@@ -706,3 +706,24 @@ func TestNew_DefaultHonorsSDKEnvironmentDefaults(t *testing.T) {
 		t.Fatal("custom header not sent")
 	}
 }
+
+// A 429 or a 529 is a LimitError, with the time of the retry-after header
+// when there is one; another failure is not.
+func TestStream_TooManyRequestsIsALimitError(t *testing.T) {
+	for code, wantLimit := range map[int]bool{429: true, 529: true, 500: false} {
+		p := newProv(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("retry-after", "120")
+			w.Header().Set("content-type", "application/json")
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(`{"type":"error","error":{"type":"x","message":"no"}}`))
+		})
+		_, err := p.Stream(context.Background(), simpleReq(), nil)
+		var le *llm.LimitError
+		if got := errors.As(err, &le); got != wantLimit {
+			t.Fatalf("HTTP %d: LimitError %v (%v)", code, got, err)
+		}
+		if wantLimit && (le.Usage || time.Until(le.ResetsAt) < 100*time.Second || time.Until(le.ResetsAt) > 121*time.Second) {
+			t.Fatalf("HTTP %d: %+v", code, le)
+		}
+	}
+}

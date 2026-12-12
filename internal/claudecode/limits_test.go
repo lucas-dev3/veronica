@@ -217,3 +217,19 @@ func TestRunner_NilCallbacks(t *testing.T) {
 		t.Fatalf("returned:\n%s", dump(got))
 	}
 }
+
+// A turn that ends with an error after claude said the limit ran out is a
+// LimitError that carries when the limit is back; any other error is not.
+func TestRunner_UsageLimitIsALimitError(t *testing.T) {
+	over := `{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":1,"resetsAt":1796245200,"status":"rejected"},"seven_day":{"utilization":0.78,"resetsAt":1796677200,"status":"allowed"}}}}`
+	h := newHarness(t, C{Turns: []T{{Steps: []S{{Line: over}}, Result: `{"is_error":true,"subtype":"error_during_execution"}`}}})
+	_, err := h.run(context.Background(), "oi", runtime.Hooks{})
+	var le *llm.LimitError
+	if !errors.As(err, &le) || !le.Usage || !le.ResetsAt.Equal(time.Unix(1796245200, 0)) {
+		t.Fatalf("err = %v (%+v)", err, le)
+	}
+	h = newHarness(t, C{Turns: []T{{Steps: []S{{Line: rateLimitLine}}, Result: `{"is_error":true,"subtype":"error_max_turns"}`}}})
+	if _, err := h.run(context.Background(), "oi", runtime.Hooks{}); err == nil || errors.As(err, &le) {
+		t.Fatalf("an error under the limit: %v", err)
+	}
+}
