@@ -153,6 +153,9 @@ func (t sendMessage) Run(ctx context.Context, input json.RawMessage) (string, er
 		if res.ID != "" && expectsReply {
 			id = " (pedido " + res.ID + ": a resposta virá marcada com esse id)"
 		}
+		if expectsReply {
+			id += saidNote(res)
+		}
 		switch res.State {
 		case SendSteered:
 			return "mensagem entregue a " + dest + ", que está trabalhando: ela entra no turno em andamento e é lida no próximo passo dele" + id, nil
@@ -200,4 +203,17 @@ func (t sendMessage) Run(ctx context.Context, input json.RawMessage) (string, er
 		out += "; " + n
 	}
 	return out, nil
+}
+
+// saidNote tells the sender of a request what the bus checked of the
+// user's words it quoted: the receiver takes only those as the user's.
+func saidNote(res SendResult) string {
+	switch {
+	case res.Said > 0:
+		return fmt.Sprintf(". A Veronica conferiu %d fala(s) do usuário entre aspas e marcou para o destinatário", res.Said)
+	case res.Quoted > 0:
+		return ". Nenhuma das aspas da mensagem confere com o que o usuário escreveu neste turno: o destinatário não vai tratá-las como autorização dele. " +
+			"Se o pedido envolve ação arriscada, reenvie copiando a frase exata do usuário, ou o destinatário perguntará a ele"
+	}
+	return ""
 }

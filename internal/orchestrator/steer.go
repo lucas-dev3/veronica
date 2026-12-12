@@ -94,6 +94,9 @@ func (a *agent) takeSteersLocked(now time.Time) []string {
 	senders := strings.Split(a.origin, ", ")
 	for _, msg := range a.steers {
 		if msg.From == "" || msg.Notice { // the user's, shown when written, or a notice: read as written
+			if msg.From == "" && !msg.Notice && a.turnInfo.FromUser {
+				a.userText = append(a.userText, msg.Text)
+			}
 			out = append(out, msg.Text)
 			continue
 		}

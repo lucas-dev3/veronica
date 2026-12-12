@@ -50,6 +50,9 @@ type SendResult struct {
 	// ID is the id the message got, "" when the bus gives none. The answer
 	// to a request names it.
 	ID string
+	// Quoted is how many passages the message has in quotation marks, and
+	// Said how many of them the bus checked as written by the user.
+	Quoted, Said int
 }
 
 // SendState is what happened to an accepted message, so the sender knows

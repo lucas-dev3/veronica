@@ -530,3 +530,5 @@ func TestBusCancel_ResolvesAndReports(t *testing.T) {
 }
 
 func (f *fakeBusManager) TaskStarted(string, uint64) {}
+
+func (f *fakeBusManager) UserSaid(string, string) (int, []string) { return 0, nil }
