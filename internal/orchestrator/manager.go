@@ -1446,16 +1446,23 @@ func (m *Manager) turnBody(ctx context.Context, a *agent, turn uint64, input str
 	}
 	m.mu.Unlock()
 	msgs, err := r.Run(ctx, def, hist, input, hk)
-	tb, ok := m.o.Backend.(ThreadBackend)
-	if err != nil || !ok {
+	if err != nil {
 		return msgs, err
 	}
-	// The turn ended well: is the request done? (finishcheck.go)
-	return m.finishChecks(ctx, a, turn, input, msgs,
-		func(history []llm.Message, note string) ([]llm.Message, error) {
-			return r.Run(ctx, def, history, note, hk)
-		},
-		askFinish(tb, def))
+	again := func(history []llm.Message, note string) ([]llm.Message, error) {
+		return r.Run(ctx, def, history, note, hk)
+	}
+	// The turn ended well. With no text for the user, it answers first
+	// (emptyturn.go).
+	if msgs, err = m.answerEmpty(a, turn, msgs, again); err != nil {
+		return msgs, err
+	}
+	tb, ok := m.o.Backend.(ThreadBackend)
+	if !ok {
+		return msgs, nil
+	}
+	// Is the request done? (finishcheck.go)
+	return m.finishChecks(ctx, a, turn, input, msgs, again, askFinish(tb, def))
 }
 
 // finish records the outcome of a turn, frees its slot and starts the next

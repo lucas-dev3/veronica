@@ -202,6 +202,14 @@ Como desligar: `confere_termino: false` no arquivo do agente desliga só para el
 
 Custo e limites: cada turno conferido faz uma chamada a mais ao modelo, que soma alguns segundos ao fim do turno (num teste com uma pergunta de uma palavra, o turno inteiro levou cerca de 7 segundos) e consome tokens da conta do agente; esse consumo não entra nos totais de uso que o painel mostra para o agente. A conferência usa o mesmo modelo do agente, não um mais barato. O veredito é a opinião de um modelo: pode mandar continuar um trabalho que estava bom, ou dar por feito um que não estava. Como a conferência lê a resposta do agente, que pode trazer texto de uma página ou de um arquivo, ela recebe o pedido, os passos e a resposta cercados por marcas e com a instrução de tratá-los como material, não como ordem; e o que ela diz que falta chega ao agente como opinião entre aspas, em uma linha de até 300 caracteres, num aviso que manda reler o pedido original, não autoriza nada e mantém as regras de ação arriscada. Isso reduz, mas não elimina, o risco de um texto malicioso lido pelo agente influenciar a continuação. Continuar sozinho quando o agente só anuncia o próximo passo num texto curto, sem conferência, não existe; hoje isso passa pela conferência.
 
+## Turno sem resposta
+
+Às vezes o agente chama as ferramentas e encerra sem escrever nada: o turno fica "concluído" e o chat, vazio. Quando isso acontece num turno seu, ou num turno em que o agente só leu o relatório de uma tarefa, a Veronica chama o agente mais uma vez, no mesmo turno, com um aviso que pede a resposta final (o que fez, o resultado e o que falta). O chat mostra "o turno terminou sem nenhum texto: o agente foi chamado mais uma vez para responder". Se a segunda chamada também vier sem texto, não há terceira: o chat mostra "o turno terminou sem resposta: o agente não escreveu nada, nem depois de uma segunda tentativa. O trabalho pode ter sido feito; peça a ele o resultado".
+
+Não se aplica ao turno que fez uma pergunta a você (`ask_user`), nem ao turno interrompido ou com erro. O turno iniciado pela mensagem de outro agente já tinha a sua segunda tentativa (as mensagens são entregues de novo, num turno novo), e continua assim. Esta segunda chamada não depende da conferência de término e não tem como ser desligada. Ela custa uma chamada a mais ao modelo só quando o turno vem vazio. O aviso não autoriza nada e mantém as regras de ação arriscada.
+
+Limite: o aviso de "sem resposta" aparece no chat do agente; o painel não ganha um estado próprio, e o agente continua como "terminou".
+
 ## Perguntas de múltipla escolha
 
 Quando precisa de uma decisão sua, o agente pode perguntar com opções (ferramenta `ask_user`), em qualquer provedor. São até 4 perguntas, cada uma com 2 a 4 opções, de escolha única ou múltipla, e sempre com **Outra resposta…**.
