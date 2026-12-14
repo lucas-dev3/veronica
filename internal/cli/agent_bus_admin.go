@@ -320,6 +320,8 @@ func (b *busImpl) ScreenClear(path string) error {
 // refusal words the Manager's refusals for the user or the calling agent.
 func refusal(path string, err error) error {
 	switch {
+	case errors.Is(err, orchestrator.ErrBackground):
+		return fmt.Errorf("o agente %s tem um comando rodando em segundo plano; espere ele terminar, ou peça ao agente que o encerre (stop_background), e tente de novo", path)
 	case errors.Is(err, orchestrator.ErrBusy):
 		return fmt.Errorf("o agente %s está em execução ou com mensagens esperando; tente depois", path)
 	case errors.Is(err, orchestrator.ErrUnknownAgent):

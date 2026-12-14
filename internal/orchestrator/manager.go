@@ -23,7 +23,10 @@ import (
 )
 
 var (
-	ErrBusy         = errors.New("orchestrator: agent is busy")
+	ErrBusy = errors.New("orchestrator: agent is busy")
+	// ErrBackground is ErrBusy for an agent that only waits for a command
+	// it runs in the background.
+	ErrBackground   = fmt.Errorf("%w: a command of it runs in the background", ErrBusy)
 	ErrUnknownAgent = errors.New("orchestrator: unknown agent")
 	ErrClosed       = errors.New("orchestrator: manager is closed")
 	// ErrAgentGone is wrapped by a Backend.Open error when the agent's
@@ -1209,6 +1212,17 @@ func (m *Manager) Move(path, toSpace string) (string, error) {
 // fn, or a panic in fn) the agent stays where it was and usable; it is just
 // closed, and the next Submit reopens it.
 func (m *Manager) Alter(path string, fn func() (newPath string, err error)) (string, error) {
+	// A command in the background reports to this path: the agent is not
+	// moved, renamed nor deleted under it.
+	m.mu.Lock()
+	jobs := 0
+	if m.background != nil {
+		jobs = m.background(path)
+	}
+	m.mu.Unlock()
+	if jobs > 0 {
+		return "", ErrBackground
+	}
 	a, err := m.beginRelease(path)
 	if err != nil {
 		return "", err

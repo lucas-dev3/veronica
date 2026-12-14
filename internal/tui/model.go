@@ -1657,6 +1657,8 @@ func (m *model) stop(path string) {
 func agentErr(name string, err error) string {
 	name = oneLine(name)
 	switch {
+	case errors.Is(err, orchestrator.ErrBackground):
+		return "o agente tem um comando rodando em segundo plano; espere terminar ou peça a ele que o encerre"
 	case errors.Is(err, orchestrator.ErrBusy):
 		return "o agente está ocupado; aguarde ou use /stop"
 	case errors.Is(err, orchestrator.ErrUnknownAgent):

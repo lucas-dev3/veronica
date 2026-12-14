@@ -126,8 +126,9 @@ func (r *Runtime) Run(ctx context.Context, def agentdef.Definition, history []ll
 	// shrink replaces what the model reads by a summary of it. It reports
 	// whether it did; a summary that could not be written is told and the
 	// turn goes on as it was.
+	gaveUp := false // a summary that failed is not asked again at every call of the turn
 	shrink := func(forced bool, share int) (bool, error) {
-		if r.NoCompact || len(all) < 2 {
+		if r.NoCompact || len(all) < 2 || gaveUp && !forced {
 			return false, nil
 		}
 		if h.OnNotice != nil {
@@ -139,8 +140,9 @@ func (r *Runtime) Run(ctx context.Context, def agentdef.Definition, history []ll
 		}
 		if err != nil {
 			if h.OnNotice != nil {
-				h.OnNotice("a compactação falhou, a conversa segue inteira: " + err.Error())
+				h.OnNotice("a compactação falhou, a conversa segue inteira e não será tentada de novo neste turno, a menos que o provedor recuse a conversa por tamanho: " + err.Error())
 			}
+			gaveUp = true
 			return false, nil
 		}
 		n := len(all)

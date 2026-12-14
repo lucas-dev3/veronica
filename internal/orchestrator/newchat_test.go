@@ -97,3 +97,20 @@ func TestNewChatAfter(t *testing.T) {
 		t.Fatalf("the new conversation starts with %d messages", n)
 	}
 }
+
+// BG-30: an agent with a command in the background is not moved, renamed
+// nor deleted under it: the report of the command names its path.
+func TestAlter_RefusedWhileACommandRunsInTheBackground(t *testing.T) {
+	m, _, _ := newPathManager(t, Options{}, "x/a")
+	jobs := 1
+	m.SetBackground(func(string) int { return jobs })
+	called := false
+	fn := func() (string, error) { called = true; return "x/a", nil }
+	if _, err := m.Alter("x/a", fn); !errors.Is(err, ErrBackground) || !errors.Is(err, ErrBusy) || called {
+		t.Fatalf("Alter with a command running: %v (called %v)", err, called)
+	}
+	jobs = 0
+	if _, err := m.Alter("x/a", fn); err != nil || !called {
+		t.Fatalf("Alter after it ended: %v (called %v)", err, called)
+	}
+}
