@@ -870,6 +870,9 @@ func (m *model) dashTable(w, h int) []string {
 			name, m.roleTag(s, cols[1]), {m.stateCell(s.Shown())}, {{clip(s.Task, cols[3]), plain}}, {{m.elapsed(s), plain}}, act,
 		}, i == selRow))
 	}
+	if m.onlyFixed() && len(rows) < n {
+		rows = append(rows, m.th.Muted.Render(fit(onlyFixedHint, cw)))
+	}
 	total := fmt.Sprintf(" (%d)", len(m.list))
 	return m.box([2]string{"espaços / agentes" + total, "agentes" + total}, w, h, rows)
 }

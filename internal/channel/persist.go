@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -17,12 +18,61 @@ import (
 // ErrNoTask is returned for a task id the room does not have.
 var ErrNoTask = errors.New("a sala não tem tarefa com esse id")
 
+// keepEnded is how many ended tasks (done, stopped, failed) a room keeps,
+// the newest ones: what /resume can still reach. The older are forgotten,
+// so the state of a room used for months does not grow with it.
+const keepEnded = 30
+
+// prune forgets the oldest ended tasks of r past keepEnded, and the counts
+// of the requests no task is of anymore. A task that an open or paused one
+// still names (its parent, one it waits for) stays. Called with s.mu held.
+func (r *room) prune() {
+	ended := 0
+	for _, id := range r.order {
+		if !r.tasks[id].shown() {
+			ended++
+		}
+	}
+	if ended <= keepEnded {
+		return
+	}
+	needed := map[string]bool{}
+	for _, id := range r.order {
+		if t := r.tasks[id]; t.shown() {
+			needed[t.parent] = true
+			for d := range t.deps {
+				needed[d] = true
+			}
+		}
+	}
+	drop := ended - keepEnded
+	kept := r.order[:0:0]
+	origins := map[string]bool{}
+	for _, id := range r.order {
+		t := r.tasks[id]
+		if drop > 0 && !t.shown() && !needed[id] {
+			delete(r.tasks, id)
+			drop--
+			continue
+		}
+		kept = append(kept, id)
+		origins[t.origin] = true
+	}
+	r.order = kept
+	for id := range r.reqs {
+		if !origins[id] {
+			delete(r.reqs, id)
+		}
+	}
+}
+
 // save writes the state of r. Called with s.mu held.
 func (s *Service) save(r *room) {
 	if s.rooms[r.def.Name] != r {
 		return // being created, or gone
 	}
-	st := state{Read: r.read, Reqs: map[string]savedReq{}}
+	r.prune()
+	st := state{Read: r.read, Reqs: map[string]savedReq{}, TaskSeq: r.taskSeq}
 	for _, id := range r.order {
 		t := r.tasks[id]
 		sv := savedTask{ID: t.id, Kind: t.kind, Owner: t.owner, From: t.from, Request: t.request, Origin: t.origin, Parent: t.parent,
@@ -72,7 +122,11 @@ func (s *Service) restore(r *room, st state) {
 		}
 		r.tasks[t.id] = t
 		r.order = append(r.order, t.id)
+		if n, err := strconv.Atoi(strings.TrimPrefix(t.id, "t")); err == nil {
+			r.taskSeq = max(r.taskSeq, n) // a state written before TaskSeq
+		}
 	}
+	r.taskSeq = max(r.taskSeq, st.TaskSeq)
 	for id, q := range st.Reqs {
 		r.reqs[id] = &request{assigns: q.Assigns, replies: q.Replies}
 	}
@@ -163,6 +217,9 @@ func (s *Service) ResumeTask(name, id, to string) error {
 			return fail(fmt.Errorf("%s não é membro do canal", to))
 		}
 		owner = m
+	}
+	if _, member := r.member(owner); !member {
+		return fail(fmt.Errorf("%s não é mais membro do canal: passe a tarefa a um membro com /resume %s <agente>", owner, t.id))
 	}
 	if _, can := s.o.Runner.Agent(owner); !can {
 		return fail(fmt.Errorf("%s não pode trabalhar agora (o agente existe?)", owner))

@@ -386,6 +386,9 @@ func (m *model) agentRows(w, visible int) []string {
 			{m.stateCellWith(s.Shown(), narrowStateLabels)}, {{oneLine(s.Task), plain}}, {{m.elapsed(s), plain}},
 		}, i == sel))
 	}
+	if m.onlyFixed() {
+		out = append(out, m.th.Muted.Render(fit(onlyFixedHint, w)))
+	}
 	return out
 }
 

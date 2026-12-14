@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -34,5 +35,26 @@ func TestFixedAgent_CommandsAreRefused(t *testing.T) {
 	runLine(t, m, "/delete ana")
 	if m.confirmDel != "ana" {
 		t.Fatalf("/delete ana: %q (%q)", m.confirmDel, m.status)
+	}
+}
+
+// FX-21: with only the fixed agent the panel still says how to get the
+// first agent; with one more, the hint is gone.
+func TestFixedAgent_HintWhileItIsTheOnlyOne(t *testing.T) {
+	asciiRenderer(t)
+	for _, width := range []int{120, 60} {
+		o := newFake()
+		o.set(orchestrator.Summary{Name: "veronica", Path: "veronica", State: orchestrator.StateIdle})
+		opts := Options{Version: "0.3.0", Clock: func() time.Time { return goldenNow }, FixedAgent: "veronica"}
+		m := mm(t, sized(t, New(o, opts), width, 30))
+		if !strings.Contains(m.View(), "crie seu primeiro agente com /new") {
+			t.Fatalf("width %d: no hint with only the fixed agent:\n%s", width, m.View())
+		}
+		o.set(orchestrator.Summary{Name: "veronica", Path: "veronica", State: orchestrator.StateIdle},
+			orchestrator.Summary{Name: "ana", Path: "ana", State: orchestrator.StateIdle})
+		m.reload()
+		if strings.Contains(m.View(), "crie seu primeiro agente") {
+			t.Fatalf("width %d: the hint stays with two agents", width)
+		}
 	}
 }

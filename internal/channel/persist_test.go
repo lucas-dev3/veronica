@@ -82,6 +82,8 @@ func TestRestart_OpenTasksComeBackPaused(t *testing.T) {
 	f.plays("x/ana", blocks(started))
 	post(t, s, "@lead feche o mês")
 	<-started
+	// The lead's own turn ends a moment after ana starts.
+	until(t, "the lead to wait", func() bool { return tasksOf(s)["t1"] == "x/lead esperando" })
 	closeNow(t, s)
 
 	s = reopen(t, dir, f)
@@ -218,4 +220,113 @@ func TestPost_CorrectionJoinsTheRequestInProgress(t *testing.T) {
 	f.plays("x/ana", says("outra resposta"))
 	post(t, s, "@ana outro assunto")
 	until(t, "the new request", func() bool { return strings.Contains(transcript(s), "(em resposta a #5): outra resposta") })
+}
+
+// CH-23: a subtask resumed while the task that waits for it is still paused
+// ends with a notice in the room; the result is used when that one resumes.
+func TestResume_ResultKeptForAPausedTaskIsAnnounced(t *testing.T) {
+	dir := t.TempDir()
+	f := newFake()
+	s := reopen(t, dir, f)
+	if err := s.Create(Definition{Name: "time", Members: []string{"x/lead", "x/ana"}, Lead: "x/lead"}); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{}, 4)
+	f.plays("x/lead", calls("channel_assign", `{"to":"ana","task":"levante novembro"}`, "espero a ana", nil))
+	f.plays("x/ana", blocks(started))
+	post(t, s, "@lead feche o mês")
+	<-started
+	// The lead's own turn ends a moment after ana starts.
+	until(t, "the lead to wait", func() bool { return tasksOf(s)["t1"] == "x/lead esperando" })
+	closeNow(t, s)
+
+	s = reopen(t, dir, f)
+	f.plays("x/ana", says("novembro fechou em 410"))
+	if err := s.ResumeTask("time", "t2", ""); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "ana to end", func() bool { _, open := tasksOf(s)["t2"]; return !open })
+	if got := tasksOf(s); got["t1"] != "x/lead pausada" {
+		t.Fatalf("the paused task moved by itself: %v", got)
+	}
+	if tr := transcript(s); !strings.Contains(tr, "o resultado da tarefa t2 (x/ana) ficou guardado para a tarefa t1 (x/lead), que está pausada: /resume t1") {
+		t.Fatalf("no notice of the kept result:\n%s", tr)
+	}
+	f.plays("x/lead", says("mês fechado: 410"))
+	if err := s.ResumeTask("time", "t1", ""); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the lead to answer", func() bool { return strings.Contains(transcript(s), "mês fechado: 410") })
+	lead := f.inputsOf("x/lead")
+	if got := lead[len(lead)-1]; !strings.Contains(got, "novembro fechou em 410") {
+		t.Fatalf("the lead did not get the kept result:\n%s", got)
+	}
+}
+
+// CH-24: a task of someone who left the channel is not resumed for them:
+// it has to be handed to a member.
+func TestResume_OwnerThatLeftTheChannel(t *testing.T) {
+	dir := t.TempDir()
+	f := newFake()
+	s := reopen(t, dir, f)
+	def := Definition{Name: "time", Members: []string{"x/lead", "x/ana"}, Lead: "x/lead"}
+	if err := s.Create(def); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{}, 4)
+	f.plays("x/ana", blocks(started))
+	post(t, s, "@ana levante novembro")
+	<-started
+	closeNow(t, s)
+
+	s = reopen(t, dir, f)
+	def.Members = []string{"x/lead"}
+	if err := s.Update(def); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResumeTask("time", "t1", ""); err == nil || !strings.Contains(err.Error(), "x/ana não é mais membro do canal") || !strings.Contains(err.Error(), "/resume t1 <agente>") {
+		t.Fatalf("resumed for a member that left: %v", err)
+	}
+	if n := len(f.inputsOf("x/ana")); n != 1 {
+		t.Fatalf("ana ran %d turns", n)
+	}
+	f.plays("x/lead", says("novembro: 410"))
+	if err := s.ResumeTask("time", "t1", "lead"); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the lead to answer", func() bool { return strings.Contains(transcript(s), "novembro: 410") })
+}
+
+// CH-25: a room forgets its oldest ended tasks, so its state does not grow
+// with its age; an id is never given twice, across a restart too.
+func TestState_OldEndedTasksAreForgotten(t *testing.T) {
+	dir := t.TempDir()
+	f := newFake()
+	s := reopen(t, dir, f)
+	if err := s.Create(Definition{Name: "time", Members: []string{"x/ana"}}); err != nil {
+		t.Fatal(err)
+	}
+	const n = keepEnded + 8
+	for i := 0; i < n; i++ {
+		f.plays("x/ana", says("feito"))
+		post(t, s, "@ana mais um")
+		quiet(t, s)
+	}
+	st := Store{Dir: dir}.loadState("time")
+	if len(st.Tasks) != keepEnded || st.Tasks[0].ID != "t9" || st.TaskSeq != n || len(st.Reqs) > keepEnded {
+		t.Fatalf("saved: %d tasks from %s, seq %d, %d reqs", len(st.Tasks), st.Tasks[0].ID, st.TaskSeq, len(st.Reqs))
+	}
+	if err := s.ResumeTask("time", "t1", ""); !errors.Is(err, ErrNoTask) {
+		t.Fatalf("a forgotten task: %v", err)
+	}
+	closeNow(t, s)
+
+	s = reopen(t, dir, f)
+	started := make(chan struct{}, 1)
+	f.plays("x/ana", blocks(started))
+	post(t, s, "@ana o próximo")
+	<-started
+	if got := tasksOf(s); len(got) != 1 || got["t39"] != "x/ana trabalhando" {
+		t.Fatalf("the next task after the restart: %v", got)
+	}
 }
