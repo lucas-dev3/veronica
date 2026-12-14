@@ -1,0 +1,221 @@
+package channel
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+// blocks is a turn that says it started and runs until it is cancelled.
+func blocks(started chan<- struct{}) turn {
+	return func(ctx context.Context, _ Thread, _ string) (string, error) {
+		started <- struct{}{}
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+}
+
+func reopen(t *testing.T, dir string, f *fakeRunner) *Service {
+	t.Helper()
+	s := New(Options{Store: Store{Dir: dir}, Runner: f})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = s.Close(ctx)
+	})
+	return s
+}
+
+func closeNow(t *testing.T, s *Service) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := s.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func tasksOf(s *Service) map[string]string {
+	v, _ := s.Get("time")
+	out := map[string]string{}
+	for _, t := range v.Tasks {
+		out[t.ID] = t.Owner + " " + t.State
+	}
+	return out
+}
+
+func transcript(s *Service) string {
+	v, _ := s.Get("time")
+	var b strings.Builder
+	for _, m := range v.Messages {
+		b.WriteString(line(m) + "\n")
+	}
+	return b.String()
+}
+
+func until(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timeout: %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// CH-20: work that was open when veronica closed comes back paused, with
+// one notice; nothing runs until the person resumes it, and the notice is
+// not repeated at the next start.
+func TestRestart_OpenTasksComeBackPaused(t *testing.T) {
+	dir := t.TempDir()
+	f := newFake()
+	s := reopen(t, dir, f)
+	if err := s.Create(Definition{Name: "time", Members: []string{"x/lead", "x/ana"}, Lead: "x/lead"}); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{}, 4)
+	// The lead gives a part to ana and waits; ana's turn is cut by the close.
+	f.plays("x/lead", calls("channel_assign", `{"to":"ana","task":"levante novembro","expected":"um número"}`, "espero a ana", nil))
+	f.plays("x/ana", blocks(started))
+	post(t, s, "@lead feche o mês")
+	<-started
+	closeNow(t, s)
+
+	s = reopen(t, dir, f)
+	if got := tasksOf(s); got["t1"] != "x/lead pausada" || got["t2"] != "x/ana pausada" {
+		t.Fatalf("tasks after the restart: %v", got)
+	}
+	tr := transcript(s)
+	for _, want := range []string{"A Veronica foi fechada com trabalho em andamento nesta sala", "- t1 (x/lead, pedido, estava esperando): @lead feche o mês",
+		"- t2 (x/ana, subtarefa, estava trabalhando): levante novembro", "/resume <id>"} {
+		if !strings.Contains(tr, want) {
+			t.Fatalf("the notice lacks %q:\n%s", want, tr)
+		}
+	}
+	if n := len(f.inputsOf("x/ana")); n != 1 {
+		t.Fatalf("ana ran %d turns: something resumed by itself", n)
+	}
+	closeNow(t, s)
+	s = reopen(t, dir, f)
+	if n := strings.Count(transcript(s), "A Veronica foi fechada"); n != 1 {
+		t.Fatalf("the notice is there %d times", n)
+	}
+
+	// Resumed one by one: ana ends, then the lead, which waited for her.
+	f.plays("x/ana", says("novembro fechou em 410"))
+	f.plays("x/lead", says("mês fechado: 410"))
+	if err := s.ResumeTask("time", "t1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := tasksOf(s); got["t1"] != "x/lead esperando" {
+		t.Fatalf("the lead, resumed with a subtask still paused: %v", got)
+	}
+	if err := s.ResumeTask("time", "T2", ""); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the request to end", func() bool { return len(tasksOf(s)) == 0 })
+	in := f.inputsOf("x/ana")
+	if got := in[len(in)-1]; !strings.Contains(got, "retomada, aviso da Veronica") || !strings.Contains(got, "estava pausada") || !strings.Contains(got, "Tarefa: levante novembro") {
+		t.Fatalf("ana's resumed turn:\n%s", got)
+	}
+	lead := f.inputsOf("x/lead")
+	if got := lead[len(lead)-1]; !strings.Contains(got, "resultado de x/ana") || !strings.Contains(got, "novembro fechou em 410") {
+		t.Fatalf("the lead's turn after ana:\n%s", got)
+	}
+	if tr := transcript(s); !strings.Contains(tr, "[x/lead] (em resposta a #1): mês fechado: 410") || !strings.Contains(tr, "tarefa t2 retomada pelo usuário (x/ana)") {
+		t.Fatalf("transcript:\n%s", tr)
+	}
+}
+
+// CH-21: one task is stopped or handed to another member; the others go on.
+func TestStopAndResumeOneTask(t *testing.T) {
+	s, f := setup(t, "x/lead", "x/lead", "x/ana", "x/ben")
+	started := make(chan struct{}, 4)
+	f.plays("x/ana", blocks(started))
+	f.plays("x/ben", blocks(started))
+	post(t, s, "@ana @ben cada um faz a sua parte")
+	<-started
+	<-started
+	if err := s.StopTask("time", "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tasksOf(s); len(got) != 1 || got["t2"] != "x/ben trabalhando" {
+		t.Fatalf("after stopping t1: %v", got)
+	}
+	if tr := transcript(s); !strings.Contains(tr, "tarefa t1 (x/ana) interrompida pelo usuário") {
+		t.Fatalf("transcript:\n%s", tr)
+	}
+	for id, want := range map[string]string{"t9": "não tem tarefa", "t2": "já está em andamento"} {
+		if err := s.ResumeTask("time", id, ""); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("ResumeTask(%s) = %v", id, err)
+		}
+	}
+	if err := s.StopTask("time", "t1"); err == nil || !strings.Contains(err.Error(), "já está interrompida") {
+		t.Fatalf("stopping twice: %v", err)
+	}
+	if err := s.ResumeTask("time", "t1", "zeca"); err == nil || !strings.Contains(err.Error(), "não é membro") {
+		t.Fatalf("handing to a stranger: %v", err)
+	}
+	// Resumed by the same member right after the stop, before the cut turn
+	// is gone: the new turn is the task's, the old one is not.
+	f.plays("x/ana", says("parte da ana, de novo"))
+	if err := s.ResumeTask("time", "t1", ""); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "ana to answer", func() bool { return strings.Contains(transcript(s), "parte da ana, de novo") })
+	if err := s.ResumeTask("time", "t1", ""); err == nil || !strings.Contains(err.Error(), "já foi concluída") {
+		t.Fatalf("resuming a done task: %v", err)
+	}
+	if err := s.StopTask("time", "t2"); err != nil {
+		t.Fatal(err)
+	}
+	// Handed to the lead, who answers it.
+	f.plays("x/lead", says("fiz a parte da ana"))
+	if err := s.ResumeTask("time", "t2", "lead"); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the lead to answer", func() bool { return strings.Contains(transcript(s), "fiz a parte da ana") })
+	in := f.inputsOf("x/lead")
+	if got := in[len(in)-1]; !strings.Contains(got, "era de x/ben e estava interrompida") || !strings.Contains(got, "Pedido do usuário (mensagem #1)") {
+		t.Fatalf("the lead's turn:\n%s", got)
+	}
+	if !s.HasTask("time", "#T2") || s.HasTask("time", "ana") {
+		t.Fatal("HasTask")
+	}
+	if err := s.StopTask("time", "nada"); !errors.Is(err, ErrNoTask) {
+		t.Fatalf("unknown id: %v", err)
+	}
+}
+
+// CH-22: a message of the person to a member that already works on a
+// request of theirs joins that request: the turn is cut and the same task
+// runs again with the correction. No second request starts.
+func TestPost_CorrectionJoinsTheRequestInProgress(t *testing.T) {
+	s, f := setup(t, "x/lead", "x/lead", "x/ana")
+	started := make(chan struct{}, 4)
+	f.plays("x/ana", blocks(started), says("relatório pelo banco B"))
+	post(t, s, "@ana faça o relatório pelo banco A")
+	<-started
+	post(t, s, "@ana na verdade use o banco B")
+	until(t, "ana to answer", func() bool { return strings.Contains(transcript(s), "relatório pelo banco B") && len(tasksOf(s)) == 0 })
+	in := f.inputsOf("x/ana")
+	if len(in) != 2 {
+		t.Fatalf("ana ran %d turns, want the one cut and the one with the correction", len(in))
+	}
+	for _, want := range []string{"correção do usuário ao pedido #1, que você já atende; mensagem #2]\n@ana na verdade use o banco B", "Não recomece do zero"} {
+		if !strings.Contains(in[1], want) {
+			t.Fatalf("the second turn lacks %q:\n%s", want, in[1])
+		}
+	}
+	tr := transcript(s)
+	if !strings.Contains(tr, "a mensagem #2 entrou como correção no pedido em andamento de x/ana (pedido #1)") || !strings.Contains(tr, "[x/ana] (em resposta a #1): relatório pelo banco B") {
+		t.Fatalf("transcript:\n%s", tr)
+	}
+	// With nothing in progress the next message is a request of its own.
+	f.plays("x/ana", says("outra resposta"))
+	post(t, s, "@ana outro assunto")
+	until(t, "the new request", func() bool { return strings.Contains(transcript(s), "(em resposta a #5): outra resposta") })
+}

@@ -513,9 +513,11 @@ Dentro da sala, os comandos valem para aquele canal:
     /lead <agente|->   define o líder, que precisa estar no canal (- deixa sem líder)
     /edit              abre o formulário do canal preenchido: descrição, agentes, líder e instruções
     /stop              interrompe o trabalho do canal
+    /stop <id>         interrompe só uma tarefa da sala (o id aparece na linha "agora:", por exemplo t3)
+    /resume <id> [agente]  retoma uma tarefa pausada, interrompida ou que falhou; com agente, passa a tarefa a ele
     /delete            apaga o canal e a conversa dele, depois de confirmar (s apaga, n cancela)
 
-`/add`, `/remove` e `/lead` só existem dentro da sala. `/edit`, `/stop` e `/delete` sem nome de agente também valem para o canal selecionado no painel. O nome do canal não muda depois de criado.
+`/add`, `/remove`, `/lead` e `/resume` só existem dentro da sala. `/edit`, `/stop` e `/delete` sem nome de agente também valem para o canal selecionado no painel. O nome do canal não muda depois de criado.
 
 Na sala, o que você escreve vai para a transcrição e alguém responde. Quem:
 
@@ -540,15 +542,22 @@ Limites, para a sala não correr solta: cada pedido seu permite até 8 subtarefa
 
 **Conversa própria por canal.** Cada agente tem, em cada canal, um histórico separado do chat direto dele (no modo conta, uma sessão do Claude Code separada). O que foi dito na sala não aparece no chat direto e vice-versa, e o agente atende a sala e você ao mesmo tempo. Os turnos da sala contam no limite de turnos em paralelo, e o uso vai para `/usage` no nome do agente. Na sala o agente tem as ferramentas dele, as skills e os MCPs; não tem `send_message` e as outras ferramentas de mensagem entre agentes, que são do chat direto.
 
-Arquivos, em `~/.config/veronica/channels/<canal>/`: `channel.yaml` (nome, descrição, instruções, membros, líder; as instruções entram no começo do prompt de cada membro naquela sala), `messages.jsonl` (a transcrição; cada mensagem tem um número, `#12`, que os agentes usam para se referir a ela), `state.json` (até onde cada membro leu) e `sessions/` (a conversa de cada membro no canal). Até 16 membros por canal.
+Arquivos, em `~/.config/veronica/channels/<canal>/`: `channel.yaml` (nome, descrição, instruções, membros, líder; as instruções entram no começo do prompt de cada membro naquela sala), `messages.jsonl` (a transcrição; cada mensagem tem um número, `#12`, que os agentes usam para se referir a ela), `state.json` (até onde cada membro leu, e as tarefas da sala) e `sessions/` (a conversa de cada membro no canal). Até 16 membros por canal.
+
+**Depois de fechar a Veronica.** As tarefas da sala são gravadas a cada mudança. O que estava em andamento, na fila ou esperando quando a Veronica fechou volta **pausado**: nada roda sozinho, e a sala publica uma vez o aviso com a lista ("t1 (operador, pedido, estava trabalhando): ..."). Um turno cortado pode ter feito parte do trabalho, por isso a decisão é sua, tarefa por tarefa: `/resume t1` retoma, `/resume t1 analista` passa a outro membro, `/stop t1` encerra uma e `/stop` encerra todas. O agente que retoma recebe o aviso de conferir o que já foi feito antes de continuar; o que recebe a tarefa de outro é avisado de que o trabalho anterior não está na conversa dele. Quem esperava o resultado de uma subtarefa volta a esperar quando ela é retomada; se você a encerra, ele segue sem o resultado.
+
+**Correção a um pedido em andamento.** Se você escreve a um membro (`@nome`, ou o único que pode trabalhar) que já atende um pedido seu, a mensagem entra nesse pedido como correção, em vez de virar um pedido novo lido só depois: o turno em andamento é cortado e a mesma tarefa roda de novo com a correção, na mesma conversa. A sala avisa ("a mensagem #6 entrou como correção no pedido em andamento de operador"). Para um pedido separado, espere o atual terminar ou encerre-o com `/stop <id>`.
 
 Limites honestos:
 
-- O trabalho em andamento não sobrevive ao fechamento: a transcrição e as conversas ficam, mas tarefas que rodavam ou esperavam são abandonadas (a sala não avisa ao reabrir). Peça de novo.
+- Ao reabrir, nada é retomado sozinho, e a Veronica não sabe até onde o turno cortado chegou: quem confere é o agente que retoma, e você.
+- A correção corta o turno do membro: uma chamada de ferramenta em andamento é interrompida, e o que ela já fez fica feito. As subtarefas que ele deu continuam rodando. Uma mensagem sem `@nome` numa sala com vários membros não vira correção: vai ao líder, como pedido novo.
+- A escolha do líder que estava em andamento ao fechar é perdida: esse pedido fica sem resposta e sem aviso. Peça de novo.
+- Nas salas não há `start_background`: um comando continua limitado aos 120 segundos do `shell`.
 - A sala mostra as mensagens e quem trabalha agora, não o texto chegando nem as chamadas de ferramenta de cada membro.
-- Não há rotinas agendadas no canal, memória do canal, imagens, nem envio para um canal a partir de outra conversa. Um agente não cancela uma subtarefa que deu; o `/stop` da sala para tudo.
+- Não há rotinas agendadas no canal, memória do canal, imagens, nem envio para um canal a partir de outra conversa. Um agente não cancela uma subtarefa que deu; você encerra uma com `/stop <id>`.
 - Só uma Veronica por vez deve usar um canal: a segunda só é recusada enquanto a primeira roda um turno do mesmo membro, e as duas escreveriam na mesma transcrição.
-- Com o modelo real (modo conta, haiku) foram exercitados: o líder escolhendo um membro, um membro delegando com `channel_assign` e juntando o resultado, parar o canal e reabrir a Veronica. `channel_transfer`, `channel_reply`, `@todos`, os limites e o modo API só rodaram com modelos falsos.
+- Com o modelo real (modo conta, haiku) foram exercitados: o líder escolhendo um membro, um membro delegando com `channel_assign` e juntando o resultado, parar o canal, fechar a Veronica com uma tarefa em andamento e reabrir (aviso e tarefa pausada), passar a tarefa pausada a outro membro, parar uma tarefa só e corrigir um pedido em andamento. Retomar um pedido que esperava subtarefas, `channel_transfer`, `channel_reply`, `@todos`, os limites e o modo API só rodaram com modelos falsos.
 
 ## Fluxos de trabalho
 

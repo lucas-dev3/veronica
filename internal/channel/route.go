@@ -112,6 +112,7 @@ func (s *Service) route(r *room, msg Message) {
 			}
 			s.startRoots(r, msg, to)
 		}
+		s.save(r)
 	}
 	s.mu.Unlock()
 	s.changed()
