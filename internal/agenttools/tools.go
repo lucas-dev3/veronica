@@ -34,6 +34,7 @@ var catalog = []entry{
 	{"update_space", manages, newUpdateSpace},
 	{"move_space", manages, newMoveSpace},
 	{"delete_space", manages, newDeleteSpace},
+	{"create_channel", manages, newCreateChannel},
 	{"start_task", always, newStartTask},
 	{"message_task", always, newMessageTask},
 	{"close_task", always, newCloseTask},
