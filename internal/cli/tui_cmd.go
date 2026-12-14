@@ -110,6 +110,9 @@ func openScreen(ctx context.Context, d Deps) (code int) {
 	}
 	opts := tuiOptions(d)
 	opts.LoadAgent = d.Agents.Load
+	if d.Agents.IsBuiltin(agentdef.BuiltinName) {
+		opts.FixedAgent = agentdef.BuiltinName
+	}
 	screenBus := &busImpl{d: bd, mgr: mgr}
 	opts.UpdateAgent = screenBus.ScreenUpdate
 	opts.DeleteAgent = screenBus.ScreenDelete

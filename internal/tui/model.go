@@ -63,7 +63,10 @@ var _ Orchestrator = (*orchestrator.Manager)(nil)
 
 // Options configures the screen. Nil funcs mean the item is not shown.
 type Options struct {
-	Version string
+	// FixedAgent is the path of the agent that comes with the program and
+	// cannot be edited, moved nor deleted; "" = none.
+	FixedAgent string
+	Version    string
 	// Update finds and installs new versions; nil means none.
 	// NoUpdateCheck keeps the screen from looking when it opens.
 	Update        Updater
@@ -1399,6 +1402,20 @@ func (m *model) targetAgent(ref string) (string, bool) {
 	return "", false
 }
 
+// fixedAgentStatus is the answer to /edit, /move and /delete on the fixed
+// agent.
+const fixedAgentStatus = "veronica é a agente fixa: não pode ser editada, movida nem apagada"
+
+// fixed reports whether path is the fixed agent, and says so on the status
+// line: the commands that change an agent stop there.
+func (m *model) fixed(path string) bool {
+	if m.opts.FixedAgent == "" || path != m.opts.FixedAgent {
+		return false
+	}
+	m.setStatus(fixedAgentStatus, true)
+	return true
+}
+
 // execute runs one command line. All command behavior lives here.
 func (m *model) execute(line string) tea.Cmd {
 	cmd, err := ParseCommandIn(line, m.mode == modeChat)
@@ -1525,7 +1542,7 @@ func (m *model) execute(line string) tea.Cmd {
 		return m.roomCommand(m.chanName, cmd)
 	case "move":
 		path, ok := m.targetAgent(cmd.Agent)
-		if !ok {
+		if !ok || m.fixed(path) {
 			return nil
 		}
 		return m.startMove(path, cmd.Rest)
@@ -1549,7 +1566,7 @@ func (m *model) execute(line string) tea.Cmd {
 			return nil
 		}
 		path, ok := m.targetAgent(cmd.Agent)
-		if !ok {
+		if !ok || m.fixed(path) {
 			return nil
 		}
 		m.confirmDel = path
@@ -1576,7 +1593,7 @@ func (m *model) execute(line string) tea.Cmd {
 			return nil
 		}
 		path, ok := m.targetAgent(cmd.Agent)
-		if !ok {
+		if !ok || m.fixed(path) {
 			return nil
 		}
 		cur, err := m.opts.LoadAgent(path)
