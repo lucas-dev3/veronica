@@ -330,3 +330,48 @@ func TestState_OldEndedTasksAreForgotten(t *testing.T) {
 		t.Fatalf("the next task after the restart: %v", got)
 	}
 }
+
+// CH-26: a subtask stopped while the task that waits for it is paused is
+// not announced as a result; and what an edit of the channel stops is
+// saved at once.
+func TestStopTask_PausedParentAndEditSaves(t *testing.T) {
+	dir := t.TempDir()
+	f := newFake()
+	s := reopen(t, dir, f)
+	def := Definition{Name: "time", Members: []string{"x/lead", "x/ana"}, Lead: "x/lead"}
+	if err := s.Create(def); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{}, 4)
+	f.plays("x/lead", calls("channel_assign", `{"to":"ana","task":"levante novembro"}`, "espero a ana", nil))
+	f.plays("x/ana", blocks(started))
+	post(t, s, "@lead feche o mês")
+	<-started
+	until(t, "the lead to wait", func() bool { return tasksOf(s)["t1"] == "x/lead esperando" })
+	closeNow(t, s)
+
+	s = reopen(t, dir, f)
+	if err := s.StopTask("time", "t2"); err != nil {
+		t.Fatal(err)
+	}
+	tr := transcript(s)
+	if strings.Contains(tr, "ficou guardado") || !strings.Contains(tr, "a tarefa t2 (x/ana) terminou sem resultado. A tarefa t1 (x/lead), que a esperava, está pausada: /resume t1 para ela seguir sem esse resultado") {
+		t.Fatalf("the notice of a stopped subtask:\n%s", tr)
+	}
+
+	// The lead resumes and works; ana's part of a new request is cut by the edit.
+	f.plays("x/lead", blocks(started))
+	if err := s.ResumeTask("time", "t1", ""); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	def.Members, def.Lead = []string{"x/ana"}, ""
+	if err := s.Update(def); err != nil {
+		t.Fatal(err)
+	}
+	for _, sv := range (Store{Dir: dir}).loadState("time").Tasks {
+		if sv.ID == "t1" && sv.State != StateStopped {
+			t.Fatalf("saved after the edit: t1 %s", sv.State)
+		}
+	}
+}

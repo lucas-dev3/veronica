@@ -88,6 +88,12 @@ func (g gauge) estimate(sent int) int {
 	return sent / charsPerToken
 }
 
+// unfence takes from a text the model wrote what could close the block it
+// goes into, or open another: the marks of the Veronica's blocks.
+func unfence(s string) string {
+	return strings.NewReplacer("<<<", "« ", ">>>", " »").Replace(s)
+}
+
 func cutRunes(s string, n int) (string, bool) {
 	rs := []rune(s)
 	if len(rs) <= n {
@@ -141,6 +147,7 @@ func (r *Runtime) compact(ctx context.Context, def agentdef.Definition, specs []
 			h.OnUsage(*reply.Usage)
 		}
 		summary, _ = cutRunes(strings.TrimSpace(llm.FinalText([]llm.Message{reply})), maxSummaryRunes)
+		summary = unfence(summary)
 	}
 	if summary == "" && !forced {
 		if err == nil {

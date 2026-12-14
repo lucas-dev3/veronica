@@ -368,6 +368,7 @@ func (s *Service) Update(d Definition) error {
 		}
 	}
 	s.pump(r)
+	s.save(r) // what was stopped does not come back paused after a crash
 	s.mu.Unlock()
 	s.changed()
 	return nil
@@ -742,8 +743,13 @@ func (s *Service) settle(r *room, t *task, res result) {
 	p.fresh = append(p.fresh, res)
 	if p.state == StatePaused {
 		// Nothing runs by itself: the person is told where the result is.
-		s.post(r, Message{Kind: KindSystem, ReplyTo: p.request, Text: fmt.Sprintf("o resultado da tarefa %s (%s) ficou guardado para a tarefa %s (%s), que está pausada: /resume %s para ela usar o resultado, /stop %s para encerrar.",
-			t.id, t.owner, p.id, p.owner, p.id, p.id)})
+		text := fmt.Sprintf("o resultado da tarefa %s (%s) ficou guardado para a tarefa %s (%s), que está pausada: /resume %s para ela usar o resultado, /stop %s para encerrar.",
+			t.id, t.owner, p.id, p.owner, p.id, p.id)
+		if res.failed {
+			text = fmt.Sprintf("a tarefa %s (%s) terminou sem resultado. A tarefa %s (%s), que a esperava, está pausada: /resume %s para ela seguir sem esse resultado, /stop %s para encerrar.",
+				t.id, t.owner, p.id, p.owner, p.id, p.id)
+		}
+		s.post(r, Message{Kind: KindSystem, ReplyTo: p.request, Text: text})
 	}
 	if p.state == StateWaiting && len(p.deps) == 0 {
 		p.state = StateQueued

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,9 +50,16 @@ func plantedNote(text string) bool {
 	}
 	s := b.String()
 	return strings.Contains(s, "<<<") || strings.Contains(s, ">>>") || strings.HasPrefix(s, "#") ||
-		strings.Contains(s, "[avisoda") || strings.Contains(s, "avisodaveronica") ||
-		(strings.Contains(s, "veronica") && strings.ContainsAny(s, "[]"))
+		strings.Contains(s, "[aviso") || strings.Contains(s, "avisodaveronica") ||
+		bracketedVeronica.MatchString(s)
 }
+
+// bracketedVeronica is a bracket that opens on the name of the program,
+// as the header of its notices does ("[aviso da Veronica", "[Veronica:").
+// The text it reads has no spaces. A sentence that only names the agent
+// veronica and has a bracket elsewhere ("pedi à veronica [3] agentes") is
+// not one.
+var bracketedVeronica = regexp.MustCompile(`\[[^\]]{0,40}veronica`)
 
 // Remember keeps a note of from (agenttools.Bus). A note read in every
 // conversation is only made in a turn the user started: in a turn started
