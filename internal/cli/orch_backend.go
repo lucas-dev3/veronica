@@ -250,6 +250,10 @@ func (h *baseHandle) localDef() (agentdef.Definition, *tools.Registry) {
 				}
 			}
 		}
+		// What it chose to keep from other conversations, after the rules.
+		if mem := memoryGuidance(h.d.Sessions, h.def.Key(), true); mem != "" {
+			g += "\n\n" + mem
+		}
 		def.Instructions = g + "\n\n" + def.Instructions
 	}
 	return withSkills(h.skillsHome, def, tools.NewRegistry(all...))

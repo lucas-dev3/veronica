@@ -251,6 +251,13 @@ func (m *model) memoriaRows(cw, n int) []string {
 		tools = append(tools, clip(t, cw))
 	}
 	items = append(items, memItem{"Ferramentas", orNone(strings.Join(tools, ", "))})
+	if m.opts.AgentNotes != nil {
+		detail := "nenhuma"
+		if n, ess := m.opts.AgentNotes(s.Path); n > 0 {
+			detail = fmt.Sprintf("%d, %d lida(s) em toda conversa", n, ess)
+		}
+		items = append(items, memItem{"Notas que o agente guardou", detail})
+	}
 	if rel := m.relatedAgents(s, cw); rel != "" {
 		items = append(items, memItem{"Agentes relacionados", rel})
 	}

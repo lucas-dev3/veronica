@@ -268,6 +268,7 @@ func tuiOptions(d Deps) tui.Options {
 		Models:      screenModels(d),
 		MCPServers:  screenMCPServers(d),
 		ModelNote:   screenModelNote(d),
+		AgentNotes:  screenNotes(d.Sessions),
 		Providers:   screenProviders{d: d},
 		Usage:       screenUsage(d),
 		UsageStamp:  d.usageStore().Stamp,

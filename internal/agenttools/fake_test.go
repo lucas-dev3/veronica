@@ -2,6 +2,7 @@ package agenttools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/lucas-dev3/veronica/internal/agentdef"
@@ -13,6 +14,9 @@ type fakeBus struct {
 	jobCalls  []string
 	jobRes    JobResult
 	jobErr    error
+	mems      []MemoryNote
+	memErr    error
+	hist      []HistoryItem
 	cancels   []string // "from -> ref id" of each Cancel call
 	cancelRes CancelResult
 	cancelErr error
@@ -251,6 +255,29 @@ func (f *fakeBus) StartJob(_ context.Context, from, workdir, command string, min
 	f.jobCalls = append(f.jobCalls, fmt.Sprintf("%s|%s|%s|%d", from, workdir, command, minutes))
 	return f.jobRes, f.jobErr
 }
+
+func (f *fakeBus) Remember(_ context.Context, from, text string, essential bool) (MemoryNote, error) {
+	if f.memErr != nil {
+		return MemoryNote{}, f.memErr
+	}
+	m := MemoryNote{ID: fmt.Sprintf("m%d", len(f.mems)+1), Text: text, Essential: essential}
+	f.mems = append(f.mems, m)
+	return m, nil
+}
+
+func (f *fakeBus) Forget(_ context.Context, from, id string) (MemoryNote, error) {
+	for i, m := range f.mems {
+		if m.ID == id {
+			f.mems = append(f.mems[:i], f.mems[i+1:]...)
+			return m, nil
+		}
+	}
+	return MemoryNote{}, errors.New("não há nota com esse memoryId")
+}
+
+func (f *fakeBus) Memories(context.Context, string) ([]MemoryNote, error) { return f.mems, f.memErr }
+
+func (f *fakeBus) History(context.Context, string) ([]HistoryItem, error) { return f.hist, nil }
 
 func (f *fakeBus) StopJob(_ context.Context, from, id string, _ TurnInfo) (JobResult, error) {
 	f.jobCalls = append(f.jobCalls, "stop "+from+" "+id)

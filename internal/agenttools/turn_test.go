@@ -131,3 +131,15 @@ func (busStub) StartJob(context.Context, string, string, string, int, TurnInfo) 
 func (busStub) StopJob(context.Context, string, string, TurnInfo) (JobResult, error) {
 	return JobResult{}, nil
 }
+
+func (busStub) Remember(context.Context, string, string, bool) (MemoryNote, error) {
+	return MemoryNote{}, nil
+}
+
+func (busStub) Forget(context.Context, string, string) (MemoryNote, error) {
+	return MemoryNote{}, nil
+}
+
+func (busStub) Memories(context.Context, string) ([]MemoryNote, error) { return nil, nil }
+
+func (busStub) History(context.Context, string) ([]HistoryItem, error) { return nil, nil }

@@ -136,7 +136,7 @@ func TestWiring_SendMessageStartsRecipientTurn(t *testing.T) {
 	if len(a) < 3 {
 		t.Fatalf("a made %d requests", len(a))
 	}
-	if got := specNames(a[0].Tools); !slices.Equal(got, []string{"send_message", "list_agents", "cancel_request", "no_update", "start_task", "message_task", "close_task", "ask_user"}) {
+	if got := specNames(a[0].Tools); !slices.Equal(got, []string{"send_message", "list_agents", "cancel_request", "no_update", "start_task", "message_task", "close_task", "remember", "forget_memory", "search_memories", "history_search", "history_read", "ask_user"}) {
 		t.Fatalf("a's tools = %v", got)
 	}
 	res := toolResults(a[2])

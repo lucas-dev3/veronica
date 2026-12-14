@@ -183,6 +183,14 @@ type Bus interface {
 	// StopJob kills the command id of from.
 	StartJob(ctx context.Context, from, workdir, command string, minutes int, t TurnInfo) (JobResult, error)
 	StopJob(ctx context.Context, from, id string, t TurnInfo) (JobResult, error)
+	// Remember keeps text as a note of from, beyond its conversation;
+	// Forget removes the note id; Memories returns them all, oldest first.
+	Remember(ctx context.Context, from, text string, essential bool) (MemoryNote, error)
+	Forget(ctx context.Context, from, id string) (MemoryNote, error)
+	Memories(ctx context.Context, from string) ([]MemoryNote, error)
+	// History returns the past work of from that it may search, oldest
+	// first within each conversation and task.
+	History(ctx context.Context, from string) ([]HistoryItem, error)
 	// MessageTask gives text to the task id of from as a follow-up.
 	MessageTask(ctx context.Context, from, id, text string, t TurnInfo) (TaskResult, error)
 	// CloseTask stops and closes the task id of from.

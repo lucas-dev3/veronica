@@ -283,8 +283,13 @@ func (b *busImpl) ScreenDelete(path string, history bool) error {
 		if err := b.d.Agents.Delete(path); err != nil {
 			return "", fmt.Errorf("apagando o agente %s: %v", path, err)
 		}
+		// The memories are of the agent that is gone: an agent made later
+		// with the same name never reads them.
+		if err := b.d.Sessions.DropMemories(path); err != nil {
+			return "", fmt.Errorf("agente %s apagado, mas as memórias não: %v", path, err)
+		}
 		if history {
-			if err := b.d.Sessions.Reset(path); err != nil {
+			if err := b.d.Sessions.Purge(path); err != nil {
 				return "", fmt.Errorf("agente %s apagado, mas o histórico não: %v", path, err)
 			}
 		} else if err := b.d.Sessions.RemoveQuestion(path); err != nil {
@@ -303,7 +308,8 @@ func (b *busImpl) ScreenClear(path string) error {
 		if err := b.probeLock(path, "limpar"); err != nil {
 			return err
 		}
-		if err := b.d.Sessions.Reset(path); err != nil {
+		// Out of the agent's context, kept for history_search (session.Clear).
+		if err := b.d.Sessions.Clear(path, time.Now()); err != nil {
 			return fmt.Errorf("apagando o histórico de %s: %v", path, err)
 		}
 		return nil

@@ -120,6 +120,11 @@ func (b *orchBackend) runThread(ctx context.Context, def agentdef.Definition, th
 			def.Tools = append(def.Tools, t.Name())
 		}
 		reg = tools.NewRegistry(all...)
+		// A task, a channel: the agent's essential notes are read there
+		// too, without the tools that change them.
+		if mem := memoryGuidance(d.Sessions, key, false); mem != "" {
+			def.Instructions = mem + "\n\n" + def.Instructions
+		}
 		if th.System != "" { // ahead, so the agent's own text has the last word
 			def.Instructions = th.System + "\n\n" + def.Instructions
 		}
