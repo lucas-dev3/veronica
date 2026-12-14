@@ -96,6 +96,9 @@ type busImpl struct {
 	// the audit log they are written to (nil: no permanent record).
 	now   func() time.Time
 	audit func() (audit.Logger, error)
+	// channels creates the channels an agent asks for (create_channel);
+	// nil: there are none here.
+	channels channelCreator
 	// tasks runs the agents' own tasks (start_task); nil: there are none.
 	tasks *task.Service
 }

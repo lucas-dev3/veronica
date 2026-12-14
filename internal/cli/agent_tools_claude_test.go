@@ -113,7 +113,7 @@ func TestClaudeTools_ManagerListsManagementTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := claudeRunnerFor(t, e, &recBus{}, "gerente")
-	if got := mcpToolNames(t, r); !slices.Equal(got, []string{"send_message", "list_agents", "cancel_request", "no_update", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "start_task", "message_task", "close_task", "remember", "forget_memory", "search_memories", "history_search", "history_read", "start_new_chat", "ask_user"}) {
+	if got := mcpToolNames(t, r); !slices.Equal(got, []string{"send_message", "list_agents", "cancel_request", "no_update", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "create_channel", "start_task", "message_task", "close_task", "remember", "forget_memory", "search_memories", "history_search", "history_read", "start_new_chat", "ask_user"}) {
 		t.Fatalf("tools/list = %v", got)
 	}
 }

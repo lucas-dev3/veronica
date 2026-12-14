@@ -319,6 +319,14 @@ func (r *room) openTasks() []*task {
 
 // Create saves a new channel.
 func (s *Service) Create(d Definition) error {
+	if err := s.create(d); err != nil {
+		return err
+	}
+	s.changed() // an agent may have created it: the screens did not ask
+	return nil
+}
+
+func (s *Service) create(d Definition) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {

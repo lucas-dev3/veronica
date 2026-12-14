@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/lucas-dev3/veronica/internal/bgjob"
+	"github.com/lucas-dev3/veronica/internal/channel"
 	"io"
 	"os"
 	"os/signal"
@@ -63,11 +64,11 @@ func openScreen(ctx context.Context, d Deps) (code int) {
 	held := &lockedBuffer{}
 	bd := d
 	bd.Out, bd.Err = held, held
-	mgr, agents, tasks, closeAudit := screenManagerTasks(d, bd)
+	// The channels run their members' turns on mgr too, and are what an
+	// agent's create_channel reaches.
+	mgr, agents, tasks, channels, closeAudit := screenManagerAll(d, bd)
 	// The flows run their steps on mgr; the generator's completer gets bd.
 	flows, engine := screenFlows(bd, mgr, agents)
-	// The channels run their members' turns on mgr too.
-	channels := screenChannels(bd, mgr)
 	var quitErr error // Close error of /quit, shown only on the lost last frame
 	defer func() {
 		closeCtx, cancel := context.WithTimeout(context.Background(), tuiCloseTimeout)
@@ -183,6 +184,14 @@ func screenManager(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveSour
 // agents' own tasks (nil when the tasks folder is not configured), which
 // runs their turns on the Manager and is what start_task reaches.
 func screenManagerTasks(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveSource, tasks *task.Service, closeAudit func() error) {
+	mgr, agents, tasks, _, closeAudit = screenManagerAll(d, bd)
+	return mgr, agents, tasks, closeAudit
+}
+
+// screenManagerAll is screenManagerTasks that also returns the service of
+// the channels (nil when their folder is not configured), which the agents'
+// Bus creates channels in.
+func screenManagerAll(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveSource, tasks *task.Service, channels *channel.Service, closeAudit func() error) {
 	var bus agenttools.Bus
 	backend, closeAudit := newOrchBackend(bd, func() agenttools.Bus { return bus })
 	agents = &effectiveSource{Store: d.Agents}
@@ -222,8 +231,12 @@ func screenManagerTasks(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiv
 		jobs.Close() // with the screen: no command outlives it
 		return closeLog()
 	}
-	bus = &busImpl{d: bd, mgr: mgr, audit: backend.(*orchBackend).audit.get, tasks: tasks, jobs: jobs}
-	return mgr, agents, tasks, closeAudit
+	impl := &busImpl{d: bd, mgr: mgr, audit: backend.(*orchBackend).audit.get, tasks: tasks, jobs: jobs}
+	if channels = screenChannels(bd, mgr); channels != nil {
+		impl.channels = channels // only when set: a nil *channel.Service in the interface would not be nil
+	}
+	bus = impl
+	return mgr, agents, tasks, channels, closeAudit
 }
 
 // managerOptions configures the screen's Manager: failures are described

@@ -151,7 +151,7 @@ func TestAPITools_ManagerGetsManagementTools(t *testing.T) {
 	def, _ := e.d.Agents.Load("gerente")
 	apiTurn(t, e, &recBus{}, "gerente", def, "oi")
 	got := specNames(e.fake.Requests[0].Tools)
-	if !slices.Equal(got, []string{"send_message", "list_agents", "cancel_request", "no_update", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "start_task", "message_task", "close_task", "remember", "forget_memory", "search_memories", "history_search", "history_read", "start_new_chat", "ask_user"}) {
+	if !slices.Equal(got, []string{"send_message", "list_agents", "cancel_request", "no_update", "create_agent", "update_agent", "delete_agent", "list_models", "list_spaces", "create_space", "update_space", "move_space", "delete_space", "create_channel", "start_task", "message_task", "close_task", "remember", "forget_memory", "search_memories", "history_search", "history_read", "start_new_chat", "ask_user"}) {
 		t.Fatalf("tools offered = %v", got)
 	}
 }
@@ -399,3 +399,7 @@ func (b *recBus) Memories(context.Context, string) ([]agenttools.MemoryNote, err
 func (b *recBus) History(context.Context, string) ([]agenttools.HistoryItem, error) { return nil, nil }
 
 func (b *recBus) NewChat(context.Context, string, string, agenttools.TurnInfo) error { return nil }
+
+func (b *recBus) CreateChannel(context.Context, string, agenttools.ChannelSpec, agenttools.TurnInfo) (string, error) {
+	return "", nil
+}

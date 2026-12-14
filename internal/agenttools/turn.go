@@ -160,6 +160,9 @@ type Bus interface {
 	ListModels() ([]ModelInfo, error)
 	// ListSpaces returns the spaces (at most 100) and the total.
 	ListSpaces(from string) ([]SpaceInfo, int, error)
+	// CreateChannel creates a channel on behalf of caller, only in a turn
+	// the user started, and returns its name.
+	CreateChannel(ctx context.Context, caller string, in ChannelSpec, t TurnInfo) (string, error)
 	// CreateSpace saves a new space on behalf of caller and returns its path.
 	CreateSpace(ctx context.Context, caller string, in agentdef.Space, t TurnInfo) (string, error)
 	// UpdateSpace applies patch to the space ref on behalf of caller and

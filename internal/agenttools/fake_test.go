@@ -18,6 +18,7 @@ type fakeBus struct {
 	memErr    error
 	hist      []HistoryItem
 	newChats  []string
+	channels  []ChannelSpec
 	cancels   []string // "from -> ref id" of each Cancel call
 	cancelRes CancelResult
 	cancelErr error
@@ -283,6 +284,11 @@ func (f *fakeBus) History(context.Context, string) ([]HistoryItem, error) { retu
 func (f *fakeBus) NewChat(_ context.Context, from, summary string, _ TurnInfo) error {
 	f.newChats = append(f.newChats, from+"|"+summary)
 	return f.memErr
+}
+
+func (f *fakeBus) CreateChannel(_ context.Context, caller string, in ChannelSpec, _ TurnInfo) (string, error) {
+	f.channels = append(f.channels, in)
+	return in.Name, f.memErr
 }
 
 func (f *fakeBus) StopJob(_ context.Context, from, id string, _ TurnInfo) (JobResult, error) {
