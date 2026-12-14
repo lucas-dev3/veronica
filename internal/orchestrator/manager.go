@@ -1509,6 +1509,10 @@ func (m *Manager) finish(ctx context.Context, a *agent, msgs []llm.Message, err 
 			}
 		}()
 		toClose, rec = m.finishLocked(ctx, a, msgs, err, panicked)
+		if fn := m.takeNewChatLocked(a, err != nil || panicked); fn != nil && !m.closed {
+			m.wg.Add(1)
+			go m.openNewChat(a.def.Key(), fn)
+		}
 	}()
 	closeAll(toClose)
 	if rec != nil {
@@ -2066,6 +2070,23 @@ func (m *Manager) hooks(a *agent, turn uint64) runtime.Hooks {
 		OnNotice: func(s string) {
 			with(func(now time.Time) {
 				a.addLine(Line{At: now, Kind: LineInfo, Text: capRunes(s, maxToolLineRunes)})
+			})
+		},
+		OpenState: func() (out string) {
+			guard(func(time.Time) bool {
+				out = m.openStateLocked(a)
+				return false
+			})
+			return out
+		},
+		// The backend compacted by itself: what is open is told again, by
+		// the Manager, inside the turn.
+		OnCompacted: func() {
+			guard(func(time.Time) bool {
+				if open := m.openStateLocked(a); open != "" && a.steerable {
+					a.steerLocked(Message{To: a.def.Key(), Text: compactedNote(open), Notice: true})
+				}
+				return false
 			})
 		},
 	}

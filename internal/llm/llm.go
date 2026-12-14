@@ -19,7 +19,30 @@ type Message struct {
 	// Usage is the accounting for the turn that produced this message, nil
 	// when unknown. It is never sent to a provider.
 	Usage *Usage `json:"usage,omitempty"`
+	// Summary marks the message that replaced, for the model, everything
+	// before it in the conversation (a compaction). What came before stays
+	// saved and shown; it is no longer sent. See Live.
+	Summary bool `json:"summary,omitempty"`
 }
+
+// Live returns the part of a conversation the model still reads: from the
+// last message marked Summary on, or all of it when none is.
+func Live(msgs []Message) []Message {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Summary {
+			return msgs[i:]
+		}
+	}
+	return msgs
+}
+
+// TooLongError says the provider refused a call because the conversation
+// does not fit the model's context window. The same call never works: the
+// conversation has to get smaller first.
+type TooLongError struct{ Err error }
+
+func (e *TooLongError) Error() string { return e.Err.Error() }
+func (e *TooLongError) Unwrap() error { return e.Err }
 
 // MarshalJSON is the default encoding except that a zero At is omitted
 // (encoding/json's omitempty does not omit a zero time.Time).
@@ -114,6 +137,9 @@ type Request struct {
 	Model, System string
 	Messages      []Message
 	Tools         []ToolSpec
+	// NoToolUse sends the tools (a conversation that used them needs them
+	// defined) and forbids the model to call any: the reply is text.
+	NoToolUse bool
 	// OnActivity, when set, receives the provider's progress signals.
 	OnActivity func(Activity)
 }

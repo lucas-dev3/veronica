@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/lucas-dev3/veronica/internal/agentdef"
@@ -254,6 +256,10 @@ func (h *baseHandle) localDef() (agentdef.Definition, *tools.Registry) {
 		if mem := memoryGuidance(h.d.Sessions, h.def.Key(), true); mem != "" {
 			g += "\n\n" + mem
 		}
+		// And the summary it wrote when it asked for this conversation.
+		if c := carryGuidance(h.d.Sessions, h.def.Key()); c != "" {
+			g += "\n\n" + c
+		}
 		def.Instructions = g + "\n\n" + def.Instructions
 	}
 	return withSkills(h.skillsHome, def, tools.NewRegistry(all...))
@@ -308,6 +314,12 @@ func (h *apiHandle) NewRunner(ctx context.Context) (orchestrator.Runner, error) 
 		Audit:    h.logger,
 		Sink:     h.d.Sessions,
 	}
+	// The model's window, when the default (200k tokens) is not it; and the
+	// switch that leaves a long conversation to fail instead of compacting.
+	if n, err := strconv.Atoi(strings.TrimSpace(h.d.getenv()("VERONICA_CONTEXT_TOKENS"))); err == nil && n >= 2000 {
+		rt.Window = n
+	}
+	rt.NoCompact = strings.TrimSpace(h.d.getenv()("VERONICA_NO_COMPACT")) != ""
 	return &apiRunner{rt: rt, def: def, d: h.d, acct: h.acct, notices: set.notices, closeMCP: set.close, degraded: len(set.down) > 0}, nil
 }
 

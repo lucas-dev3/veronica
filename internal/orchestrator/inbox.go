@@ -122,7 +122,10 @@ type inboxState struct {
 	// tasksStarted is set once the current turn gave work to a task of the
 	// agent; held are the answers past turns left for later (held.go).
 	tasksStarted bool
-	held         []HeldDebt
+	// newChat is what the running turn asked to do once it ends: put the
+	// conversation away and start a new one (newchat.go). nil: nothing.
+	newChat func() error
+	held    []HeldDebt
 	// got are the requests this agent read, by id, oldest first in gotOrder
 	// (msgid.go). It outlives the turn: an answer may come in a later one.
 	got      map[string]request

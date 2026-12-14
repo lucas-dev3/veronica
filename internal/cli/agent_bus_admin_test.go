@@ -317,3 +317,5 @@ func TestBusUpdate_UnknownTarget(t *testing.T) {
 }
 
 func (f *fakeBusManager) Clear(string, func() error) error { return nil }
+
+func agenttoolsTurn(id uint64) agenttools.TurnInfo { return agenttools.TurnInfo{TurnID: id} }

@@ -113,6 +113,10 @@ func toParams(req llm.Request) sdk.MessageNewParams {
 		}
 		p.Tools = append(p.Tools, sdk.ToolUnionParam{OfTool: &tp})
 	}
+	if req.NoToolUse && len(p.Tools) > 0 {
+		none := sdk.NewToolChoiceNoneParam()
+		p.ToolChoice = sdk.ToolChoiceUnionParam{OfNone: &none}
+	}
 	return p
 }
 
@@ -319,6 +323,11 @@ func (p *provider) wrapErr(ctx context.Context, err error) error {
 		// Too many requests, or overloaded: the same call works later.
 		if ae.StatusCode == http.StatusTooManyRequests || ae.StatusCode == 529 {
 			return &llm.LimitError{Err: out, ResetsAt: retryAfter(ae.Response, time.Now())}
+		}
+		// The conversation does not fit the model's window.
+		if low := strings.ToLower(ae.RawJSON()); ae.StatusCode == http.StatusRequestEntityTooLarge ||
+			(ae.StatusCode == http.StatusBadRequest && (strings.Contains(low, "prompt is too long") || strings.Contains(low, "context window") || strings.Contains(low, "context length"))) {
+			return &llm.TooLongError{Err: out}
 		}
 		return out
 	}

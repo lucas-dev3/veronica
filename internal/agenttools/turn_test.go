@@ -143,3 +143,5 @@ func (busStub) Forget(context.Context, string, string) (MemoryNote, error) {
 func (busStub) Memories(context.Context, string) ([]MemoryNote, error) { return nil, nil }
 
 func (busStub) History(context.Context, string) ([]HistoryItem, error) { return nil, nil }
+
+func (busStub) NewChat(context.Context, string, string, TurnInfo) error { return nil }

@@ -44,6 +44,7 @@ var catalog = []entry{
 	{"search_memories", always, newSearchMemories},
 	{"history_search", always, newHistorySearch},
 	{"history_read", always, newHistoryRead},
+	{"start_new_chat", always, newStartNewChat},
 	{ask.ToolName, always, newAskUser},
 }
 
@@ -53,7 +54,7 @@ var catalog = []entry{
 // and always ask_user, the three task tools (start_task, message_task,
 // close_task), the three of its memory (remember, forget_memory,
 // search_memories) and the two of its history (history_search,
-// history_read).
+// history_read) and start_new_chat.
 // Every tool is bound to self as the sender and to b.
 func Tools(self agentdef.Definition, b Bus) []tools.Tool {
 	var out []tools.Tool

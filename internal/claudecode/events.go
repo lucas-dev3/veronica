@@ -14,6 +14,12 @@ import (
 
 const toolPrefix = "mcp__veronica__"
 
+// subAgent reports whether the event is traffic of a sub-agent of claude,
+// not of the conversation itself.
+func (ev event) subAgent() bool {
+	return len(ev.ParentToolUseID) > 0 && string(ev.ParentToolUseID) != "null"
+}
+
 // event is one stream-json line. Only the common fields are decoded up front;
 // type-specific parts stay raw and are decoded by the accessors, so a field
 // with an unexpected shape only matters when its event type is used.

@@ -225,7 +225,7 @@ Limites: cada turno espera no máximo 12 vezes, e não espera por um limite que 
 
 ## Teto de chamadas no modo API
 
-No modo API, cada passada de um agente faz no máximo 25 chamadas ao modelo (o modo conta não tem esse teto). Antes, o turno falhava na 25ª com "exceeded the limit of 25 model calls". Agora o teto encerra a passada sem perder o trabalho: uma última chamada, sem ferramentas, faz o agente escrever o que já fez e o que falta, e o turno continua com uma nova passada, no mesmo turno, com as ferramentas de volta. O chat mostra "teto de chamadas ao modelo atingido: continua 1 de 8". São até 8 continuações, o mesmo número da conferência de término.
+No modo API, cada passada de um agente faz no máximo 25 chamadas ao modelo (o modo conta não tem esse teto). Antes, o turno falhava na 25ª com "exceeded the limit of 25 model calls". Agora o teto encerra a passada sem perder o trabalho: uma última chamada, em que o modelo não pode chamar ferramentas, faz o agente escrever o que já fez e o que falta, e o turno continua com uma nova passada, no mesmo turno, com as ferramentas de volta. O chat mostra "teto de chamadas ao modelo atingido: continua 1 de 8". São até 8 continuações, o mesmo número da conferência de término.
 
 O turno continua sozinho nas mesmas condições em que a conferência de término roda (turno seu ou que atende ao pedido de outro agente, com a conferência ligada). Fora delas, ou depois das 8 continuações, o turno termina bem, com o relato do agente como resposta, e o chat mostra "teto de chamadas ao modelo atingido: o turno termina com o que foi feito. Peça ao agente para continuar".
 
@@ -276,6 +276,23 @@ Sem isto, o que o agente sabe é o prompt e o que está na conversa: uma correç
 Arquivos, na pasta `sessions/`, ao lado da conversa: `<agente>.memoria.json` (as notas) e `<agente>.antigas.log` (as conversas limpas, no máximo 4 MB: as mais velhas saem). Os dois acompanham o agente quando ele é movido ou renomeado. Ao apagar o agente, as notas são sempre apagadas, para que um agente novo com o mesmo nome não as herde; as conversas antigas só saem se você mandar apagar o histórico.
 
 Limites: a busca é por palavra exata, sem sinônimos nem busca por significado. Uma nota essencial criada ou apagada no meio da conversa só muda as instruções na conversa seguinte (na atual, o agente já sabe, porque foi ele que fez). Nas tarefas e nos canais o agente lê as notas essenciais, mas não tem as cinco ferramentas. A chamada de uma ferramenta aparece no histórico com até 600 caracteres da entrada. Uma tarefa apagada do painel sai do histórico. Não há comando seu para listar ou apagar notas. O agente pode guardar uma nota errada: ela vale até alguém apagar.
+
+## Conversa longa: compactação e conversa nova
+
+Uma conversa que cresce além da janela de contexto do modelo falha. Três coisas tratam disso.
+
+**Compactação no modo API.** Antes de cada chamada, a Veronica estima o tamanho do que vai enviar. Ao chegar a 80% da janela, ela pede ao próprio modelo um resumo da conversa (o que você pediu, o que foi feito, o que falta, o que está em aberto, nomes e valores exatos) e segue com o resumo no lugar das mensagens. Junto do resumo vão, escritos pela Veronica e não pelo modelo: a mensagem que abriu o turno em andamento, palavra por palavra, e o que o agente espera naquele momento (respostas de colegas, tarefas, comandos em segundo plano). As instruções do agente são enviadas inteiras em toda chamada, então nunca se perdem. Se o provedor recusar uma chamada por tamanho, a Veronica compacta e chama de novo, uma vez. O chat mostra "compactando a conversa" e "conversa compactada: N mensagens trocadas por um resumo".
+
+- Nada é apagado: as mensagens antigas continuam no arquivo da conversa, no chat e na busca do agente (`history_search`). Só deixam de ser enviadas ao modelo.
+- A janela considerada é de 200.000 tokens. Para outro modelo, defina `VERONICA_CONTEXT_TOKENS` (por exemplo `1000000`). `VERONICA_NO_COMPACT=1` desliga a compactação.
+- A estimativa usa a contagem de tokens que o provedor devolve na chamada anterior; antes da primeira, 3 caracteres por token.
+- Vale também nas tarefas, nos canais e nos passos de fluxo do modo API, com a janela padrão.
+
+**Modo conta.** O próprio `claude` compacta a conversa quando ela se aproxima da janela, e mantém as instruções. A Veronica mostra no chat "o claude compactou a conversa" e, se o agente espera algo, manda de novo a ele, no mesmo turno, o que está em aberto.
+
+**Conversa nova a pedido do agente.** A ferramenta `start_new_chat` recebe um resumo de até 6.000 caracteres. O turno termina normalmente, com a resposta na tela; depois a conversa é guardada como no `/clear` (vai para as conversas antigas, onde o agente a consulta) e a próxima começa com o resumo nas instruções. O chat mostra o resumo inteiro quando o agente pede e avisa quando a conversa nova abre. As notas do agente ficam. O `/clear` seguinte leva o resumo junto. Como o resumo entra nas instruções da conversa seguinte, vale a mesma proteção das notas essenciais: só em turno iniciado por mensagem sua, recusa de texto que imita aviso da Veronica, e o resumo entra entre marcas, como dado.
+
+Limites: a compactação do modo API não foi testada com um provedor real, só com modelo falso; a do modo conta depende do `claude`, e só o aviso foi testado, com um evento simulado. O resumo é escrito pelo modelo e pode perder ou errar detalhes; por isso o texto original fica no histórico. A compactação troca a conversa inteira pelo resumo: não mantém as últimas mensagens palavra por palavra, só a que abriu o turno (até 24.000 caracteres). A chamada do resumo custa uma chamada a mais com a conversa inteira. O estado em aberto que a Veronica reenvia diz de quem o agente espera resposta, não o texto de cada pedido. A conversa nova só abre quando o agente fica livre; se ele não ficar em 10 minutos, o pedido é abandonado, com aviso no chat. Nas tarefas e nos canais não há `start_new_chat`.
 
 ## Perguntas de múltipla escolha
 
