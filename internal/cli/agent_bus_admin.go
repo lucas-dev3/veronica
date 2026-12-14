@@ -330,6 +330,9 @@ func refusal(path string, err error) error {
 
 // alterWith runs fn through Manager.Alter and words the refusals.
 func (b *busImpl) alterWith(path string, fn func() (string, error)) (string, error) {
+	if b.d.Agents.IsBuiltin(path) {
+		return "", agentdef.ErrBuiltin
+	}
 	np, err := b.mgr.Alter(path, fn)
 	switch {
 	case errors.Is(err, orchestrator.ErrBusy), errors.Is(err, orchestrator.ErrUnknownAgent):

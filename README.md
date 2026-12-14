@@ -47,6 +47,24 @@ Ela consulta a página de versões do GitHub, sem enviar nada seu, no máximo a 
 
 Seus agentes, conversas e chaves ficam em `~/.config/veronica`, na sua máquina.
 
+## A agente Veronica
+
+A Veronica já vem com uma agente fixa, chamada `veronica`. Ela aparece no painel entre os agentes avulsos, sem você criar nada, e serve para organizar a equipe: cria, ajusta e apaga agentes, cria e organiza espaços e cria canais. Peça a ela como a qualquer agente:
+
+    /run veronica crie um agente redator, sem ferramentas, e um canal conteudo com ele e o operador
+
+- **Fixa.** Ela não tem arquivo em `agents/`: `/edit`, `/move` e `/delete` param nela com um aviso, e as ferramentas `update_agent` e `delete_agent` de outro agente gerente também são recusadas. O `/clear` limpa a conversa dela, como a de qualquer agente.
+- **O que ela tem.** As ferramentas de gerência (`gerencia_agentes` ligado: `create_agent`, `update_agent`, `delete_agent`, `list_models`, as de espaço e `create_channel`), as de conversa entre agentes, tarefas e memória. Não tem `shell` nem arquivos: ela cria ou aciona quem faz o trabalho.
+- **Outros agentes falam com ela** por `send_message`, como com qualquer agente. Mas criar, alterar e apagar só valem em pedido seu: ela não tem `gerencia_sem_usuario` nem `apaga_agentes_sem_usuario`, então o pedido de outro agente é recusado e ela responde o que você precisa pedir.
+- **Conta e modelo.** Usa o primeiro modelo que o `/new` ofereceria: o da conta padrão (`/providers`). Se você muda a conta padrão, ela acompanha, sem reiniciar. Não há como escolher outro modelo só para ela.
+
+Limites honestos:
+
+- Um arquivo `agents/veronica.yaml` seu (de antes desta versão, ou escrito à mão) não é mais carregado: aparece nos problemas do painel com o pedido de renomear, e não é alterado. A conversa que esse agente tinha (`sessions/veronica.jsonl`) passa a ser a da agente fixa.
+- Um agente `veronica` dentro de um espaço continua funcionando, pelo caminho completo (`espaço/veronica`); o nome curto `veronica` é sempre a agente fixa.
+- As instruções dela são fixas no programa: não dá para ajustar o jeito de ela trabalhar.
+- Com o modelo real (modo conta) foram exercitados: criar um agente e um canal a pedido do usuário, responder à pergunta de outro agente e as recusas de `/edit`, `/move` e `/delete`. O modo API e a recusa de `update_agent`/`delete_agent` vindos de outro gerente só rodaram em testes automáticos.
+
 ## Configuração
 
 - Modo `api`: cada requisição pede o cache de prompt da Anthropic (validade de 5 minutos). Reler o que está no cache é bem mais barato; gravar custa um pouco mais que a entrada comum.

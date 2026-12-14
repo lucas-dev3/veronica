@@ -94,6 +94,9 @@ func MoveAgent(d Deps, ref, toSpace string) (newPath string, err error) {
 	if !agentdef.ValidPath(ref) {
 		return "", userErrorf(nil, "nome de agente inválido: %q (use letras minúsculas, números e hífen)", ref)
 	}
+	if d.Agents.IsBuiltin(ref) {
+		return "", userErrorf(nil, "%v", agentdef.ErrBuiltin)
+	}
 	if toSpace != "" && !validSpaceArg(toSpace) {
 		return "", spacePathError(toSpace)
 	}

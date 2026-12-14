@@ -58,6 +58,8 @@ func run() int {
 		Environ:  os.Environ,
 		LookPath: exec.LookPath,
 	}
+	// The fixed agent "veronica" has no file: the Store makes it up.
+	d.Agents.Builtin = cli.BuiltinAgent(d)
 	code := cli.Execute(context.Background(), os.Args[1:], d)
 	// A token refresh a cancelled connection left running must store the
 	// rotated refresh token before the process exits, or the login is lost.

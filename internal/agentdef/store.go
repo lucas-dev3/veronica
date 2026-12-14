@@ -31,7 +31,13 @@ var ErrAmbiguous = errors.New("nome de agente ambíguo")
 // Dir/<name>.yaml; an agent inside space "a/b" lives in Dir/a/b/<name>.yaml.
 // The agent path ("a/b/<name>") comes from the location, never from the file.
 // Symlinks under Dir are never followed.
-type Store struct{ Dir string }
+type Store struct {
+	Dir string
+	// Builtin returns the fixed agent (BuiltinName) and whether there is
+	// one; nil = none. It is asked on every read, so its model can follow
+	// the accounts. See builtin.go.
+	Builtin func() (Definition, bool)
+}
 
 // agentDir returns the directory holding the agents of space sp ("" = Dir).
 // A space must be a chain of real directories (checked with Lstat, never
@@ -95,6 +101,9 @@ func (s Store) Save(d Definition) error {
 	_, last := SplitPath(p)
 	if d.Name == "" {
 		d.Name = last
+	}
+	if s.isBuiltin(p) {
+		return ErrBuiltin
 	}
 	if !ValidPath(p) {
 		return fmt.Errorf("invalid agent name %q", p)
@@ -170,6 +179,11 @@ func createTemp(dir string, perm fs.FileMode) (*os.File, error) {
 // inside the file must equal the last segment of p (ErrNameMismatch). Path
 // and Space are set from p.
 func (s Store) Load(p string) (Definition, error) {
+	if p == BuiltinName {
+		if b, ok := s.builtin(); ok {
+			return b, nil
+		}
+	}
 	var d Definition
 	f, err := s.existing(p)
 	if err != nil {
@@ -224,6 +238,10 @@ func (s Store) List() (defs []Definition, problems []error, err error) {
 				continue
 			}
 			p := JoinPath(sp, name)
+			if s.isBuiltin(p) {
+				problems = append(problems, shadowed())
+				continue
+			}
 			d, err := s.Load(p)
 			if err != nil {
 				problems = append(problems, &LoadError{Name: p, Err: err})
@@ -234,10 +252,13 @@ func (s Store) List() (defs []Definition, problems []error, err error) {
 		return nil
 	}
 	if err := walk("", s.Dir); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil, nil
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, nil, err
 		}
-		return nil, nil, err
+		defs, problems = nil, nil
+	}
+	if b, ok := s.builtin(); ok {
+		defs = append(defs, b)
 	}
 	sort.Slice(defs, func(i, j int) bool { return defs[i].Path < defs[j].Path })
 	return defs, problems, nil
@@ -251,6 +272,9 @@ func (s Store) List() (defs []Definition, problems []error, err error) {
 // even when one of them is the loose agent of that name (it is not
 // preferred); none yields ErrNotFound.
 func (s Store) Resolve(ref string) (string, error) {
+	if s.isBuiltin(ref) { // the fixed agent wins over a namesake inside a space
+		return ref, nil
+	}
 	if strings.Contains(ref, "/") {
 		if _, err := s.entry(ref); err != nil {
 			return "", err
@@ -293,6 +317,9 @@ func (s Store) Resolve(ref string) (string, error) {
 // space must exist (ErrSpaceNotFound) and must not hold an agent of the same
 // name; moving to the current location is an error. On error nothing changes.
 func (s Store) Move(p, toSpace string) (string, error) {
+	if s.isBuiltin(p) {
+		return "", ErrBuiltin
+	}
 	src, err := s.existing(p)
 	if err != nil {
 		return "", err
@@ -374,7 +401,12 @@ func spaceLabel(sp string) string {
 
 // File returns the YAML file of agent p (for editing it); a missing agent
 // yields ErrNotFound.
-func (s Store) File(p string) (string, error) { return s.existing(p) }
+func (s Store) File(p string) (string, error) {
+	if s.isBuiltin(p) {
+		return "", ErrBuiltin
+	}
+	return s.existing(p)
+}
 
 // entry returns the YAML file of agent p, which must exist as a regular file
 // or a symlink (never followed); the space chain is validated as by path. A
@@ -404,6 +436,9 @@ func (s Store) entry(p string) (string, error) {
 // reports as a problem) is deleted too: only the link is removed, never its
 // target. Directories in the chain must still be real directories.
 func (s Store) Delete(p string) error {
+	if s.isBuiltin(p) {
+		return ErrBuiltin
+	}
 	f, err := s.entry(p)
 	if err != nil {
 		return err
@@ -418,6 +453,9 @@ func (s Store) Delete(p string) error {
 
 // Exists reports whether the agent at path p exists as a regular file.
 func (s Store) Exists(p string) bool {
+	if s.isBuiltin(p) {
+		return true
+	}
 	_, err := s.existing(p)
 	return err == nil
 }
