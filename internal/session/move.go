@@ -43,7 +43,7 @@ func (s Store) Move(from, to string) error {
 	appendMu.Lock()
 	defer appendMu.Unlock()
 
-	exts := []string{".jsonl", ".claude.json", questionExt}
+	exts := []string{".jsonl", ".claude.json", questionExt, memoryExt, archiveExt}
 	var srcs, dsts []string
 	for _, ext := range exts {
 		dst, err := s.file(to, ext, false)

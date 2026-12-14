@@ -340,6 +340,20 @@ func (s *Service) List() []Task {
 	return out
 }
 
+// Of returns every task of agent that is still kept, open or closed,
+// oldest first.
+func (s *Service) Of(agent string) []Task {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Task
+	for _, id := range s.order {
+		if t := s.tasks[id]; t.Agent == agent {
+			out = append(out, t.copy())
+		}
+	}
+	return out
+}
+
 // Get returns the task id, open or closed.
 func (s *Service) Get(id string) (Task, bool) {
 	s.mu.Lock()

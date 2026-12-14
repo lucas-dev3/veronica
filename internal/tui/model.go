@@ -105,6 +105,11 @@ type Options struct {
 	// the agent form opens. Nil or none: the form has no MCP field and
 	// /edit keeps the agent's mcp as saved.
 	MCPServers func() []MCPServer
+	// AgentNotes counts the notes the agent at path keeps in its memory
+	// and how many of them are essential, for the Memória box of the chat.
+	// It is called at every draw: it must be cheap. Nil: the box says
+	// nothing about notes.
+	AgentNotes func(path string) (total, essential int)
 	// ModelNote says why a choice of Models cannot run on this machine
 	// ("" when it can), e.g. its program is missing. The form starts on the
 	// first choice without a note and shows the note of the chosen one under
