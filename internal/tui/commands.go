@@ -32,6 +32,7 @@ const (
 	argAgent                        // exactly one agent
 	argOptionalAgent                // zero or one agent
 	argAgentAndText                 // an agent followed by free text
+	argTaskAndAgent                 // the id of a room's task, then maybe the member it goes to (/resume)
 	argNew                          // nothing, or "space"
 	argAgentAndSpace                // an agent and a space path or "-"
 	argFlow                         // exactly one flow (/flow show, /flow delete)
@@ -83,6 +84,7 @@ var commandSpecs = []commandSpec{
 	{"add", "/add <agente>", "(na sala de um canal) põe o agente no canal", argAgent},
 	{"remove", "/remove <agente>", "(na sala de um canal) tira o agente do canal", argAgent},
 	{"lead", "/lead <agente|->", "(na sala de um canal) define o líder (- = sem líder)", argAgent},
+	{"resume", "/resume <id> [agente]", "(na sala de um canal) retoma uma tarefa pausada ou interrompida; com agente, passa a tarefa a ele", argTaskAndAgent},
 	{"update", "/update", "procura uma versão nova e atualiza", argNone},
 	{"help", "/help", "mostra esta ajuda", argNone},
 	{"quit", "/quit", "sai da Veronica", argNone},
@@ -106,7 +108,7 @@ var hiddenInChat = map[string]bool{
 	"chat": true, "run": true, "new": true, "new space": true,
 	"spaces": true, "space edit": true, "space rename": true, "space delete": true, "providers": true, "usage": true, "mcp": true, "voice": true, "sound": true, "update": true, "runs": true,
 	"flows": true, "flow new": true, "flow run": true, "flow show": true, "flow edit": true, "flow stop": true, "flow delete": true,
-	"new channel": true, "channel": true, "add": true, "remove": true, "lead": true,
+	"new channel": true, "channel": true, "add": true, "remove": true, "lead": true, "resume": true,
 }
 
 // chatOnly are the commands that work only inside an agent's conversation, on
@@ -251,6 +253,11 @@ func ParseCommandIn(line string, chat bool) (Command, error) {
 		}
 	case argAgentAndText:
 		if agent == "" || rest == "" {
+			return Command{}, usage
+		}
+		cmd.Rest = rest
+	case argTaskAndAgent:
+		if agent == "" || len(strings.Fields(rest)) > 1 {
 			return Command{}, usage
 		}
 		cmd.Rest = rest

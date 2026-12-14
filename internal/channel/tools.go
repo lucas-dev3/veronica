@@ -54,6 +54,7 @@ func (s *Service) toolsFor(r *room, t *task) []tools.Tool {
 			out, err := fn(r, t, raw)
 			if err == nil {
 				s.pump(r)
+				s.save(r)
 			}
 			s.mu.Unlock()
 			if err != nil {

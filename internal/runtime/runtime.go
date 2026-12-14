@@ -54,6 +54,15 @@ type Hooks struct {
 	// MCP server that is unavailable, say). The Runtime never calls it: the
 	// runner that set up the turn does.
 	OnNotice func(string)
+	// OpenState says what the agent waits for right now (answers of other
+	// agents, tasks, commands), as the caller records it; "" for nothing.
+	// It goes into the message that replaces a compacted conversation, so
+	// that state does not depend on the summary. Optional.
+	OpenState func() string
+	// OnCompacted is called by a runner whose program compacted the
+	// conversation by itself (claude), so the caller can tell the agent
+	// again what is open. The Runtime never calls it. Optional.
+	OnCompacted func()
 	// Steer hands over the messages that arrived for the turn while it runs
 	// (from another agent), each one once, as the text the model reads; nil
 	// when there is none. A runner calls it only at a point where the model
@@ -73,7 +82,12 @@ type Runtime struct {
 	Audit    audit.Logger // nil means audit.Discard
 	Sink     Sink         // nil means discard
 	MaxTurns int          // calls to the provider; zero means 25
-	Now      func() time.Time
+	// Window is the model's context window in tokens (zero: DefaultWindow).
+	// The loop compacts the conversation at 80% of it. NoCompact switches
+	// that off: a conversation that outgrows the window fails.
+	Window    int
+	NoCompact bool
+	Now       func() time.Time
 }
 
 // Run sends input to the model and keeps going until the reply has no tool
@@ -101,8 +115,49 @@ func (r *Runtime) Run(ctx context.Context, def agentdef.Definition, history []ll
 		now = time.Now
 	}
 
-	all := append([]llm.Message(nil), history...)
+	// What the model reads: from the last compaction on.
+	all := append([]llm.Message(nil), llm.Live(history)...)
 	var produced []llm.Message
+	window := r.Window
+	if window <= 0 {
+		window = DefaultWindow
+	}
+	var g gauge
+	// shrink replaces what the model reads by a summary of it. It reports
+	// whether it did; a summary that could not be written is told and the
+	// turn goes on as it was.
+	shrink := func(forced bool, share int) (bool, error) {
+		if r.NoCompact || len(all) < 2 {
+			return false, nil
+		}
+		if h.OnNotice != nil {
+			h.OnNotice(fmt.Sprintf("compactando a conversa: %d mensagens (perto de %d%% da janela do modelo)", len(all), share))
+		}
+		msg, err := r.compact(ctx, def, specs, all, input, h, forced)
+		if cerr := ctx.Err(); cerr != nil {
+			return false, cerr
+		}
+		if err != nil {
+			if h.OnNotice != nil {
+				h.OnNotice("a compactação falhou, a conversa segue inteira: " + err.Error())
+			}
+			return false, nil
+		}
+		n := len(all)
+		msg.At = now()
+		if r.Sink != nil {
+			if err := r.Sink.Append(def.Key(), msg); err != nil {
+				return false, fmt.Errorf("runtime: save message: %w", err)
+			}
+		}
+		all = []llm.Message{msg}
+		produced = append(produced, msg)
+		g = gauge{}
+		if h.OnNotice != nil {
+			h.OnNotice(fmt.Sprintf("conversa compactada: %d mensagens trocadas por um resumo; o texto inteiro continua no histórico", n))
+		}
+		return true, nil
+	}
 	// emit stamps the message with the time it came to exist, then persists
 	// and records it.
 	emit := func(m llm.Message) error {
@@ -132,8 +187,10 @@ func (r *Runtime) Run(ctx context.Context, def agentdef.Definition, history []ll
 			if err := emit(llm.Message{Role: "user", Blocks: []llm.Block{{Text: capNote(maxTurns)}}}); err != nil {
 				return produced, err
 			}
+			// The tools are sent (a conversation that used them needs
+			// them defined) and forbidden.
 			reply, err := r.Provider.Stream(ctx, llm.Request{Model: def.Model, System: def.Instructions,
-				Messages: llm.Normalize(all), OnActivity: h.OnActivity}, h.OnText)
+				Messages: llm.Normalize(all), Tools: specs, NoToolUse: true, OnActivity: h.OnActivity}, h.OnText)
 			if err != nil {
 				if cerr := ctx.Err(); cerr != nil {
 					return produced, cerr
@@ -152,19 +209,46 @@ func (r *Runtime) Run(ctx context.Context, def agentdef.Definition, history []ll
 			}
 			return produced, fmt.Errorf("%w (%d)", ErrCallCap, maxTurns)
 		}
+		// Near the end of the window: a summary takes the place of the
+		// conversation before the provider refuses it.
+		sent := chars(def.Instructions, specs, all)
+		if est := g.estimate(sent); est >= window/compactDen*compactNum {
+			if did, err := shrink(false, min(est*100/window, 999)); err != nil {
+				return produced, err
+			} else if did {
+				sent = chars(def.Instructions, specs, all)
+			}
+		}
 		began := now()
 		if h.OnActivity != nil {
 			h.OnActivity(llm.Activity{}) // sent: from here the provider can be silent
 		}
-		reply, err := r.Provider.Stream(ctx, llm.Request{
-			Model:    def.Model,
-			System:   def.Instructions,
-			Messages: llm.Normalize(all),
-			Tools:    specs,
+		call := func() (llm.Message, error) {
+			return r.Provider.Stream(ctx, llm.Request{
+				Model:    def.Model,
+				System:   def.Instructions,
+				Messages: llm.Normalize(all),
+				Tools:    specs,
 
-			OnActivity: h.OnActivity,
-		}, h.OnText)
+				OnActivity: h.OnActivity,
+			}, h.OnText)
+		}
+		reply, err := call()
+		// Refused as too long (the estimate was short, or the window is
+		// smaller than assumed): compact and call once more.
+		var long *llm.TooLongError
+		if err != nil && ctx.Err() == nil && errors.As(err, &long) {
+			did, serr := shrink(true, 100)
+			if serr != nil {
+				return produced, serr
+			}
+			if did {
+				sent = chars(def.Instructions, specs, all)
+				reply, err = call()
+			}
+		}
 		elapsed := now().Sub(began)
+		g.saw(reply.Usage, sent)
 		if err != nil {
 			if cerr := ctx.Err(); cerr != nil {
 				return produced, cerr

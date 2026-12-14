@@ -463,7 +463,8 @@ func TestRun_CeilingEndsWithAnAccount(t *testing.T) {
 	if !errors.Is(err, ErrCallCap) || !strings.Contains(err.Error(), "2") {
 		t.Fatalf("err = %v", err)
 	}
-	if len(f.Requests) != 3 || len(f.Requests[2].Tools) != 0 || len(f.Requests[0].Tools) == 0 {
+	// The last call has the tools defined and forbidden.
+	if len(f.Requests) != 3 || !f.Requests[2].NoToolUse || len(f.Requests[2].Tools) == 0 || f.Requests[0].NoToolUse {
 		t.Fatalf("requests = %d, tools of the last = %d", len(f.Requests), len(f.Requests[len(f.Requests)-1].Tools))
 	}
 	if len(msgs) != 7 { // user + 2*(assistant+results) + note + account

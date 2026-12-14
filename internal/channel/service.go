@@ -88,6 +88,9 @@ const (
 	StateDone    = "concluída"
 	StateFailed  = "falhou"
 	StateStopped = "interrompida"
+	// StatePaused is a task that was open when veronica closed: it runs
+	// again only when the person resumes it.
+	StatePaused = "pausada"
 )
 
 // Task kinds.
@@ -112,6 +115,10 @@ type task struct {
 	fresh       []result        // results that arrived and it has not read
 	posted      bool            // its answer is in the room
 	transferred bool            // it gave the whole task away
+	notes       []note          // corrections of the person it has not read
+	redo        bool            // its turn was cut so it reads a correction: it runs again
+	resumed     string          // why its next turn is a resumption ("" when it is not)
+	run         int             // counts its turns: a turn that ends after the task was resumed is not its turn anymore
 	result      string
 	cancel      context.CancelFunc
 }
@@ -120,6 +127,13 @@ type result struct {
 	from, about, text string
 	failed            bool
 }
+
+// note is a message of the person that joined a request in progress.
+type note struct{ id, text string }
+
+// shown reports whether a screen shows the task: it runs, waits, or is
+// paused until the person decides.
+func (t *task) shown() bool { return t.open() || t.state == StatePaused }
 
 func (t *task) open() bool {
 	return t.state == StateQueued || t.state == StateWorking || t.state == StateWaiting
@@ -164,8 +178,9 @@ type Service struct {
 	subSeq int
 }
 
-// New loads the channels of o.Store. Work that was running when veronica
-// closed is not resumed: the transcript stays and the person asks again.
+// New loads the channels of o.Store. Work that was open when veronica
+// closed is not resumed by itself: its tasks come back paused, the room
+// says which, and the person resumes, hands over or ends each one.
 func New(o Options) *Service {
 	if o.Now == nil {
 		o.Now = time.Now
@@ -186,8 +201,10 @@ func New(o Options) *Service {
 			s.problems = append(s.problems, fmt.Sprintf("canal %s: mensagens não lidas: %v", d.Name, err))
 		}
 		r.msgs = msgs
-		r.read = o.Store.loadState(d.Name).Read
+		st := o.Store.loadState(d.Name)
+		r.read = st.Read
 		s.rooms[d.Name] = r
+		s.restore(r, st)
 	}
 	return s
 }
@@ -280,7 +297,11 @@ func (s *Service) Get(name string) (View, bool) {
 	}
 	v := View{Def: r.def, Messages: slices.Clone(r.msgs), Routing: r.routing > 0}
 	v.Def.Members = slices.Clone(r.def.Members)
-	for _, t := range r.openTasks() {
+	for _, id := range r.order {
+		t := r.tasks[id]
+		if !t.shown() {
+			continue
+		}
 		v.Tasks = append(v.Tasks, TaskView{ID: t.id, Kind: t.kind, Owner: t.owner, From: t.from, State: t.state, Instruction: t.instruction})
 	}
 	return v, true
@@ -376,9 +397,17 @@ func (s *Service) Stop(name string) error {
 	}
 	r.queue = nil
 	r.epoch++
-	if len(open) > 0 || r.routing > 0 {
+	paused := 0
+	for _, t := range r.tasks {
+		if t.state == StatePaused { // ended with the rest: nothing is left to resume
+			t.state = StateStopped
+			paused++
+		}
+	}
+	if len(open) > 0 || paused > 0 || r.routing > 0 {
 		s.post(r, Message{Kind: KindSystem, Text: "trabalho do canal interrompido pelo usuário"})
 	}
+	s.save(r)
 	s.mu.Unlock()
 	s.changed()
 	return nil
@@ -386,7 +415,8 @@ func (s *Service) Stop(name string) error {
 
 // stopTask marks t stopped and cancels its turn.
 func (s *Service) stopTask(r *room, t *task) {
-	t.state = StateStopped
+	t.state, t.redo = StateStopped, false
+	t.run++ // the turn that runs, if any, is not this task's anymore
 	r.queue = slices.DeleteFunc(r.queue, func(id string) bool { return id == t.id })
 	if t.cancel != nil {
 		t.cancel()
@@ -398,6 +428,9 @@ func (s *Service) Close(ctx context.Context) error {
 	s.mu.Lock()
 	s.closed = true
 	for _, r := range s.rooms {
+		// Kept as they are, open: the next veronica brings them back
+		// paused. Only the turns end.
+		s.save(r)
 		for _, t := range r.openTasks() {
 			s.stopTask(r, t)
 		}
@@ -539,11 +572,11 @@ func (s *Service) Post(name, text string) error {
 	_, leadCan := s.o.Runner.Agent(r.def.Lead)
 	switch to := s.addressed(r, text); {
 	case len(to) > 0:
-		s.startRoots(r, msg, to)
+		s.startRoots(r, msg, s.correct(r, msg, to))
 	case len(workers) == 0:
 		s.post(r, Message{Kind: KindSystem, ReplyTo: msg.ID, Text: "nenhum membro do canal pode trabalhar agora (os agentes existem?)"})
 	case len(workers) == 1:
-		s.startRoots(r, msg, workers)
+		s.startRoots(r, msg, s.correct(r, msg, workers))
 	case r.def.Lead == "" || !leadCan:
 		s.post(r, Message{Kind: KindSystem, ReplyTo: msg.ID,
 			Text: "o canal não tem um líder que possa escolher quem responde: comece a mensagem com @nome (ou @todos), ou defina um líder"})
@@ -552,6 +585,7 @@ func (s *Service) Post(name, text string) error {
 		s.wg.Add(1)
 		go s.route(r, msg)
 	}
+	s.save(r)
 	s.mu.Unlock()
 	s.changed()
 	return nil
@@ -559,6 +593,9 @@ func (s *Service) Post(name, text string) error {
 
 // startRoots gives each of to its own task for the request msg.
 func (s *Service) startRoots(r *room, msg Message, to []string) {
+	if len(to) == 0 {
+		return // it joined requests in progress: nothing new starts
+	}
 	r.reqs[msg.ID] = &request{}
 	for _, owner := range to {
 		t := s.newTask(r, task{kind: kindRoot, owner: owner, request: msg.ID, origin: msg.ID, instruction: msg.Text,
@@ -610,15 +647,28 @@ func (s *Service) start(r *room, t *task) {
 	th := Thread{Channel: r.def.Name, System: s.guidance(r, t), Tools: s.toolsFor(r, t)}
 	ctx, cancel := context.WithCancel(s.root)
 	t.cancel = cancel
-	owner := t.owner
+	t.run++
+	owner, run := t.owner, t.run
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		defer cancel()
 		text, err := s.o.Runner.Turn(ctx, owner, th, input)
 		s.mu.Lock()
-		s.finish(r, t, text, err, ctx.Err() != nil)
+		if t.run != run || t.owner != owner {
+			// Stopped and resumed meanwhile, maybe by another member: only
+			// the place this turn took is given back.
+			r.busy[owner] = false
+			if t.kind != kindRoot {
+				r.active--
+			}
+		} else {
+			s.finish(r, t, text, err, ctx.Err() != nil)
+		}
 		s.pump(r)
+		if !s.closed { // Close saved the tasks open, to pause them next time
+			s.save(r)
+		}
 		s.mu.Unlock()
 		s.changed()
 	}()
@@ -637,6 +687,10 @@ func (s *Service) finish(r *room, t *task, text string, err error, cancelled boo
 	}
 	text = strings.TrimSpace(text)
 	switch {
+	case t.redo:
+		// Cut to read a correction of the person: the same task, again.
+		t.redo, t.state = false, StateQueued
+		r.queue = append(r.queue, t.id)
 	case err != nil && cancelled:
 		t.state = StateStopped
 	case err != nil:
@@ -710,6 +764,28 @@ func line(m Message) string {
 func (s *Service) packet(r *room, t *task) string {
 	var b strings.Builder
 	name := r.def.Name
+	if t.resumed != "" {
+		b.WriteString("[sala " + name + " — retomada, aviso da Veronica; não é o usuário]\n" + t.resumed + "\n" +
+			"Antes de continuar, confira o que já foi feito (arquivos, comandos, mensagens da sala): não refaça o que está pronto e não dê por feito o que você não conferiu.\n\n")
+		t.resumed = ""
+	}
+	if len(t.notes) > 0 { // a correction of the person to the request in progress
+		for _, n := range t.notes {
+			fmt.Fprintf(&b, "[sala %s — correção do usuário ao pedido #%s, que você já atende; mensagem #%s]\n%s\n", name, t.request, n.id, n.text)
+		}
+		b.WriteString("Continue o mesmo pedido com isto. O que você já fez está na sua conversa acima; se um turno seu foi interrompido para você ler esta mensagem, " +
+			"retome de onde parou, mudando o que a correção pede. Não recomece do zero.\n")
+		t.notes = nil
+		if len(t.fresh) == 0 {
+			if len(t.deps) > 0 {
+				b.WriteString("Você ainda espera o resultado de subtarefas que deu: se a correção muda o que pediu a elas, diga na sala; elas não são canceladas por você.\n")
+			}
+			b.WriteString("(O texto final do seu turno é publicado na sala como a sua resposta ao usuário.)")
+			s.markRead(r, t.owner)
+			return b.String()
+		}
+		b.WriteString("\n")
+	}
 	if len(t.fresh) > 0 { // a turn that goes on with the results it waited for
 		fmt.Fprintf(&b, "[sala %s — resultados do que você pediu a outros membros; não é o usuário]\n", name)
 		for _, res := range t.fresh {
@@ -775,9 +851,7 @@ func (s *Service) packet(r *room, t *task) string {
 
 func (s *Service) markRead(r *room, member string) {
 	r.read[member] = lastSeq(r.msgs)
-	if err := s.o.Store.saveState(r.def.Name, state{Read: r.read}); err != nil {
-		s.problems = append(s.problems, fmt.Sprintf("canal %s: leitura não gravada: %v", r.def.Name, err))
-	}
+	s.save(r)
 }
 
 func oneLine(text string, max int) string {

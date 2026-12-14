@@ -22,6 +22,12 @@ type ChannelAPI interface {
 	Update(channel.Definition) error
 	Delete(name string) error
 	Stop(name string) error
+	// HasTask reports whether the room has a task with that id; StopTask
+	// ends one task and ResumeTask runs one again (paused, stopped or
+	// failed), with to as a task of that member.
+	HasTask(name, id string) bool
+	StopTask(name, id string) error
+	ResumeTask(name, id, to string) error
 	// Post is a message of the person in the room.
 	Post(name, text string) error
 	// Subscribe returns a channel that gets a signal after anything shown
@@ -77,14 +83,15 @@ var roomSpecs = []commandSpec{
 	{"remove", "/remove <agente>", "tira o agente deste canal", argAgent},
 	{"lead", "/lead <agente|->", "define o líder deste canal (- = sem líder)", argAgent},
 	{"edit", "/edit", "edita descrição, instruções, agentes e líder deste canal", argOptionalAgent},
-	{"stop", "/stop", "interrompe o trabalho deste canal", argOptionalAgent},
+	{"stop", "/stop [id]", "interrompe o trabalho deste canal; com o id (t3), só aquela tarefa", argOptionalAgent},
+	{"resume", "/resume <id> [agente]", "retoma uma tarefa pausada ou interrompida; com agente, passa a tarefa a ele", argTaskAndAgent},
 	{"delete", "/delete", "apaga este canal e a conversa dele, depois de confirmar", argOptionalAgent},
 	{"help", "/help", "mostra esta ajuda", argNone},
 	{"quit", "/quit", "sai da Veronica", argNone},
 }
 
 // roomOnly are the commands that work only inside a channel's room.
-var roomOnly = map[string]bool{"add": true, "remove": true, "lead": true}
+var roomOnly = map[string]bool{"add": true, "remove": true, "lead": true, "resume": true}
 
 // inRoom reports whether the room of a channel is the page shown.
 func (m *model) inRoom() bool { return m.mode == modeList && m.pane == paneChannel }
@@ -294,12 +301,37 @@ func (m *model) roomCommand(name string, cmd Command) tea.Cmd {
 	case "edit":
 		m.openChannelForm(&def)
 	case "stop":
+		if cmd.Agent != "" { // one task of the room
+			if err := api.StopTask(name, cmd.Agent); err != nil {
+				m.setStatus("erro: "+flowErr(err), true)
+				return nil
+			}
+			m.refreshChannels()
+			m.setStatus("tarefa "+oneLine(cmd.Agent)+" interrompida", false)
+			return nil
+		}
 		if err := api.Stop(name); err != nil {
 			m.setStatus("erro: "+flowErr(err), true)
 			return nil
 		}
 		m.refreshChannels()
 		m.setStatus("trabalho do canal "+oneLine(name)+" interrompido", false)
+	case "resume":
+		to := ""
+		if cmd.Rest != "" {
+			path, err := m.o.Resolve(cmd.Rest)
+			if err != nil {
+				m.setStatus(oneLine(err.Error()), true)
+				return nil
+			}
+			to = path
+		}
+		if err := api.ResumeTask(name, cmd.Agent, to); err != nil {
+			m.setStatus("erro: "+flowErr(err), true)
+			return nil
+		}
+		m.refreshChannels()
+		m.setStatus("tarefa "+oneLine(cmd.Agent)+" retomada", false)
 	case "delete":
 		m.confirmChanDel = name
 		m.setStatus("Apagar o canal "+oneLine(name)+" e a conversa dele? s apaga · n cancela", false)
@@ -576,7 +608,7 @@ func (m *model) channelRoomView(w, h int) []string {
 		now = append(now, oneLine(v.Def.Lead)+" escolhe quem responde")
 	}
 	for _, t := range v.Tasks {
-		now = append(now, oneLine(t.Owner)+" "+t.State)
+		now = append(now, oneLine(t.ID)+" "+oneLine(t.Owner)+" "+t.State)
 	}
 	if len(now) > 0 {
 		top = append(top, renderSegs([]seg{{"agora: ", m.th.Muted}, {strings.Join(now, " · "), m.th.Busy}}, cw))

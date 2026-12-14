@@ -19,6 +19,7 @@ type fakeChannels struct {
 	tasks   map[string][]channel.TaskView
 	posted  []string
 	stopped []string
+	resumed []string
 	postErr error
 }
 
@@ -52,6 +53,15 @@ func (f *fakeChannels) Create(d channel.Definition) error {
 func (f *fakeChannels) Update(d channel.Definition) error { f.defs[d.Name] = d; return nil }
 func (f *fakeChannels) Delete(name string) error          { delete(f.defs, name); return nil }
 func (f *fakeChannels) Stop(name string) error            { f.stopped = append(f.stopped, name); return nil }
+func (f *fakeChannels) HasTask(_, id string) bool         { return id == "t3" }
+func (f *fakeChannels) StopTask(name, id string) error {
+	f.stopped = append(f.stopped, name+" "+id)
+	return nil
+}
+func (f *fakeChannels) ResumeTask(name, id, to string) error {
+	f.resumed = append(f.resumed, name+" "+id+" "+to)
+	return nil
+}
 
 func (f *fakeChannels) Post(name, text string) error {
 	if f.postErr != nil {
@@ -187,11 +197,11 @@ func TestChannel_RoomShowsTheConversation(t *testing.T) {
 		{ID: "2", Kind: channel.KindSystem, Text: "x/lead encaminhou o pedido a x/ana", ReplyTo: "1", To: []string{"x/ana"}},
 		{ID: "3", Kind: channel.KindAgent, Author: "x/ana", Text: "**410** unidades\x1b[2J", ReplyTo: "1"},
 	}
-	f.tasks["time"] = []channel.TaskView{{Owner: "x/ana", State: channel.StateWorking}}
+	f.tasks["time"] = []channel.TaskView{{ID: "t3", Owner: "x/ana", State: channel.StateWorking}}
 	m := channelModel(t, f)
 	runLine(t, m, "/channel time")
 	v := m.View()
-	for _, want := range []string{"você  #1", "Veronica  #2 → x/ana", "x/ana  #3", "resposta a #1", "410 unidades", "agora: x/ana trabalhando"} {
+	for _, want := range []string{"você  #1", "Veronica  #2 → x/ana", "x/ana  #3", "resposta a #1", "410 unidades", "agora: t3 x/ana trabalhando"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("room misses %q:\n%s", want, v)
 		}
@@ -270,6 +280,18 @@ func TestChannel_RoomCommands(t *testing.T) {
 	runLine(t, m, "/stop")
 	if len(f.stopped) != 1 || f.stopped[0] != "time" {
 		t.Fatalf("/stop: %q (%q)", f.stopped, m.status)
+	}
+	// One task of the room: stopped by its id, resumed, handed to a member.
+	runLine(t, m, "/stop t3")
+	runLine(t, m, "/resume t3")
+	runLine(t, m, "/resume t3 lead")
+	if len(f.stopped) != 2 || f.stopped[1] != "time t3" || len(f.resumed) != 2 || f.resumed[0] != "time t3 " || f.resumed[1] != "time t3 x/lead" {
+		t.Fatalf("one task: stopped %q, resumed %q (%q)", f.stopped, f.resumed, m.status)
+	}
+	for _, line := range []string{"/resume", "/resume t3 ana ben"} {
+		if _, err := ParseCommandIn(line, false); err == nil || !strings.Contains(err.Error(), "uso: /resume <id> [agente]") {
+			t.Fatalf("%s: %v", line, err)
+		}
 	}
 	runLine(t, m, "/delete")
 	if !strings.Contains(m.status, "Apagar o canal time") {

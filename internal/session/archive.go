@@ -46,6 +46,10 @@ func (s Store) Clear(agent string, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	// The summary that opened this conversation goes with it.
+	if err := s.DropCarry(agent); err != nil {
+		return err
+	}
 	return s.Reset(agent)
 }
 
@@ -121,6 +125,9 @@ func (s Store) Purge(agent string) error {
 		return err
 	}
 	if err := s.DropMemories(agent); err != nil {
+		return err
+	}
+	if err := s.DropCarry(agent); err != nil {
 		return err
 	}
 	p, err := s.file(agent, archiveExt, false)

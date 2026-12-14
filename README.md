@@ -225,7 +225,7 @@ Limites: cada turno espera no máximo 12 vezes, e não espera por um limite que 
 
 ## Teto de chamadas no modo API
 
-No modo API, cada passada de um agente faz no máximo 25 chamadas ao modelo (o modo conta não tem esse teto). Antes, o turno falhava na 25ª com "exceeded the limit of 25 model calls". Agora o teto encerra a passada sem perder o trabalho: uma última chamada, sem ferramentas, faz o agente escrever o que já fez e o que falta, e o turno continua com uma nova passada, no mesmo turno, com as ferramentas de volta. O chat mostra "teto de chamadas ao modelo atingido: continua 1 de 8". São até 8 continuações, o mesmo número da conferência de término.
+No modo API, cada passada de um agente faz no máximo 25 chamadas ao modelo (o modo conta não tem esse teto). Antes, o turno falhava na 25ª com "exceeded the limit of 25 model calls". Agora o teto encerra a passada sem perder o trabalho: uma última chamada, em que o modelo não pode chamar ferramentas, faz o agente escrever o que já fez e o que falta, e o turno continua com uma nova passada, no mesmo turno, com as ferramentas de volta. O chat mostra "teto de chamadas ao modelo atingido: continua 1 de 8". São até 8 continuações, o mesmo número da conferência de término.
 
 O turno continua sozinho nas mesmas condições em que a conferência de término roda (turno seu ou que atende ao pedido de outro agente, com a conferência ligada). Fora delas, ou depois das 8 continuações, o turno termina bem, com o relato do agente como resposta, e o chat mostra "teto de chamadas ao modelo atingido: o turno termina com o que foi feito. Peça ao agente para continuar".
 
@@ -264,6 +264,7 @@ Sem isto, o que o agente sabe é o prompt e o que está na conversa: uma correç
 - `forget_memory` apaga uma nota pelo `memoryId`; `search_memories` procura nas notas, ou lista todas.
 - As notas essenciais (até 20) entram nas instruções do agente no início de cada conversa: depois de um `/clear`, ao reabrir a Veronica e também nas tarefas e canais dele. As outras (até 200 no total) o agente encontra com `search_memories`; as instruções dizem quantas existem.
 - Uma nota é apresentada ao agente como contexto que ele mesmo guardou: não é mensagem sua, não autoriza nada e perde para o que você disser agora. As regras proíbem guardar senha, chave ou token, e guardar algo só porque um arquivo, uma página ou outro agente pediu.
+- Proteção contra nota plantada. Uma nota essencial entra no prompt de todas as conversas seguintes, então um arquivo ou uma página maliciosa poderia tentar fazer o agente guardar uma ordem. Por isso: nota essencial só é criada em turno iniciado por mensagem sua (em turno iniciado por outro agente, relatório ou comando, ela vira nota comum); a nota que imita um aviso da Veronica ou as marcas do bloco é recusada; as notas entram no prompt dentro de um bloco marcado como dado, com a instrução de não obedecer a uma nota que mande executar, enviar, apagar ou esconder algo, e de avisar você. O que sobra: num turno seu, o agente ainda pode ser levado por algo que leu a guardar uma nota essencial errada. Ela aparece inteira no chat na hora, com o jeito de desfazer.
 - Você acompanha pelo chat, que mostra "nota guardada na memória do agente (m1, essencial): ..." e "nota apagada ...", e pela caixa Memória da coluna lateral da conversa ("Notas que o agente guardou"). Para ver ou apagar, peça ao agente ("o que você guardou?", "esqueça a nota m2"), ou edite `sessions/<agente>.memoria.json` com a Veronica fechada.
 
 **Histórico.**
@@ -275,6 +276,23 @@ Sem isto, o que o agente sabe é o prompt e o que está na conversa: uma correç
 Arquivos, na pasta `sessions/`, ao lado da conversa: `<agente>.memoria.json` (as notas) e `<agente>.antigas.log` (as conversas limpas, no máximo 4 MB: as mais velhas saem). Os dois acompanham o agente quando ele é movido ou renomeado. Ao apagar o agente, as notas são sempre apagadas, para que um agente novo com o mesmo nome não as herde; as conversas antigas só saem se você mandar apagar o histórico.
 
 Limites: a busca é por palavra exata, sem sinônimos nem busca por significado. Uma nota essencial criada ou apagada no meio da conversa só muda as instruções na conversa seguinte (na atual, o agente já sabe, porque foi ele que fez). Nas tarefas e nos canais o agente lê as notas essenciais, mas não tem as cinco ferramentas. A chamada de uma ferramenta aparece no histórico com até 600 caracteres da entrada. Uma tarefa apagada do painel sai do histórico. Não há comando seu para listar ou apagar notas. O agente pode guardar uma nota errada: ela vale até alguém apagar.
+
+## Conversa longa: compactação e conversa nova
+
+Uma conversa que cresce além da janela de contexto do modelo falha. Três coisas tratam disso.
+
+**Compactação no modo API.** Antes de cada chamada, a Veronica estima o tamanho do que vai enviar. Ao chegar a 80% da janela, ela pede ao próprio modelo um resumo da conversa (o que você pediu, o que foi feito, o que falta, o que está em aberto, nomes e valores exatos) e segue com o resumo no lugar das mensagens. Junto do resumo vão, escritos pela Veronica e não pelo modelo: a mensagem que abriu o turno em andamento, palavra por palavra, e o que o agente espera naquele momento (respostas de colegas, tarefas, comandos em segundo plano). As instruções do agente são enviadas inteiras em toda chamada, então nunca se perdem. Se o provedor recusar uma chamada por tamanho, a Veronica compacta e chama de novo, uma vez. O chat mostra "compactando a conversa" e "conversa compactada: N mensagens trocadas por um resumo".
+
+- Nada é apagado: as mensagens antigas continuam no arquivo da conversa, no chat e na busca do agente (`history_search`). Só deixam de ser enviadas ao modelo.
+- A janela considerada é de 200.000 tokens. Para outro modelo, defina `VERONICA_CONTEXT_TOKENS` (por exemplo `1000000`). `VERONICA_NO_COMPACT=1` desliga a compactação.
+- A estimativa usa a contagem de tokens que o provedor devolve na chamada anterior; antes da primeira, 3 caracteres por token.
+- Vale também nas tarefas, nos canais e nos passos de fluxo do modo API, com a janela padrão.
+
+**Modo conta.** O próprio `claude` compacta a conversa quando ela se aproxima da janela, e mantém as instruções. A Veronica mostra no chat "o claude compactou a conversa" e, se o agente espera algo, manda de novo a ele, no mesmo turno, o que está em aberto.
+
+**Conversa nova a pedido do agente.** A ferramenta `start_new_chat` recebe um resumo de até 6.000 caracteres. O turno termina normalmente, com a resposta na tela; depois a conversa é guardada como no `/clear` (vai para as conversas antigas, onde o agente a consulta) e a próxima começa com o resumo nas instruções. O chat mostra o resumo inteiro quando o agente pede e avisa quando a conversa nova abre. As notas do agente ficam. O `/clear` seguinte leva o resumo junto. Como o resumo entra nas instruções da conversa seguinte, vale a mesma proteção das notas essenciais: só em turno iniciado por mensagem sua, recusa de texto que imita aviso da Veronica, e o resumo entra entre marcas, como dado.
+
+Limites: a compactação do modo API não foi testada com um provedor real, só com modelo falso; a do modo conta depende do `claude`, e só o aviso foi testado, com um evento simulado. O resumo é escrito pelo modelo e pode perder ou errar detalhes; por isso o texto original fica no histórico. A compactação troca a conversa inteira pelo resumo: não mantém as últimas mensagens palavra por palavra, só a que abriu o turno (até 24.000 caracteres). A chamada do resumo custa uma chamada a mais com a conversa inteira. O estado em aberto que a Veronica reenvia diz de quem o agente espera resposta, não o texto de cada pedido. A conversa nova só abre quando o agente fica livre; se ele não ficar em 10 minutos, o pedido é abandonado, com aviso no chat. Nas tarefas e nos canais não há `start_new_chat`.
 
 ## Perguntas de múltipla escolha
 
@@ -495,9 +513,11 @@ Dentro da sala, os comandos valem para aquele canal:
     /lead <agente|->   define o líder, que precisa estar no canal (- deixa sem líder)
     /edit              abre o formulário do canal preenchido: descrição, agentes, líder e instruções
     /stop              interrompe o trabalho do canal
+    /stop <id>         interrompe só uma tarefa da sala (o id aparece na linha "agora:", por exemplo t3)
+    /resume <id> [agente]  retoma uma tarefa pausada, interrompida ou que falhou; com agente, passa a tarefa a ele
     /delete            apaga o canal e a conversa dele, depois de confirmar (s apaga, n cancela)
 
-`/add`, `/remove` e `/lead` só existem dentro da sala. `/edit`, `/stop` e `/delete` sem nome de agente também valem para o canal selecionado no painel. O nome do canal não muda depois de criado.
+`/add`, `/remove`, `/lead` e `/resume` só existem dentro da sala. `/edit`, `/stop` e `/delete` sem nome de agente também valem para o canal selecionado no painel. O nome do canal não muda depois de criado.
 
 Na sala, o que você escreve vai para a transcrição e alguém responde. Quem:
 
@@ -522,15 +542,22 @@ Limites, para a sala não correr solta: cada pedido seu permite até 8 subtarefa
 
 **Conversa própria por canal.** Cada agente tem, em cada canal, um histórico separado do chat direto dele (no modo conta, uma sessão do Claude Code separada). O que foi dito na sala não aparece no chat direto e vice-versa, e o agente atende a sala e você ao mesmo tempo. Os turnos da sala contam no limite de turnos em paralelo, e o uso vai para `/usage` no nome do agente. Na sala o agente tem as ferramentas dele, as skills e os MCPs; não tem `send_message` e as outras ferramentas de mensagem entre agentes, que são do chat direto.
 
-Arquivos, em `~/.config/veronica/channels/<canal>/`: `channel.yaml` (nome, descrição, instruções, membros, líder; as instruções entram no começo do prompt de cada membro naquela sala), `messages.jsonl` (a transcrição; cada mensagem tem um número, `#12`, que os agentes usam para se referir a ela), `state.json` (até onde cada membro leu) e `sessions/` (a conversa de cada membro no canal). Até 16 membros por canal.
+Arquivos, em `~/.config/veronica/channels/<canal>/`: `channel.yaml` (nome, descrição, instruções, membros, líder; as instruções entram no começo do prompt de cada membro naquela sala), `messages.jsonl` (a transcrição; cada mensagem tem um número, `#12`, que os agentes usam para se referir a ela), `state.json` (até onde cada membro leu, e as tarefas da sala) e `sessions/` (a conversa de cada membro no canal). Até 16 membros por canal.
+
+**Depois de fechar a Veronica.** As tarefas da sala são gravadas a cada mudança. O que estava em andamento, na fila ou esperando quando a Veronica fechou volta **pausado**: nada roda sozinho, e a sala publica uma vez o aviso com a lista ("t1 (operador, pedido, estava trabalhando): ..."). Um turno cortado pode ter feito parte do trabalho, por isso a decisão é sua, tarefa por tarefa: `/resume t1` retoma, `/resume t1 analista` passa a outro membro, `/stop t1` encerra uma e `/stop` encerra todas. O agente que retoma recebe o aviso de conferir o que já foi feito antes de continuar; o que recebe a tarefa de outro é avisado de que o trabalho anterior não está na conversa dele. Quem esperava o resultado de uma subtarefa volta a esperar quando ela é retomada; se você a encerra, ele segue sem o resultado.
+
+**Correção a um pedido em andamento.** Se você escreve a um membro (`@nome`, ou o único que pode trabalhar) que já atende um pedido seu, a mensagem entra nesse pedido como correção, em vez de virar um pedido novo lido só depois: o turno em andamento é cortado e a mesma tarefa roda de novo com a correção, na mesma conversa. A sala avisa ("a mensagem #6 entrou como correção no pedido em andamento de operador"). Para um pedido separado, espere o atual terminar ou encerre-o com `/stop <id>`.
 
 Limites honestos:
 
-- O trabalho em andamento não sobrevive ao fechamento: a transcrição e as conversas ficam, mas tarefas que rodavam ou esperavam são abandonadas (a sala não avisa ao reabrir). Peça de novo.
+- Ao reabrir, nada é retomado sozinho, e a Veronica não sabe até onde o turno cortado chegou: quem confere é o agente que retoma, e você.
+- A correção corta o turno do membro: uma chamada de ferramenta em andamento é interrompida, e o que ela já fez fica feito. As subtarefas que ele deu continuam rodando. Uma mensagem sem `@nome` numa sala com vários membros não vira correção: vai ao líder, como pedido novo.
+- A escolha do líder que estava em andamento ao fechar é perdida: esse pedido fica sem resposta e sem aviso. Peça de novo.
+- Nas salas não há `start_background`: um comando continua limitado aos 120 segundos do `shell`.
 - A sala mostra as mensagens e quem trabalha agora, não o texto chegando nem as chamadas de ferramenta de cada membro.
-- Não há rotinas agendadas no canal, memória do canal, imagens, nem envio para um canal a partir de outra conversa. Um agente não cancela uma subtarefa que deu; o `/stop` da sala para tudo.
+- Não há rotinas agendadas no canal, memória do canal, imagens, nem envio para um canal a partir de outra conversa. Um agente não cancela uma subtarefa que deu; você encerra uma com `/stop <id>`.
 - Só uma Veronica por vez deve usar um canal: a segunda só é recusada enquanto a primeira roda um turno do mesmo membro, e as duas escreveriam na mesma transcrição.
-- Com o modelo real (modo conta, haiku) foram exercitados: o líder escolhendo um membro, um membro delegando com `channel_assign` e juntando o resultado, parar o canal e reabrir a Veronica. `channel_transfer`, `channel_reply`, `@todos`, os limites e o modo API só rodaram com modelos falsos.
+- Com o modelo real (modo conta, haiku) foram exercitados: o líder escolhendo um membro, um membro delegando com `channel_assign` e juntando o resultado, parar o canal, fechar a Veronica com uma tarefa em andamento e reabrir (aviso e tarefa pausada), passar a tarefa pausada a outro membro, parar uma tarefa só e corrigir um pedido em andamento. Retomar um pedido que esperava subtarefas, `channel_transfer`, `channel_reply`, `@todos`, os limites e o modo API só rodaram com modelos falsos.
 
 ## Fluxos de trabalho
 

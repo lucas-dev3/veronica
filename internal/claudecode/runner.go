@@ -698,6 +698,17 @@ func (r *Runner) turn(ctx context.Context, p *proc, def agentdef.Definition, inp
 					}
 					r.observe(ev.SessionID)
 				}
+				// claude compacts by itself near the end of the window:
+				// the user is told, and the caller says again what is
+				// open. Its own instructions are not part of what goes.
+				if ev.Subtype == "compact_boundary" && !ev.subAgent() {
+					if h.OnNotice != nil {
+						h.OnNotice("o claude compactou a conversa: as mensagens antigas viraram um resumo no contexto do agente; o texto inteiro continua no histórico")
+					}
+					if h.OnCompacted != nil {
+						h.OnCompacted()
+					}
+				}
 			case "control_response": // the interrupt's answer: nothing to use
 			case "result":
 				res, _ := ev.result()

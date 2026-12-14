@@ -1415,6 +1415,10 @@ func (m *model) execute(line string) tea.Cmd {
 		m.setStatus(msg, true)
 		return nil
 	}
+	// In a room, "/stop t3" ends that task of the room, not an agent.
+	if cmd.Name == "stop" && cmd.Agent != "" && m.inRoom() && m.opts.Channels != nil && m.opts.Channels.HasTask(m.chanName, cmd.Agent) {
+		return m.roomCommand(m.chanName, cmd)
+	}
 	// Without an agent, /edit, /stop and /delete act on the channel of the
 	// room shown, or on the one selected on the panel.
 	if cmd.Agent == "" && (cmd.Name == "edit" || cmd.Name == "stop" || cmd.Name == "delete") {
@@ -1513,7 +1517,7 @@ func (m *model) execute(line string) tea.Cmd {
 		m.openChannelNamed(cmd.Channel)
 	case "newchannel":
 		m.openChannelForm(nil)
-	case "add", "remove", "lead":
+	case "add", "remove", "lead", "resume":
 		if !m.inRoom() {
 			m.setStatus(channelNeedsRoom, true)
 			return nil

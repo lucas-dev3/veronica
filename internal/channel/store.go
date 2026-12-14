@@ -233,6 +233,50 @@ func (s Store) Messages(name string) ([]Message, error) {
 type state struct {
 	// Read is, per member, the number of the last message it was given.
 	Read map[string]int `json:"read"`
+	// Tasks are the tasks of the room, oldest first, and Reqs what each
+	// request of the person already used of its limits: the room goes on
+	// knowing them after veronica is closed.
+	Tasks []savedTask         `json:"tasks,omitempty"`
+	Reqs  map[string]savedReq `json:"reqs,omitempty"`
+}
+
+// savedTask is a task as it is kept.
+type savedTask struct {
+	ID          string        `json:"id"`
+	Kind        string        `json:"kind"`
+	Owner       string        `json:"owner"`
+	From        string        `json:"from,omitempty"`
+	Request     string        `json:"request"`
+	Origin      string        `json:"origin"`
+	Parent      string        `json:"parent,omitempty"`
+	Instruction string        `json:"instruction"`
+	Expected    string        `json:"expected,omitempty"`
+	Others      []string      `json:"others,omitempty"`
+	State       string        `json:"state"`
+	Deps        []string      `json:"deps,omitempty"`
+	Fresh       []savedResult `json:"fresh,omitempty"`
+	Notes       []savedNote   `json:"notes,omitempty"`
+	Posted      bool          `json:"posted,omitempty"`
+	Transferred bool          `json:"transferred,omitempty"`
+	Resumed     string        `json:"resumed,omitempty"`
+	Result      string        `json:"result,omitempty"`
+}
+
+type savedResult struct {
+	From   string `json:"from"`
+	About  string `json:"about"`
+	Text   string `json:"text"`
+	Failed bool   `json:"failed,omitempty"`
+}
+
+type savedNote struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+type savedReq struct {
+	Assigns int `json:"assigns"`
+	Replies int `json:"replies"`
 }
 
 func (s Store) loadState(name string) state {

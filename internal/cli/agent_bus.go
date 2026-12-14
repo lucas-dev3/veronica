@@ -33,6 +33,7 @@ type busManager interface {
 	Ask(path string, turnID uint64, qs []ask.Question) error
 	Quiet(path string, turnID uint64) error
 	TaskStarted(path string, turnID uint64)
+	NewChatAfter(path string, turnID uint64, fn func() error) error
 	UserSaid(from, text string) (int, []string)
 }
 

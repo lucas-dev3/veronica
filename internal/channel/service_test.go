@@ -469,13 +469,12 @@ func TestStop_EndsTheWorkOfTheChannel(t *testing.T) {
 	})
 	post(t, s, "@ana trabalho longo")
 	<-started
-	post(t, s, "@ana e mais isto") // waits behind the turn that runs
 	if err := s.Stop("time"); err != nil {
 		t.Fatal(err)
 	}
-	same(t, quiet(t, s), "#1 [usuário]: @ana trabalho longo", "#2 [usuário]: @ana e mais isto", "#3 [Veronica]: trabalho do canal interrompido pelo usuário")
+	same(t, quiet(t, s), "#1 [usuário]: @ana trabalho longo", "#2 [Veronica]: trabalho do canal interrompido pelo usuário")
 	post(t, s, "@ana agora sim")
-	if lines := quiet(t, s); len(lines) != 5 || len(f.inputsOf("x/ana")) != 2 {
+	if lines := quiet(t, s); len(lines) != 4 || len(f.inputsOf("x/ana")) != 2 {
 		t.Fatalf("after Stop: %v; ana ran %d turns, want the stopped one and the new one", lines, len(f.inputsOf("x/ana")))
 	}
 }

@@ -17,6 +17,7 @@ type fakeBus struct {
 	mems      []MemoryNote
 	memErr    error
 	hist      []HistoryItem
+	newChats  []string
 	cancels   []string // "from -> ref id" of each Cancel call
 	cancelRes CancelResult
 	cancelErr error
@@ -278,6 +279,11 @@ func (f *fakeBus) Forget(_ context.Context, from, id string) (MemoryNote, error)
 func (f *fakeBus) Memories(context.Context, string) ([]MemoryNote, error) { return f.mems, f.memErr }
 
 func (f *fakeBus) History(context.Context, string) ([]HistoryItem, error) { return f.hist, nil }
+
+func (f *fakeBus) NewChat(_ context.Context, from, summary string, _ TurnInfo) error {
+	f.newChats = append(f.newChats, from+"|"+summary)
+	return f.memErr
+}
 
 func (f *fakeBus) StopJob(_ context.Context, from, id string, _ TurnInfo) (JobResult, error) {
 	f.jobCalls = append(f.jobCalls, "stop "+from+" "+id)

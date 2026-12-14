@@ -191,6 +191,9 @@ type Bus interface {
 	// History returns the past work of from that it may search, oldest
 	// first within each conversation and task.
 	History(ctx context.Context, from string) ([]HistoryItem, error)
+	// NewChat puts the conversation of from away once its turn ends, and
+	// opens the next one with summary.
+	NewChat(ctx context.Context, from, summary string, t TurnInfo) error
 	// MessageTask gives text to the task id of from as a follow-up.
 	MessageTask(ctx context.Context, from, id, text string, t TurnInfo) (TaskResult, error)
 	// CloseTask stops and closes the task id of from.

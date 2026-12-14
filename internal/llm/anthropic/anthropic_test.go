@@ -727,3 +727,50 @@ func TestStream_TooManyRequestsIsALimitError(t *testing.T) {
 		}
 	}
 }
+
+// A conversation that does not fit the window is a TooLongError; another
+// bad request is not.
+func TestStream_PromptTooLongIsATooLongError(t *testing.T) {
+	for _, c := range []struct {
+		code int
+		msg  string
+		want bool
+	}{
+		{400, "prompt is too long: 210000 tokens > 200000 maximum", true},
+		{413, "request too large", true},
+		{400, "messages: at least one message is required", false},
+	} {
+		p := newProv(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("content-type", "application/json")
+			w.WriteHeader(c.code)
+			_, _ = w.Write([]byte(`{"type":"error","error":{"type":"invalid_request_error","message":"` + c.msg + `"}}`))
+		})
+		_, err := p.Stream(context.Background(), simpleReq(), nil)
+		var tl *llm.TooLongError
+		if got := errors.As(err, &tl); got != c.want {
+			t.Fatalf("HTTP %d %q: TooLongError %v (%v)", c.code, c.msg, got, err)
+		}
+	}
+}
+
+// NoToolUse sends the tools and forbids their use.
+func TestStream_NoToolUseSendsToolChoiceNone(t *testing.T) {
+	for _, no := range []bool{true, false} {
+		var body map[string]any
+		p := newProv(t, func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(b, &body)
+			writeSSE(w, append([]sseEvent{start(), blockStart(0, textBlock), blockStop(0)}, finish("end_turn")...))
+		})
+		req := simpleReq()
+		req.Tools = []llm.ToolSpec{{Name: "read_file", Description: "lê"}}
+		req.NoToolUse = no
+		if _, err := p.Stream(context.Background(), req, nil); err != nil {
+			t.Fatal(err)
+		}
+		choice, _ := body["tool_choice"].(map[string]any)
+		if tools, _ := body["tools"].([]any); len(tools) != 1 || (choice["type"] == "none") != no {
+			t.Fatalf("NoToolUse %v: tools %v, tool_choice %v", no, body["tools"], body["tool_choice"])
+		}
+	}
+}

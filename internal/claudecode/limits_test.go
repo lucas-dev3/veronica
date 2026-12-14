@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -231,5 +232,30 @@ func TestRunner_UsageLimitIsALimitError(t *testing.T) {
 	h = newHarness(t, C{Turns: []T{{Steps: []S{{Line: rateLimitLine}}, Result: `{"is_error":true,"subtype":"error_max_turns"}`}}})
 	if _, err := h.run(context.Background(), "oi", runtime.Hooks{}); err == nil || errors.As(err, &le) {
 		t.Fatalf("an error under the limit: %v", err)
+	}
+}
+
+// CP-10: claude compacts the conversation by itself; the user is told and
+// the caller hears of it, once per compaction. A sub-agent's is not ours.
+func TestRunner_CompactBoundaryIsTold(t *testing.T) {
+	var notices []string
+	compacted := 0
+	h := newHarness(t, C{Turns: []T{{Steps: []S{
+		{Line: `{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":167000}}`},
+		{Line: `{"type":"system","subtype":"compact_boundary","parent_tool_use_id":"toolu_1"}`},
+		{Text: []string{"segui"}},
+	}}}}, func(*harness) {})
+	got, err := h.run(context.Background(), "oi", runtime.Hooks{
+		OnNotice:    func(s string) { notices = append(notices, s) },
+		OnCompacted: func() { compacted++ },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if compacted != 1 || len(notices) != 1 || !strings.Contains(notices[0], "o claude compactou a conversa") {
+		t.Fatalf("compacted %d, notices %q", compacted, notices)
+	}
+	if !reflect.DeepEqual(bare(got), []llm.Message{userMsg("oi"), textMsg("segui")}) {
+		t.Fatalf("returned:\n%s", dump(got))
 	}
 }
