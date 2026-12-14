@@ -49,7 +49,7 @@ Seus agentes, conversas e chaves ficam em `~/.config/veronica`, na sua máquina.
 
 ## A agente Veronica
 
-A Veronica já vem com uma agente fixa, chamada `veronica`. Ela aparece no painel entre os agentes avulsos, sem você criar nada, e serve para organizar a equipe: cria, ajusta e apaga agentes, cria e organiza espaços e cria canais. Peça a ela como a qualquer agente:
+A Veronica já vem com uma agente fixa, chamada `veronica`. Ela aparece no painel entre os agentes avulsos, sem você criar nada (enquanto ela é a única, o painel mostra como criar o seu primeiro agente), e serve para organizar a equipe: cria, ajusta e apaga agentes, cria e organiza espaços e cria canais. Peça a ela como a qualquer agente:
 
     /run veronica crie um agente redator, sem ferramentas, e um canal conteudo com ele e o operador
 
@@ -563,12 +563,13 @@ Limites, para a sala não correr solta: cada pedido seu permite até 8 subtarefa
 
 Arquivos, em `~/.config/veronica/channels/<canal>/`: `channel.yaml` (nome, descrição, instruções, membros, líder; as instruções entram no começo do prompt de cada membro naquela sala), `messages.jsonl` (a transcrição; cada mensagem tem um número, `#12`, que os agentes usam para se referir a ela), `state.json` (até onde cada membro leu, e as tarefas da sala) e `sessions/` (a conversa de cada membro no canal). Até 16 membros por canal.
 
-**Depois de fechar a Veronica.** As tarefas da sala são gravadas a cada mudança. O que estava em andamento, na fila ou esperando quando a Veronica fechou volta **pausado**: nada roda sozinho, e a sala publica uma vez o aviso com a lista ("t1 (operador, pedido, estava trabalhando): ..."). Um turno cortado pode ter feito parte do trabalho, por isso a decisão é sua, tarefa por tarefa: `/resume t1` retoma, `/resume t1 analista` passa a outro membro, `/stop t1` encerra uma e `/stop` encerra todas. O agente que retoma recebe o aviso de conferir o que já foi feito antes de continuar; o que recebe a tarefa de outro é avisado de que o trabalho anterior não está na conversa dele. Quem esperava o resultado de uma subtarefa volta a esperar quando ela é retomada; se você a encerra, ele segue sem o resultado.
+**Depois de fechar a Veronica.** As tarefas da sala são gravadas a cada mudança. O que estava em andamento, na fila ou esperando quando a Veronica fechou volta **pausado**: nada roda sozinho, e a sala publica uma vez o aviso com a lista ("t1 (operador, pedido, estava trabalhando): ..."). Um turno cortado pode ter feito parte do trabalho, por isso a decisão é sua, tarefa por tarefa: `/resume t1` retoma, `/resume t1 analista` passa a outro membro, `/stop t1` encerra uma e `/stop` encerra todas. O agente que retoma recebe o aviso de conferir o que já foi feito antes de continuar; o que recebe a tarefa de outro é avisado de que o trabalho anterior não está na conversa dele. Quem esperava o resultado de uma subtarefa volta a esperar quando ela é retomada; se você a encerra, ele segue sem o resultado. Se a subtarefa termina com o pedido que a esperava ainda pausado, a sala avisa que o resultado ficou guardado e qual tarefa retomar para ele ser usado. A tarefa de um agente que saiu do canal não é retomada para ele: passe-a a um membro com `/resume <id> <agente>`.
 
 **Correção a um pedido em andamento.** Se você escreve a um membro (`@nome`, ou o único que pode trabalhar) que já atende um pedido seu, a mensagem entra nesse pedido como correção, em vez de virar um pedido novo lido só depois: o turno em andamento é cortado e a mesma tarefa roda de novo com a correção, na mesma conversa. A sala avisa ("a mensagem #6 entrou como correção no pedido em andamento de operador"). Para um pedido separado, espere o atual terminar ou encerre-o com `/stop <id>`.
 
 Limites honestos:
 
+- A sala guarda as 30 tarefas encerradas mais recentes (concluídas, interrompidas ou que falharam); as mais antigas são esquecidas e não podem mais ser retomadas com `/resume`. A transcrição não é afetada.
 - Ao reabrir, nada é retomado sozinho, e a Veronica não sabe até onde o turno cortado chegou: quem confere é o agente que retoma, e você.
 - A correção corta o turno do membro: uma chamada de ferramenta em andamento é interrompida, e o que ela já fez fica feito. As subtarefas que ele deu continuam rodando. Uma mensagem sem `@nome` numa sala com vários membros não vira correção: vai ao líder, como pedido novo.
 - A escolha do líder que estava em andamento ao fechar é perdida: esse pedido fica sem resposta e sem aviso. Peça de novo.

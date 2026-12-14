@@ -236,8 +236,11 @@ type state struct {
 	// Tasks are the tasks of the room, oldest first, and Reqs what each
 	// request of the person already used of its limits: the room goes on
 	// knowing them after veronica is closed.
-	Tasks []savedTask         `json:"tasks,omitempty"`
-	Reqs  map[string]savedReq `json:"reqs,omitempty"`
+	Tasks []savedTask `json:"tasks,omitempty"`
+	// TaskSeq is the number of the last task the room made: the ended
+	// ones are forgotten (see prune), and an id is never given twice.
+	TaskSeq int                 `json:"task_seq,omitempty"`
+	Reqs    map[string]savedReq `json:"reqs,omitempty"`
 }
 
 // savedTask is a task as it is kept.

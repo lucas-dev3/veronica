@@ -153,6 +153,7 @@ type room struct {
 	order   []string // every task, oldest first
 	queue   []string // tasks waiting to start, oldest first
 	seq     int
+	taskSeq int             // the number of the last task made
 	busy    map[string]bool // members with a turn running here
 	active  int             // subtasks running
 	reqs    map[string]*request
@@ -615,7 +616,8 @@ func (s *Service) startRoots(r *room, msg Message, to []string) {
 
 func (s *Service) newTask(r *room, t task) *task {
 	r.seq = max(r.seq, lastSeq(r.msgs))
-	t.id = "t" + strconv.Itoa(len(r.order)+1)
+	r.taskSeq++
+	t.id = "t" + strconv.Itoa(r.taskSeq)
 	t.state = StateQueued
 	t.deps = map[string]bool{}
 	r.tasks[t.id] = &t
@@ -738,6 +740,11 @@ func (s *Service) settle(r *room, t *task, res result) {
 	}
 	delete(p.deps, t.id)
 	p.fresh = append(p.fresh, res)
+	if p.state == StatePaused {
+		// Nothing runs by itself: the person is told where the result is.
+		s.post(r, Message{Kind: KindSystem, ReplyTo: p.request, Text: fmt.Sprintf("o resultado da tarefa %s (%s) ficou guardado para a tarefa %s (%s), que está pausada: /resume %s para ela usar o resultado, /stop %s para encerrar.",
+			t.id, t.owner, p.id, p.owner, p.id, p.id)})
+	}
 	if p.state == StateWaiting && len(p.deps) == 0 {
 		p.state = StateQueued
 		r.queue = append(r.queue, p.id)

@@ -1406,6 +1406,15 @@ func (m *model) targetAgent(ref string) (string, bool) {
 // agent.
 const fixedAgentStatus = "veronica é a agente fixa: não pode ser editada, movida nem apagada"
 
+// onlyFixedHint tells a person who has only the fixed agent how to get the
+// first one of their own.
+const onlyFixedHint = "crie seu primeiro agente com /new, ou peça à veronica: /run veronica crie um agente que ..."
+
+// onlyFixed reports whether the fixed agent is the only one there is.
+func (m *model) onlyFixed() bool {
+	return m.opts.FixedAgent != "" && len(m.list) == 1 && m.list[0].Path == m.opts.FixedAgent
+}
+
 // fixed reports whether path is the fixed agent, and says so on the status
 // line: the commands that change an agent stop there.
 func (m *model) fixed(path string) bool {
