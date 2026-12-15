@@ -339,3 +339,54 @@ func TestHeld_BackgroundLost(t *testing.T) {
 		t.Fatalf("the unread report: more %v, held %d", more, held)
 	}
 }
+
+// HD-12: a task of the agent ended and its report is still unread when the
+// agent kills its last command. The answer waits for the turn that reads
+// that report, instead of going out without the result of the task.
+func TestHeld_BackgroundStoppedWithAReportUnread(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b")
+	if err := m.Deliver(Message{ID: "m1", From: "x/a", To: "x/b", Text: "rode os testes", ExpectsReply: true, Chains: []uint64{3}}); err != nil {
+		t.Fatal(err)
+	}
+	b.waitStarted(t, "x/b")
+	_, turns := b.runsOf(t, "x/b")
+	m.TaskStarted("x/b", turns[0].TurnID)
+	if err := m.Report("x/b", "tarefa cobertura", noticeHeaderPrefix+" — relatório de tarefa]\n87%", true); err != nil {
+		t.Fatal(err)
+	}
+	m.BackgroundStopped("x/b", false, BackgroundByAgent)
+	b.release(t, "x/b", says("matei o comando, falta ler a tarefa"))
+	waitFor(t, "the report turn", func() bool { in, _ := b.runsOf(t, "x/b"); return len(in) == 2 })
+	if in, _ := b.runsOf(t, "x/b"); !strings.Contains(in[1], "87%") || !strings.Contains(in[1], "Você ainda deve a resposta a x/a, pedido m1") {
+		t.Fatalf("the report turn:\n%s", in[1])
+	}
+	if got, _ := b.runsOf(t, "x/a"); len(got) != 0 {
+		t.Fatalf("x/a was answered before the report was read:\n%s", got[0])
+	}
+}
+
+// NT-02: what veronica leaves with Aside is read by the next turn of the
+// agent, once, and starts no turn.
+func TestAside_IsReadByTheNextTurn(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a")
+	if err := m.Aside("x/a", "O usuário encerrou o comando j-1."); err != nil {
+		t.Fatal(err)
+	}
+	if in, _ := b.runsOf(t, "x/a"); len(in) != 0 {
+		t.Fatal("the notice started a turn")
+	}
+	startBusy(t, m, b, "x/a")
+	in, _ := b.runsOf(t, "x/a")
+	if !strings.HasPrefix(in[0], "trabalho longo\n\n[aviso da Veronica — não é o usuário]\nO usuário encerrou o comando j-1.") {
+		t.Fatalf("the turn read:\n%s", in[0])
+	}
+	b.release(t, "x/a", says("ok"))
+	waitState(t, m, "x/a", StateDone)
+	startBusy(t, m, b, "x/a")
+	if in, _ := b.runsOf(t, "x/a"); strings.Contains(in[1], "j-1") {
+		t.Fatalf("the notice came twice:\n%s", in[1])
+	}
+	if m.Aside("x/nada", "x") == nil {
+		t.Fatal("unknown agent accepted")
+	}
+}

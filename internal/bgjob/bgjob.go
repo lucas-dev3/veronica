@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -66,8 +67,11 @@ type job struct {
 
 // Service runs the commands. The zero value is not usable; call New.
 type Service struct {
-	o      Options
-	mu     sync.Mutex
+	o  Options
+	mu sync.Mutex
+	// byUser is the agent of each command the user killed (StopAll), by
+	// id: the agent that asks about one is told so.
+	byUser map[string]string
 	jobs   map[string]*job
 	seq    int
 	closed bool
@@ -79,7 +83,7 @@ func New(o Options) *Service {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Service{o: o, jobs: map[string]*job{}}
+	return &Service{o: o, jobs: map[string]*job{}, byUser: map[string]string{}}
 }
 
 // tail keeps the last max bytes written and counts all of them.
@@ -260,23 +264,37 @@ func (s *Service) Stop(agent, id string) (string, error) {
 	return out, nil
 }
 
-// StopAll kills every command of agent and returns how many there were.
-// The agent is not told: the person asked.
-func (s *Service) StopAll(agent string) int {
+// StopAll kills every command of agent, for the user, and returns their
+// ids, oldest first. The agent gets no report of them.
+func (s *Service) StopAll(agent string) []string {
 	s.mu.Lock()
 	var mine []*job
 	for _, j := range s.jobs {
 		if j.Agent == agent {
 			j.stopped = true
+			s.byUser[j.ID] = agent
 			mine = append(mine, j)
 		}
 	}
 	s.mu.Unlock()
+	sort.Slice(mine, func(i, k int) bool {
+		return mine[i].Started.Before(mine[k].Started) || mine[i].Started.Equal(mine[k].Started) && mine[i].ID < mine[k].ID
+	})
+	ids := make([]string, 0, len(mine))
 	for _, j := range mine {
 		kill(j)
 		<-j.done
+		ids = append(ids, j.ID)
 	}
-	return len(mine)
+	return ids
+}
+
+// KilledByUser reports whether the command id of agent was killed by the
+// user (StopAll).
+func (s *Service) KilledByUser(agent, id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.byUser[strings.TrimSpace(id)] == agent
 }
 
 // Running lists the commands of agent that run, oldest first.
