@@ -260,6 +260,25 @@ func (s *Service) Stop(agent, id string) (string, error) {
 	return out, nil
 }
 
+// StopAll kills every command of agent and returns how many there were.
+// The agent is not told: the person asked.
+func (s *Service) StopAll(agent string) int {
+	s.mu.Lock()
+	var mine []*job
+	for _, j := range s.jobs {
+		if j.Agent == agent {
+			j.stopped = true
+			mine = append(mine, j)
+		}
+	}
+	s.mu.Unlock()
+	for _, j := range mine {
+		kill(j)
+		<-j.done
+	}
+	return len(mine)
+}
+
 // Running lists the commands of agent that run, oldest first.
 func (s *Service) Running(agent string) []Job {
 	s.mu.Lock()

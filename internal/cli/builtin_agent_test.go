@@ -3,9 +3,12 @@ package cli
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lucas-dev3/veronica/internal/agentdef"
 	"github.com/lucas-dev3/veronica/internal/agenttools"
@@ -91,5 +94,27 @@ func TestBuiltinAgent_CannotBeChanged(t *testing.T) {
 	res, err := b.Send(ctx, "chefe", "veronica", "quem cuida do caixa?", true, agenttools.TurnInfo{TurnID: 2})
 	if err != nil || res.To != agentdef.BuiltinName {
 		t.Fatalf("Send = %+v, %v", res, err)
+	}
+}
+
+// MEM-32: with a memory file that is not valid the agent is told, in its
+// instructions and by the tools, instead of losing its notes in silence.
+func TestMemoryGuidance_CorruptFileIsSaid(t *testing.T) {
+	e := newEnv(t)
+	e.save(t, "alfa")
+	if _, err := e.d.Sessions.Remember("alfa", "prefere respostas curtas", true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(e.d.Config.SessionsDir, "alfa.memoria.json")
+	if err := os.WriteFile(p, []byte("{ quebrado"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g := memoryGuidance(e.d.Sessions, "alfa", true)
+	if !strings.Contains(g, "o arquivo da memória está inválido") || !strings.Contains(g, p) || !strings.Contains(g, "Diga isso ao usuário") {
+		t.Fatalf("guidance = %q", g)
+	}
+	b := &busImpl{d: e.d, mgr: newBusManager(t, e, &fakeOrch{})}
+	if _, err := b.Memories(context.Background(), "alfa"); err == nil || !strings.Contains(err.Error(), "o usuário precisa corrigi-lo ou apagá-lo") {
+		t.Fatalf("Memories: %v", err)
 	}
 }

@@ -63,6 +63,9 @@ var _ Orchestrator = (*orchestrator.Manager)(nil)
 
 // Options configures the screen. Nil funcs mean the item is not shown.
 type Options struct {
+	// StopBackground kills the commands the agent at path runs in the
+	// background and returns how many; nil: /stop only stops turns.
+	StopBackground func(path string) int
 	// FixedAgent is the path of the agent that comes with the program and
 	// cannot be edited, moved nor deleted; "" = none.
 	FixedAgent string
@@ -1645,6 +1648,18 @@ func (m *model) execute(line string) tea.Cmd {
 }
 
 func (m *model) stop(path string) {
+	// An agent with no turn running that waits for its commands in the
+	// background: the wait is what there is to stop.
+	if m.opts.StopBackground != nil {
+		for _, s := range m.list {
+			if s.Path == path && s.State != orchestrator.StateWorking && s.WaitsJobs > 0 {
+				n := m.opts.StopBackground(path)
+				m.setStatus(fmt.Sprintf("%d comando(s) em segundo plano de %s encerrado(s)", n, oneLine(path)), false)
+				m.reload()
+				return
+			}
+		}
+	}
 	if err := m.o.Stop(path); err != nil {
 		m.setStatus(agentErr(path, err), true)
 		return
@@ -1658,7 +1673,7 @@ func agentErr(name string, err error) string {
 	name = oneLine(name)
 	switch {
 	case errors.Is(err, orchestrator.ErrBackground):
-		return "o agente tem um comando rodando em segundo plano; espere terminar ou peça a ele que o encerre"
+		return "o agente tem um comando rodando em segundo plano; espere terminar ou encerre com /stop " + name
 	case errors.Is(err, orchestrator.ErrBusy):
 		return "o agente está ocupado; aguarde ou use /stop"
 	case errors.Is(err, orchestrator.ErrUnknownAgent):

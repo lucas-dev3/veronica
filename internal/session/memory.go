@@ -38,6 +38,9 @@ var (
 	ErrMemoryTooLong  = errors.New("session: memory too long")
 	ErrMemoryEmpty    = errors.New("session: empty memory")
 	ErrMemoryRepeated = errors.New("session: the agent already keeps this memory")
+	// ErrMemoryCorrupt says the file of the notes cannot be read as notes.
+	// Nothing is changed in it: the person repairs or removes it.
+	ErrMemoryCorrupt = errors.New("session: the memory file is not valid")
 )
 
 // Memory is one note of an agent.
@@ -69,7 +72,7 @@ func (s Store) loadMemory(agent string) (memoryFile, string, error) {
 	}
 	var f memoryFile
 	if err := json.Unmarshal(data, &f); err != nil {
-		return memoryFile{}, "", fmt.Errorf("session: %s: %w", p, err)
+		return memoryFile{}, "", fmt.Errorf("%w: %s: %v", ErrMemoryCorrupt, p, err)
 	}
 	if f.Next < 1 {
 		f.Next = 1

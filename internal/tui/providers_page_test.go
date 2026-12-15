@@ -2073,17 +2073,14 @@ func TestProvidersPage_NoManagerCallsInView(t *testing.T) {
 	views(k)
 }
 
-// pinLocal makes time.Local a fixed zone 3 hours off UTC for the test, so
-// a date shown in UTC instead of local time is caught.
+// pinLocal returns the zone the tests of the package run in (testZone),
+// which is time.Local for all of them. It writes nothing.
 func pinLocal(t *testing.T) *time.Location {
 	t.Helper()
-	zone := time.FixedZone("T-3", -3*60*60)
-	if time.Local != zone {
-		old := time.Local
-		time.Local = zone
-		t.Cleanup(func() { time.Local = old })
+	if time.Local != testZone {
+		t.Fatalf("time.Local is %v, not the zone of the tests", time.Local)
 	}
-	return zone
+	return testZone
 }
 
 func TestProvidersPage_ModelsFormPagesAndJumps(t *testing.T) {

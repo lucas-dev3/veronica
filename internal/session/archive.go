@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lucas-dev3/veronica/internal/llm"
+	"github.com/lucas-dev3/veronica/internal/safefile"
 )
 
 // The conversations of an agent that were cleared. Clearing a conversation
@@ -28,9 +29,21 @@ const (
 	ArchiveMarkRole = "arquivo"
 )
 
-// Clear takes the conversation of agent out of use: it is appended to the
-// file of cleared conversations and then removed (Reset).
+// ClearedByUser and ClearedByAgent are how a conversation was put away, as
+// the line that opens it in the file says.
+const (
+	ClearedByUser  = "conversa encerrada com /clear"
+	ClearedByAgent = "conversa guardada a pedido do próprio agente (start_new_chat)"
+)
+
+// Clear takes the conversation of agent out of use, as /clear does: it is
+// appended to the file of cleared conversations and then removed (Reset).
 func (s Store) Clear(agent string, now time.Time) error {
+	return s.ClearAs(agent, now, ClearedByUser)
+}
+
+// ClearAs is Clear with how the conversation was put away (ClearedBy…).
+func (s Store) ClearAs(agent string, now time.Time, how string) error {
 	p, err := s.path(agent)
 	if err != nil {
 		return err
@@ -38,7 +51,7 @@ func (s Store) Clear(agent string, now time.Time) error {
 	appendMu.Lock()
 	data, err := os.ReadFile(p)
 	if err == nil && len(bytes.TrimSpace(data)) > 0 {
-		err = s.archiveLocked(agent, data, now)
+		err = s.archiveLocked(agent, data, now, how)
 	} else if errors.Is(err, fs.ErrNotExist) {
 		err = nil
 	}
@@ -54,7 +67,7 @@ func (s Store) Clear(agent string, now time.Time) error {
 }
 
 // archiveLocked appends one cleared conversation, with appendMu held.
-func (s Store) archiveLocked(agent string, conv []byte, now time.Time) error {
+func (s Store) archiveLocked(agent string, conv []byte, now time.Time, how string) error {
 	ap, err := s.file(agent, archiveExt, true)
 	if err != nil {
 		return err
@@ -64,7 +77,7 @@ func (s Store) archiveLocked(agent string, conv []byte, now time.Time) error {
 		return err
 	}
 	mark, err := json.Marshal(llm.Message{Role: ArchiveMarkRole, At: now,
-		Blocks: []llm.Block{{Text: "conversa encerrada com /clear em " + now.Local().Format("02/01/2006 15:04")}}})
+		Blocks: []llm.Block{{Text: how + " em " + now.Local().Format("02/01/2006 15:04")}}})
 	if err != nil {
 		return err
 	}
@@ -80,7 +93,8 @@ func (s Store) archiveLocked(agent string, conv []byte, now time.Time) error {
 			all = nil
 		}
 	}
-	return os.WriteFile(ap, all, 0o600)
+	// Atomic: veronica closing in the middle never leaves half a file.
+	return safefile.WriteAtomic(ap, all, ".antigas-")
 }
 
 // LoadArchive returns the cleared conversations of agent, oldest first,
