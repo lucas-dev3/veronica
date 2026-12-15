@@ -69,14 +69,20 @@ func TestStop_EndsTheBackgroundCommandsOfAWaitingAgent(t *testing.T) {
 		StopBackground: func(p string) int { killed = append(killed, p); return 2 }}
 	o := newFake()
 	o.set(orchestrator.Summary{Name: "ana", Path: "ana", State: orchestrator.StateDone, WaitsJobs: 2},
-		orchestrator.Summary{Name: "ben", Path: "ben", State: orchestrator.StateWorking, WaitsJobs: 1})
+		orchestrator.Summary{Name: "ben", Path: "ben", State: orchestrator.StateWorking, WaitsJobs: 1},
+		orchestrator.Summary{Name: "cid", Path: "cid", State: orchestrator.StateWaiting, WaitsJobs: 1},
+		orchestrator.Summary{Name: "dora", Path: "dora", State: orchestrator.StateAsking, WaitsJobs: 1})
 	m := mm(t, sized(t, New(o, opts), 120, 30))
 	runLine(t, m, "/stop ana")
 	if len(killed) != 1 || killed[0] != "ana" || m.status != "2 comando(s) em segundo plano de ana encerrado(s)" {
 		t.Fatalf("/stop ana: killed %q, status %q", killed, m.status)
 	}
-	runLine(t, m, "/stop ben")
-	if len(killed) != 1 || m.status != "interrompendo ben" {
-		t.Fatalf("/stop ben: killed %q, status %q", killed, m.status)
+	// A turn running, one waiting for its place, a question open: that is
+	// what /stop stops, and the commands go on.
+	for _, name := range []string{"ben", "cid", "dora"} {
+		runLine(t, m, "/stop "+name)
+		if len(killed) != 1 || m.status != "interrompendo "+name {
+			t.Fatalf("/stop %s: killed %q, status %q", name, killed, m.status)
+		}
 	}
 }

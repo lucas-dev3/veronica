@@ -237,17 +237,50 @@ func (m *Manager) dropHeldLocked(cut map[uint64]bool) {
 	}
 }
 
+// BackgroundEnd is how the commands an agent ran in the background ended
+// with no report.
+type BackgroundEnd int
+
+const (
+	// BackgroundByUser: the user killed them (/stop).
+	BackgroundByUser BackgroundEnd = iota
+	// BackgroundByAgent: the agent killed the last one (stop_background).
+	BackgroundByAgent
+	// BackgroundLost: veronica closed while they ran.
+	BackgroundLost
+)
+
 // BackgroundStopped ends the wait of the held answers of the agent at path
-// for its commands in the background: the user killed them, and no report
+// for its commands in the background: none runs any more, and no report
 // comes. tasksWork says a task of the agent still works, whose report the
-// answers keep waiting for. An answer left waiting for nothing is not owed
-// any more: its requester is told that the user stopped the work.
-func (m *Manager) BackgroundStopped(path string, tasksWork bool) {
+// answers keep waiting for.
+//
+// With a turn of the agent running (it killed the command itself), the
+// answers come back to that turn, which is told whom it owes. With a report
+// still to be read, that report becomes the last one and brings them. With
+// neither, they are not owed any more: each requester is told why. An
+// answer that also waits for another agent keeps waiting for it.
+func (m *Manager) BackgroundStopped(path string, tasksWork bool, how BackgroundEnd) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	a, ok := m.agents[path]
-	if !ok || tasksWork || len(a.held) == 0 {
+	if !ok || tasksWork {
 		return
+	}
+	if a.running && how == BackgroundByAgent {
+		a.tasksStarted = false // nothing of this turn is awaited either
+	}
+	if len(a.held) == 0 {
+		return
+	}
+	if !a.running {
+		for i := len(a.inbox) - 1; i >= 0; i-- {
+			if a.inbox[i].Report != "" {
+				a.inbox[i].More = false
+				m.notifyLocked()
+				return
+			}
+		}
 	}
 	var kept []HeldDebt
 	var gone []Message
@@ -260,6 +293,19 @@ func (m *Manager) BackgroundStopped(path string, tasksWork bool) {
 		kept = append(kept, d)
 	}
 	a.held = kept
-	m.tellHeldLocked(a, gone, nil, "o usuário encerrou o comando em segundo plano de que a resposta dependia", true)
+	switch {
+	case len(gone) == 0:
+	case a.running:
+		a.delivered = append(a.delivered, gone...)
+		if a.steersLocked() {
+			a.steers = append(a.steers, Message{To: a.def.Key(), Text: heldNote(gone), Notice: true})
+		}
+	case how == BackgroundLost:
+		m.tellHeldLocked(a, gone, nil, "a Veronica foi fechada enquanto rodava o comando em segundo plano de que a resposta dependia; o resultado dele se perdeu", false)
+	case how == BackgroundByAgent:
+		m.tellHeldLocked(a, gone, nil, "cancelei o trabalho de que a resposta dependia", false)
+	default:
+		m.tellHeldLocked(a, gone, nil, "o usuário encerrou o comando em segundo plano de que a resposta dependia", true)
+	}
 	m.notifyLocked()
 }

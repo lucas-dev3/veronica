@@ -33,6 +33,7 @@ type busManager interface {
 	Ask(path string, turnID uint64, qs []ask.Question) error
 	Quiet(path string, turnID uint64) error
 	TaskStarted(path string, turnID uint64)
+	BackgroundStopped(path string, tasksWork bool, how orchestrator.BackgroundEnd)
 	NewChatAfter(path string, turnID uint64, fn func() error) error
 	UserSaid(from, text string) (int, []string)
 }
@@ -47,6 +48,7 @@ var _ busManager = (*orchestrator.Manager)(nil)
 type jobService interface {
 	Start(agent, workdir, command string, limit time.Duration) (bgjob.Job, error)
 	Stop(agent, id string) (string, error)
+	Running(agent string) []bgjob.Job
 }
 
 // errNoJobs is what the background tools get on a veronica without them.
@@ -85,6 +87,11 @@ func (b *busImpl) StopJob(_ context.Context, from, id string, _ agenttools.TurnI
 		return agenttools.JobResult{}, err
 	}
 	_ = b.mgr.Note(from, "comando em segundo plano "+strings.TrimSpace(id)+" morto pelo agente")
+	if len(b.jobs.Running(from)) == 0 {
+		// The last one: no report comes, so what the agent owed another
+		// agent for it comes back to this turn.
+		b.mgr.BackgroundStopped(from, b.tasks != nil && b.tasks.Working(from), orchestrator.BackgroundByAgent)
+	}
 	return agenttools.JobResult{ID: strings.TrimSpace(id), Output: out}, nil
 }
 

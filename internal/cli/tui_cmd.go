@@ -132,6 +132,9 @@ func openScreen(ctx context.Context, d Deps) (code int) {
 		tasks.Recover()
 		opts.Tasks = tasks
 	}
+	// The commands in the background died with the last close, with no
+	// report: an answer that waited for one stops waiting.
+	backgroundLost(mgr, tasks)
 	opts.ClaudeProcs = claudeProcs(mgr)
 	opts.Spaces = agents.Spaces // cached by the Manager's Refresh, no disk read
 	// A login on /mcp ends with the screen, before main waits for the
@@ -225,10 +228,17 @@ func screenManagerAll(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveS
 	// confere_termino: false).
 	mo.NoFinishCheck = strings.TrimSpace(d.getenv()("VERONICA_NO_FINISH_CHECK")) != ""
 	mgr = orchestrator.New(mo)
-	tasks = screenTasks(bd, mgr)
 	// Commands in the background (start_background): what ends reports to
 	// its agent as a task does. They die with this veronica.
-	jobs := bgjob.New(bgjob.Options{Report: mgr.Report})
+	var jobs *bgjob.Service
+	// A report is the last one only when neither a task nor a command of
+	// the agent still works: each service knows only its own.
+	tasksWork := func(path string) bool { return tasks != nil && tasks.Working(path) }
+	jobsWork := func(path string) bool { return jobs != nil && len(jobs.Running(path)) > 0 }
+	tasks = screenTasks(bd, mgr, jobsWork)
+	jobs = bgjob.New(bgjob.Options{Report: func(agent, label, text string, more bool) error {
+		return mgr.Report(agent, label, text, more || tasksWork(agent))
+	}})
 	mgr.SetBackground(func(path string) int { return len(jobs.Running(path)) })
 	closeLog := closeAudit
 	closeAudit = func() error {
@@ -246,13 +256,7 @@ func screenManagerAll(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveS
 		if n > 0 {
 			// No report comes: what the agent owed another agent for it
 			// stops waiting, unless a task of the agent still works.
-			tasksWork := false
-			if tasks != nil {
-				for _, t := range tasks.Of(path) {
-					tasksWork = tasksWork || t.State == task.StateRunning || t.State == task.StateQueued
-				}
-			}
-			mgr.BackgroundStopped(path, tasksWork)
+			mgr.BackgroundStopped(path, tasksWork(path), orchestrator.BackgroundByUser)
 			_ = mgr.Note(path, fmt.Sprintf("%d comando(s) em segundo plano encerrado(s) por você com /stop; o agente não recebe relatório deles", n))
 		}
 		return n
@@ -971,4 +975,15 @@ func (p screenProviders) RefreshModels(ctx context.Context, id string) (added, r
 		return 0, 0, err
 	}
 	return reg.SetCatalog(id, models, time.Now().UTC())
+}
+
+// backgroundLost ends, when veronica opens, the wait of the answers held
+// for a command in the background: no command survives a close. Called
+// after the tasks told the chats what the close interrupted.
+func backgroundLost(mgr *orchestrator.Manager, tasks *task.Service) {
+	for _, sum := range mgr.List() {
+		if sum.WaitsTask {
+			mgr.BackgroundStopped(sum.Path, tasks != nil && tasks.Working(sum.Path), orchestrator.BackgroundLost)
+		}
+	}
 }

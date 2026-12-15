@@ -354,6 +354,19 @@ func (s *Service) Of(agent string) []Task {
 	return out
 }
 
+// Working reports whether a task of agent has a turn running or waiting: a
+// report of it is still to come.
+func (s *Service) Working(agent string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range s.order {
+		if t := s.tasks[id]; t.Agent == agent && t.Open() && (t.busy || len(t.queue) > 0) {
+			return true
+		}
+	}
+	return false
+}
+
 // Get returns the task id, open or closed.
 func (s *Service) Get(id string) (Task, bool) {
 	s.mu.Lock()
