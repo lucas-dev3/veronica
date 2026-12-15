@@ -17,7 +17,18 @@ import (
 )
 
 // goldenNow is the fixed clock of the golden and dashboard tests.
-var goldenNow = time.Date(2026, 11, 29, 14, 5, 9, 0, time.Local) // a Sunday
+// testZone is time.Local for every test of the package: a fixed zone 3
+// hours off UTC, so a date shown in UTC instead of local time is caught and
+// the frames do not depend on the machine. It is set once, while the
+// package variables are initialized and before any test or timer runs:
+// writing time.Local during a test races with the timers of the others.
+var testZone = func() *time.Location {
+	zone := time.FixedZone("T-3", -3*60*60)
+	time.Local = zone
+	return zone
+}()
+
+var goldenNow = time.Date(2026, 11, 29, 14, 5, 9, 0, testZone) // a Sunday
 
 // goldenFake is a fixed fake: agents in a space and loose, some working
 // with a task, and a few transcript lines on the first (selected) agent.

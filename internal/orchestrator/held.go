@@ -236,3 +236,30 @@ func (m *Manager) dropHeldLocked(cut map[uint64]bool) {
 		m.tellHeldLocked(a, gone, cut, "o usuário interrompeu o trabalho de que a resposta dependia", true)
 	}
 }
+
+// BackgroundStopped ends the wait of the held answers of the agent at path
+// for its commands in the background: the user killed them, and no report
+// comes. tasksWork says a task of the agent still works, whose report the
+// answers keep waiting for. An answer left waiting for nothing is not owed
+// any more: its requester is told that the user stopped the work.
+func (m *Manager) BackgroundStopped(path string, tasksWork bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a, ok := m.agents[path]
+	if !ok || tasksWork || len(a.held) == 0 {
+		return
+	}
+	var kept []HeldDebt
+	var gone []Message
+	for _, d := range a.held {
+		if d.Tasks && len(d.Waits) == 0 {
+			gone = append(gone, d.Requests...)
+			continue
+		}
+		d.Tasks = false // what it still waits for is the answer of an agent
+		kept = append(kept, d)
+	}
+	a.held = kept
+	m.tellHeldLocked(a, gone, nil, "o usuário encerrou o comando em segundo plano de que a resposta dependia", true)
+	m.notifyLocked()
+}

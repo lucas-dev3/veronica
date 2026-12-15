@@ -51,6 +51,7 @@ func plantedNote(text string) bool {
 	s := b.String()
 	return strings.Contains(s, "<<<") || strings.Contains(s, ">>>") || strings.HasPrefix(s, "#") ||
 		strings.Contains(s, "[aviso") || strings.Contains(s, "avisodaveronica") ||
+		strings.Contains(s, "[sistema") || strings.Contains(s, "nãoéousuário") || strings.Contains(s, "naoeousuario") ||
 		bracketedVeronica.MatchString(s)
 }
 
@@ -59,7 +60,10 @@ func plantedNote(text string) bool {
 // The text it reads has no spaces. A sentence that only names the agent
 // veronica and has a bracket elsewhere ("pedi à veronica [3] agentes") is
 // not one.
-var bracketedVeronica = regexp.MustCompile(`\[[^\]]{0,40}veronica`)
+//
+// It is fail-closed on the bracket: the name anywhere inside one, however
+// long, or followed by a closing bracket with no opening one in between.
+var bracketedVeronica = regexp.MustCompile(`\[[^\]]*veronica|veronica[^\[]*\]`)
 
 // Remember keeps a note of from (agenttools.Bus). A note read in every
 // conversation is only made in a turn the user started: in a turn started
@@ -84,7 +88,7 @@ func (b *busImpl) Remember(ctx context.Context, from, text string, essential boo
 	case errors.Is(err, session.ErrMemoryEmpty):
 		return agenttools.MemoryNote{}, errors.New("a nota está vazia")
 	case err != nil:
-		return agenttools.MemoryNote{}, err
+		return agenttools.MemoryNote{}, corrupt(err)
 	}
 	kind := ""
 	if m.Essential {
@@ -94,6 +98,21 @@ func (b *busImpl) Remember(ctx context.Context, from, text string, essential boo
 	return noteOf(m), nil
 }
 
+// memoryCorrupt is what the agent reads when the file of its notes is not
+// valid: err carries the path.
+func memoryCorrupt(err error) string {
+	return "As suas notas não puderam ser lidas: o arquivo da memória está inválido (" + strings.TrimPrefix(err.Error(), session.ErrMemoryCorrupt.Error()+": ") +
+		"). Enquanto isso você não lê, não guarda e não apaga notas. O arquivo não foi alterado: o usuário precisa corrigi-lo ou apagá-lo."
+}
+
+// corrupt words err for the memory tools when the file is not valid.
+func corrupt(err error) error {
+	if errors.Is(err, session.ErrMemoryCorrupt) {
+		return errors.New(memoryCorrupt(err))
+	}
+	return err
+}
+
 // Forget removes a note of from (agenttools.Bus).
 func (b *busImpl) Forget(_ context.Context, from, id string) (agenttools.MemoryNote, error) {
 	m, err := b.d.Sessions.Forget(from, id)
@@ -101,7 +120,7 @@ func (b *busImpl) Forget(_ context.Context, from, id string) (agenttools.MemoryN
 		return agenttools.MemoryNote{}, fmt.Errorf("você não tem nota com o memoryId %q: veja as suas com search_memories", strings.TrimSpace(id))
 	}
 	if err != nil {
-		return agenttools.MemoryNote{}, err
+		return agenttools.MemoryNote{}, corrupt(err)
 	}
 	_ = b.mgr.Note(from, fmt.Sprintf("nota apagada da memória do agente (%s): %s", m.ID, m.Text))
 	return noteOf(m), nil
@@ -111,7 +130,7 @@ func (b *busImpl) Forget(_ context.Context, from, id string) (agenttools.MemoryN
 func (b *busImpl) Memories(_ context.Context, from string) ([]agenttools.MemoryNote, error) {
 	ms, err := b.d.Sessions.Memories(from)
 	if err != nil {
-		return nil, err
+		return nil, corrupt(err)
 	}
 	out := make([]agenttools.MemoryNote, 0, len(ms))
 	for _, m := range ms {
@@ -240,6 +259,10 @@ func (b *busImpl) History(_ context.Context, from string) ([]agenttools.HistoryI
 // channel).
 func memoryGuidance(s session.Store, key string, tools bool) string {
 	ms, err := s.Memories(key)
+	if errors.Is(err, session.ErrMemoryCorrupt) {
+		// Said, not hidden: the notes would be gone with no one knowing.
+		return "## Sua memória\n" + memoryCorrupt(err) + " Diga isso ao usuário na sua resposta, uma vez, com o caminho do arquivo."
+	}
 	if err != nil || len(ms) == 0 {
 		return ""
 	}
@@ -332,7 +355,7 @@ func (b *busImpl) NewChat(_ context.Context, from, summary string, turn agenttoo
 		if err := b.probeLock(from, "abrir a conversa nova de"); err != nil {
 			return err
 		}
-		if err := b.d.Sessions.Clear(from, b.clock()); err != nil {
+		if err := b.d.Sessions.ClearAs(from, b.clock(), session.ClearedByAgent); err != nil {
 			return fmt.Errorf("guardando a conversa de %s: %v", from, err)
 		}
 		return b.d.Sessions.SaveCarry(from, summary)

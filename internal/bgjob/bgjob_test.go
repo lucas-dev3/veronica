@@ -136,3 +136,25 @@ func TestStop_Limits_Close(t *testing.T) {
 	default:
 	}
 }
+
+// BG-04: StopAll kills every command of one agent, with no report, and
+// leaves the ones of the others.
+func TestStopAll(t *testing.T) {
+	s, got := newService(t)
+	for _, a := range []string{"x/a", "x/a", "x/b"} {
+		if _, err := s.Start(a, "", "sleep 30", 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := s.StopAll("x/a"); n != 2 || len(s.Running("x/a")) != 0 || len(s.Running("x/b")) != 1 {
+		t.Fatalf("StopAll = %d, a %d, b %d", n, len(s.Running("x/a")), len(s.Running("x/b")))
+	}
+	if n := s.StopAll("x/a"); n != 0 {
+		t.Fatalf("again = %d", n)
+	}
+	select {
+	case r := <-got:
+		t.Fatalf("a report came: %+v", r)
+	case <-time.After(200 * time.Millisecond):
+	}
+}

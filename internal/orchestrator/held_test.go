@@ -212,3 +212,50 @@ func TestHeld_NothingOpenAnswersAtOnce(t *testing.T) {
 		t.Fatalf("x/a got %q, held %+v", got, heldOf(m, "x/b"))
 	}
 }
+
+// HD-09: the user killed the commands in the background an agent waited
+// for. The answer it held is not owed any more and whoever asked is told;
+// with a task of the agent still working, or with the answer of another
+// agent still to come, the wait goes on.
+func TestHeld_BackgroundStoppedEndsTheWait(t *testing.T) {
+	open := func(t *testing.T) (*Manager, *fakeBackend) {
+		m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b", "x/c")
+		if err := m.Deliver(Message{ID: "m1", From: "x/a", To: "x/b", Text: "rode os testes", ExpectsReply: true, Chains: []uint64{3}}); err != nil {
+			t.Fatal(err)
+		}
+		b.waitStarted(t, "x/b")
+		_, turns := b.runsOf(t, "x/b")
+		m.TaskStarted("x/b", turns[0].TurnID)
+		return m, b
+	}
+	m, b := open(t)
+	b.release(t, "x/b", says("iniciei o comando"))
+	waitState(t, m, "x/b", StateDone)
+	m.BackgroundStopped("x/b", true)
+	if len(heldOf(m, "x/b")) != 1 || len(inboxOf(m, "x/a")) != 0 {
+		t.Fatal("the wait ended with a task of the agent still working")
+	}
+	m.BackgroundStopped("x/b", false)
+	if len(heldOf(m, "x/b")) != 0 {
+		t.Fatal("the answer is still held after the commands were killed")
+	}
+	b.waitStarted(t, "x/a")
+	if got, _ := b.runsOf(t, "x/a"); !strings.Contains(got[0], "o usuário encerrou o comando em segundo plano de que a resposta dependia") || !strings.Contains(got[0], "Sobre o seu pedido m1") {
+		t.Fatalf("x/a was told:\n%s", got[0])
+	}
+
+	// It also asked x/c: that answer is still awaited, and brings the debt.
+	m, b = open(t)
+	b.release(t, "x/b", requests(t, m, b, "x/b", "x/c", "m2", "confira"))
+	b.waitStarted(t, "x/c")
+	waitState(t, m, "x/b", StateDone)
+	m.BackgroundStopped("x/b", false)
+	if h := heldOf(m, "x/b"); len(h) != 1 || h[0].Tasks || len(h[0].Waits) != 1 || len(inboxOf(m, "x/a")) != 0 {
+		t.Fatalf("held = %+v", h)
+	}
+	b.release(t, "x/c", says("conferido"))
+	waitFor(t, "x/b to read the answer", func() bool { in, _ := b.runsOf(t, "x/b"); return len(in) == 2 })
+	if in, _ := b.runsOf(t, "x/b"); !strings.Contains(in[1], "Você ainda deve a resposta a x/a, pedido m1") {
+		t.Fatalf("x/b's turn:\n%s", in[1])
+	}
+}

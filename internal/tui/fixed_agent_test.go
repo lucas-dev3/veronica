@@ -58,3 +58,25 @@ func TestFixedAgent_HintWhileItIsTheOnlyOne(t *testing.T) {
 		}
 	}
 }
+
+// BG-40: /stop on an agent that has no turn running and waits for its
+// commands in the background ends them; on a working agent it stops the
+// turn, as before.
+func TestStop_EndsTheBackgroundCommandsOfAWaitingAgent(t *testing.T) {
+	asciiRenderer(t)
+	var killed []string
+	opts := Options{Version: "0.3.0", Clock: func() time.Time { return goldenNow },
+		StopBackground: func(p string) int { killed = append(killed, p); return 2 }}
+	o := newFake()
+	o.set(orchestrator.Summary{Name: "ana", Path: "ana", State: orchestrator.StateDone, WaitsJobs: 2},
+		orchestrator.Summary{Name: "ben", Path: "ben", State: orchestrator.StateWorking, WaitsJobs: 1})
+	m := mm(t, sized(t, New(o, opts), 120, 30))
+	runLine(t, m, "/stop ana")
+	if len(killed) != 1 || killed[0] != "ana" || m.status != "2 comando(s) em segundo plano de ana encerrado(s)" {
+		t.Fatalf("/stop ana: killed %q, status %q", killed, m.status)
+	}
+	runLine(t, m, "/stop ben")
+	if len(killed) != 1 || m.status != "interrompendo ben" {
+		t.Fatalf("/stop ben: killed %q, status %q", killed, m.status)
+	}
+}

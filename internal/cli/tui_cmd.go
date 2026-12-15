@@ -66,7 +66,7 @@ func openScreen(ctx context.Context, d Deps) (code int) {
 	bd.Out, bd.Err = held, held
 	// The channels run their members' turns on mgr too, and are what an
 	// agent's create_channel reaches.
-	mgr, agents, tasks, channels, closeAudit := screenManagerAll(d, bd)
+	mgr, agents, tasks, channels, stopJobs, closeAudit := screenManagerAll(d, bd)
 	// The flows run their steps on mgr; the generator's completer gets bd.
 	flows, engine := screenFlows(bd, mgr, agents)
 	var quitErr error // Close error of /quit, shown only on the lost last frame
@@ -116,6 +116,7 @@ func openScreen(ctx context.Context, d Deps) (code int) {
 	screenBus := &busImpl{d: bd, mgr: mgr}
 	opts.UpdateAgent = screenBus.ScreenUpdate
 	opts.DeleteAgent = screenBus.ScreenDelete
+	opts.StopBackground = stopJobs
 	opts.ClearHistory = screenBus.ScreenClear
 	opts.RenameSpace = screenBus.ScreenRenameSpace
 	opts.DeleteSpace = screenDeleteSpace(d)
@@ -187,14 +188,14 @@ func screenManager(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveSour
 // agents' own tasks (nil when the tasks folder is not configured), which
 // runs their turns on the Manager and is what start_task reaches.
 func screenManagerTasks(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveSource, tasks *task.Service, closeAudit func() error) {
-	mgr, agents, tasks, _, closeAudit = screenManagerAll(d, bd)
+	mgr, agents, tasks, _, _, closeAudit = screenManagerAll(d, bd)
 	return mgr, agents, tasks, closeAudit
 }
 
 // screenManagerAll is screenManagerTasks that also returns the service of
 // the channels (nil when their folder is not configured), which the agents'
 // Bus creates channels in.
-func screenManagerAll(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveSource, tasks *task.Service, channels *channel.Service, closeAudit func() error) {
+func screenManagerAll(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveSource, tasks *task.Service, channels *channel.Service, stopJobs func(path string) int, closeAudit func() error) {
 	var bus agenttools.Bus
 	backend, closeAudit := newOrchBackend(bd, func() agenttools.Bus { return bus })
 	agents = &effectiveSource{Store: d.Agents}
@@ -239,7 +240,24 @@ func screenManagerAll(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveS
 		impl.channels = channels // only when set: a nil *channel.Service in the interface would not be nil
 	}
 	bus = impl
-	return mgr, agents, tasks, channels, closeAudit
+	// /stop on an agent that only waits for its commands ends them.
+	stopJobs = func(path string) int {
+		n := jobs.StopAll(path)
+		if n > 0 {
+			// No report comes: what the agent owed another agent for it
+			// stops waiting, unless a task of the agent still works.
+			tasksWork := false
+			if tasks != nil {
+				for _, t := range tasks.Of(path) {
+					tasksWork = tasksWork || t.State == task.StateRunning || t.State == task.StateQueued
+				}
+			}
+			mgr.BackgroundStopped(path, tasksWork)
+			_ = mgr.Note(path, fmt.Sprintf("%d comando(s) em segundo plano encerrado(s) por você com /stop; o agente não recebe relatório deles", n))
+		}
+		return n
+	}
+	return mgr, agents, tasks, channels, stopJobs, closeAudit
 }
 
 // managerOptions configures the screen's Manager: failures are described
