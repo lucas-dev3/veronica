@@ -1648,11 +1648,12 @@ func (m *model) execute(line string) tea.Cmd {
 }
 
 func (m *model) stop(path string) {
-	// An agent with no turn running that waits for its commands in the
-	// background: the wait is what there is to stop.
+	// An agent at rest that waits for its commands in the background: the
+	// wait is what there is to stop. One that waits for its turn, or for an
+	// answer of the user, has that stopped first, as always.
 	if m.opts.StopBackground != nil {
 		for _, s := range m.list {
-			if s.Path == path && s.State != orchestrator.StateWorking && s.WaitsJobs > 0 {
+			if s.Path == path && s.WaitsJobs > 0 && (s.State == orchestrator.StateDone || s.State == orchestrator.StateIdle || s.State == orchestrator.StateFailed) {
 				n := m.opts.StopBackground(path)
 				m.setStatus(fmt.Sprintf("%d comando(s) em segundo plano de %s encerrado(s)", n, oneLine(path)), false)
 				m.reload()

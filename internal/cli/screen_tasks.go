@@ -13,7 +13,12 @@ import (
 // taskRunner runs the agents' own tasks on the screen's Manager: each turn
 // in the conversation of the task (orchestrator.Thread), beside the agent's
 // chat, and each report into that chat's inbox.
-type taskRunner struct{ mgr *orchestrator.Manager }
+type taskRunner struct {
+	mgr *orchestrator.Manager
+	// jobsWork says a command of the agent still runs in the background:
+	// the report of a task is then not the last one. nil: none does.
+	jobsWork func(path string) bool
+}
 
 var _ task.Runner = taskRunner{}
 
@@ -23,16 +28,16 @@ func (r taskRunner) Turn(ctx context.Context, agent, dir, system, input string) 
 }
 
 func (r taskRunner) Report(agent, label, text string, more bool) error {
-	return r.mgr.Report(agent, label, text, more)
+	return r.mgr.Report(agent, label, text, more || r.jobsWork != nil && r.jobsWork(agent))
 }
 
 // screenTasks is the task service of the screen, or nil when the tasks
 // folder is not configured.
-func screenTasks(d Deps, mgr *orchestrator.Manager) *task.Service {
+func screenTasks(d Deps, mgr *orchestrator.Manager, jobsWork func(path string) bool) *task.Service {
 	if d.Config.TasksDir == "" {
 		return nil
 	}
-	return task.New(task.Options{Dir: d.Config.TasksDir, Runner: taskRunner{mgr: mgr}})
+	return task.New(task.Options{Dir: d.Config.TasksDir, Runner: taskRunner{mgr: mgr, jobsWork: jobsWork}})
 }
 
 // errNoTasks is what the task tools get on a veronica without tasks.

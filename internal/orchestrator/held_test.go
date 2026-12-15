@@ -231,11 +231,11 @@ func TestHeld_BackgroundStoppedEndsTheWait(t *testing.T) {
 	m, b := open(t)
 	b.release(t, "x/b", says("iniciei o comando"))
 	waitState(t, m, "x/b", StateDone)
-	m.BackgroundStopped("x/b", true)
+	m.BackgroundStopped("x/b", true, BackgroundByUser)
 	if len(heldOf(m, "x/b")) != 1 || len(inboxOf(m, "x/a")) != 0 {
 		t.Fatal("the wait ended with a task of the agent still working")
 	}
-	m.BackgroundStopped("x/b", false)
+	m.BackgroundStopped("x/b", false, BackgroundByUser)
 	if len(heldOf(m, "x/b")) != 0 {
 		t.Fatal("the answer is still held after the commands were killed")
 	}
@@ -249,7 +249,7 @@ func TestHeld_BackgroundStoppedEndsTheWait(t *testing.T) {
 	b.release(t, "x/b", requests(t, m, b, "x/b", "x/c", "m2", "confira"))
 	b.waitStarted(t, "x/c")
 	waitState(t, m, "x/b", StateDone)
-	m.BackgroundStopped("x/b", false)
+	m.BackgroundStopped("x/b", false, BackgroundByUser)
 	if h := heldOf(m, "x/b"); len(h) != 1 || h[0].Tasks || len(h[0].Waits) != 1 || len(inboxOf(m, "x/a")) != 0 {
 		t.Fatalf("held = %+v", h)
 	}
@@ -257,5 +257,85 @@ func TestHeld_BackgroundStoppedEndsTheWait(t *testing.T) {
 	waitFor(t, "x/b to read the answer", func() bool { in, _ := b.runsOf(t, "x/b"); return len(in) == 2 })
 	if in, _ := b.runsOf(t, "x/b"); !strings.Contains(in[1], "Você ainda deve a resposta a x/a, pedido m1") {
 		t.Fatalf("x/b's turn:\n%s", in[1])
+	}
+}
+
+// HD-10: the agent killed its own last command (stop_background). The
+// answer it held comes back to the turn that did it, and the turn that
+// started and killed the command in one go answers at once.
+func TestHeld_BackgroundStoppedByTheAgent(t *testing.T) {
+	m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b")
+	if err := m.Deliver(Message{ID: "m1", From: "x/a", To: "x/b", Text: "rode os testes", ExpectsReply: true, Chains: []uint64{3}}); err != nil {
+		t.Fatal(err)
+	}
+	b.waitStarted(t, "x/b")
+	_, turns := b.runsOf(t, "x/b")
+	m.TaskStarted("x/b", turns[0].TurnID)
+	b.release(t, "x/b", says("iniciei o comando"))
+	waitState(t, m, "x/b", StateDone)
+	if err := m.Submit("x/b", "mate o comando"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the turn of the user", func() bool { in, _ := b.runsOf(t, "x/b"); return len(in) == 2 })
+	m.BackgroundStopped("x/b", false, BackgroundByAgent)
+	if len(heldOf(m, "x/b")) != 0 {
+		t.Fatal("the answer is still held after the agent killed its command")
+	}
+	b.release(t, "x/b", says("Situação: cancelado\nResultado: o comando foi morto"))
+	b.waitStarted(t, "x/a")
+	if got, _ := b.runsOf(t, "x/a"); !strings.Contains(got[0], "Resultado: o comando foi morto") {
+		t.Fatalf("x/a got:\n%s", got[0])
+	}
+
+	// Started and killed in the same turn: nothing is held at its end.
+	m, b, _ = newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b")
+	if err := m.Deliver(Message{ID: "m1", From: "x/a", To: "x/b", Text: "rode os testes", ExpectsReply: true, Chains: []uint64{3}}); err != nil {
+		t.Fatal(err)
+	}
+	b.waitStarted(t, "x/b")
+	_, turns = b.runsOf(t, "x/b")
+	m.TaskStarted("x/b", turns[0].TurnID)
+	m.BackgroundStopped("x/b", false, BackgroundByAgent)
+	b.release(t, "x/b", says("Resultado: desisti do comando"))
+	b.waitStarted(t, "x/a")
+	if got, _ := b.runsOf(t, "x/a"); !strings.Contains(got[0], "Resultado: desisti do comando") || len(heldOf(m, "x/b")) != 0 {
+		t.Fatalf("x/a got:\n%s", got[0])
+	}
+}
+
+// HD-11: veronica closed while the command ran. With nothing to read, the
+// requester is told the result was lost; with a report still unread, that
+// report becomes the last one and brings the answer back.
+func TestHeld_BackgroundLost(t *testing.T) {
+	open := func(t *testing.T) (*Manager, *fakeBackend) {
+		m, b, _ := newPathManager(t, Options{MaxConcurrent: 5}, "x/a", "x/b")
+		if err := m.Deliver(Message{ID: "m1", From: "x/a", To: "x/b", Text: "rode os testes", ExpectsReply: true, Chains: []uint64{3}}); err != nil {
+			t.Fatal(err)
+		}
+		b.waitStarted(t, "x/b")
+		_, turns := b.runsOf(t, "x/b")
+		m.TaskStarted("x/b", turns[0].TurnID)
+		b.release(t, "x/b", says("iniciei dois comandos"))
+		waitState(t, m, "x/b", StateDone)
+		return m, b
+	}
+	m, b := open(t)
+	m.BackgroundStopped("x/b", false, BackgroundLost)
+	b.waitStarted(t, "x/a")
+	if got, _ := b.runsOf(t, "x/a"); !strings.Contains(got[0], "a Veronica foi fechada enquanto rodava o comando em segundo plano") || len(heldOf(m, "x/b")) != 0 {
+		t.Fatalf("x/a was told:\n%s", got[0])
+	}
+
+	m, _ = open(t)
+	m.mu.Lock()
+	ag := m.agents["x/b"]
+	ag.inbox = append(ag.inbox, Message{From: "x/b", To: "x/b", Text: "j-1 terminou", Report: "comando em segundo plano j-1", More: true})
+	m.mu.Unlock()
+	m.BackgroundStopped("x/b", false, BackgroundLost)
+	m.mu.Lock()
+	more, held := ag.inbox[len(ag.inbox)-1].More, len(ag.held)
+	m.mu.Unlock()
+	if more || held != 1 {
+		t.Fatalf("the unread report: more %v, held %d", more, held)
 	}
 }
