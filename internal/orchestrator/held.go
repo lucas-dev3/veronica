@@ -255,10 +255,10 @@ const (
 // comes. tasksWork says a task of the agent still works, whose report the
 // answers keep waiting for.
 //
-// With a turn of the agent running (it killed the command itself), the
-// answers come back to that turn, which is told whom it owes. With a report
-// still to be read, that report becomes the last one and brings them. With
-// neither, they are not owed any more: each requester is told why. An
+// With a report still to be read, that report becomes the last one and
+// brings them. With a turn of the agent running (it killed the command
+// itself), the answers come back to that turn, which is told whom it owes.
+// With neither, they are not owed any more: each requester is told why. An
 // answer that also waits for another agent keeps waiting for it.
 func (m *Manager) BackgroundStopped(path string, tasksWork bool, how BackgroundEnd) {
 	m.mu.Lock()
@@ -267,20 +267,20 @@ func (m *Manager) BackgroundStopped(path string, tasksWork bool, how BackgroundE
 	if !ok || tasksWork {
 		return
 	}
+	// A report still to be read (of a task or a command that ended before)
+	// is now the last one: the turn that reads it answers, with its result.
+	for i := len(a.inbox) - 1; i >= 0; i-- {
+		if a.inbox[i].Report != "" {
+			a.inbox[i].More = false
+			m.notifyLocked()
+			return
+		}
+	}
 	if a.running && how == BackgroundByAgent {
 		a.tasksStarted = false // nothing of this turn is awaited either
 	}
 	if len(a.held) == 0 {
 		return
-	}
-	if !a.running {
-		for i := len(a.inbox) - 1; i >= 0; i-- {
-			if a.inbox[i].Report != "" {
-				a.inbox[i].More = false
-				m.notifyLocked()
-				return
-			}
-		}
 	}
 	var kept []HeldDebt
 	var gone []Message

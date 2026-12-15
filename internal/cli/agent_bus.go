@@ -49,6 +49,7 @@ type jobService interface {
 	Start(agent, workdir, command string, limit time.Duration) (bgjob.Job, error)
 	Stop(agent, id string) (string, error)
 	Running(agent string) []bgjob.Job
+	KilledByUser(agent, id string) bool
 }
 
 // errNoJobs is what the background tools get on a veronica without them.
@@ -80,6 +81,9 @@ func (b *busImpl) StopJob(_ context.Context, from, id string, _ agenttools.TurnI
 		return agenttools.JobResult{}, errNoJobs
 	}
 	out, err := b.jobs.Stop(from, id)
+	if errors.Is(err, bgjob.ErrUnknown) && b.jobs.KilledByUser(from, id) {
+		return agenttools.JobResult{}, fmt.Errorf("o comando %s foi encerrado pelo usuário com /stop antes de terminar: não há resultado dele e nenhum relatório vai chegar", strings.TrimSpace(id))
+	}
 	if errors.Is(err, bgjob.ErrUnknown) {
 		return agenttools.JobResult{}, fmt.Errorf("não há comando seu rodando com o jobId %q: ele já terminou (o resultado chega como mensagem) ou o id está errado", strings.TrimSpace(id))
 	}

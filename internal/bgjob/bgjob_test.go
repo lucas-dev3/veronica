@@ -146,10 +146,14 @@ func TestStopAll(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n := s.StopAll("x/a"); n != 2 || len(s.Running("x/a")) != 0 || len(s.Running("x/b")) != 1 {
-		t.Fatalf("StopAll = %d, a %d, b %d", n, len(s.Running("x/a")), len(s.Running("x/b")))
+	ids := s.StopAll("x/a")
+	if len(ids) != 2 || len(s.Running("x/a")) != 0 || len(s.Running("x/b")) != 1 {
+		t.Fatalf("StopAll = %v, a %d, b %d", ids, len(s.Running("x/a")), len(s.Running("x/b")))
 	}
-	if n := s.StopAll("x/a"); n != 0 {
+	if !s.KilledByUser("x/a", ids[0]) || s.KilledByUser("x/b", ids[0]) || s.KilledByUser("x/a", "j-99") {
+		t.Fatal("KilledByUser")
+	}
+	if n := len(s.StopAll("x/a")); n != 0 {
 		t.Fatalf("again = %d", n)
 	}
 	select {

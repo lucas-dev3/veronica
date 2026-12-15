@@ -122,6 +122,8 @@ type inboxState struct {
 	// tasksStarted is set once the current turn gave work to a task of the
 	// agent; held are the answers past turns left for later (held.go).
 	tasksStarted bool
+	// aside are notices of veronica the next turn reads (Aside).
+	aside []string
 	// newChat is what the running turn asked to do once it ends: put the
 	// conversation away and start a new one (newchat.go). nil: nothing.
 	newChat func() error

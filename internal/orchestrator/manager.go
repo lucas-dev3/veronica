@@ -1409,6 +1409,12 @@ func (m *Manager) startLocked(a *agent, input string, ti agenttools.TurnInfo) {
 	ctx, cancel := context.WithCancel(agenttools.WithTurn(m.root, ti))
 	a.cancel = cancel
 	m.wg.Add(1)
+	// What veronica left for the agent to know goes with what it reads,
+	// not with what the screen shows as the user's message.
+	if len(a.aside) > 0 {
+		input += "\n\n" + asideNote(a.aside)
+		a.aside = nil
+	}
 	go m.runTurn(ctx, a, a.turn, input)
 }
 

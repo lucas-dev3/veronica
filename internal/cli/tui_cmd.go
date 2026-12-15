@@ -252,12 +252,16 @@ func screenManagerAll(d, bd Deps) (mgr *orchestrator.Manager, agents *effectiveS
 	bus = impl
 	// /stop on an agent that only waits for its commands ends them.
 	stopJobs = func(path string) int {
-		n := jobs.StopAll(path)
+		ids := jobs.StopAll(path)
+		n := len(ids)
 		if n > 0 {
 			// No report comes: what the agent owed another agent for it
 			// stops waiting, unless a task of the agent still works.
 			mgr.BackgroundStopped(path, tasksWork(path), orchestrator.BackgroundByUser)
-			_ = mgr.Note(path, fmt.Sprintf("%d comando(s) em segundo plano encerrado(s) por você com /stop; o agente não recebe relatório deles", n))
+			// The agent learns of it in its next turn, and no turn starts.
+			_ = mgr.Aside(path, "O usuário encerrou com /stop, antes de terminar, o(s) comando(s) em segundo plano que você tinha iniciado: "+strings.Join(ids, ", ")+
+				". Não há resultado deles e nenhum relatório vai chegar. Não os inicie de novo por conta própria; se o que você faz agora dependia deles, diga isso.")
+			_ = mgr.Note(path, fmt.Sprintf("%d comando(s) em segundo plano encerrado(s) por você com /stop; o agente não recebe relatório deles e fica sabendo no próximo turno", n))
 		}
 		return n
 	}
