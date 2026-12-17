@@ -115,6 +115,7 @@ func openScreen(ctx context.Context, d Deps) (code int) {
 	}
 	screenBus := &busImpl{d: bd, mgr: mgr}
 	opts.UpdateAgent = screenBus.ScreenUpdate
+	opts.SetModel = screenBus.ScreenSetModel
 	opts.DeleteAgent = screenBus.ScreenDelete
 	opts.StopBackground = stopJobs
 	opts.ClearHistory = screenBus.ScreenClear

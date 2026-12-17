@@ -54,6 +54,31 @@ func TestBuiltinAgent_Definition(t *testing.T) {
 	}
 }
 
+// FX-12: on a Claude account the fixed agent does not take the first model of
+// the list, which a plan may not include, but Sonnet; with it disabled, the
+// next of builtinModels, and the first one offered when none is left.
+func TestBuiltinAgent_Model(t *testing.T) {
+	e := newEnv(t)
+	e.d.Providers = testRegistry(t)
+	e.d.LookPath = func(string) (string, error) { return "/bin/claude", nil }
+	e.d.Agents.Builtin = BuiltinAgent(e.d)
+	for _, c := range []struct {
+		disabled []string
+		want     string
+	}{
+		{nil, "claude-sonnet-5-5"},
+		{[]string{"claude-sonnet-5-5"}, "claude-opus-5-5"},
+		{[]string{"claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"}, "claude-fable-5-2"},
+	} {
+		if err := e.d.Providers.SetDisabled("claude", c.disabled); err != nil {
+			t.Fatal(err)
+		}
+		if d, err := e.d.Agents.Load(agentdef.BuiltinName); err != nil || d.Model != c.want || d.Provider != "claude" {
+			t.Errorf("without %v: %q of %q (%v), want %q", c.disabled, d.Model, d.Provider, err, c.want)
+		}
+	}
+}
+
 // FX-11: nobody edits, moves nor deletes the fixed agent, by the screen or
 // by a manager's tools; another agent reaches it by name.
 func TestBuiltinAgent_CannotBeChanged(t *testing.T) {
@@ -117,4 +142,50 @@ func TestMemoryGuidance_CorruptFileIsSaid(t *testing.T) {
 	if _, err := b.Memories(context.Background(), "alfa"); err == nil || !strings.Contains(err.Error(), "o usuário precisa corrigi-lo ou apagá-lo") {
 		t.Fatalf("Memories: %v", err)
 	}
+}
+
+// FX-13: /model gives the fixed agent an account and a model, which last
+// while they are switched on; the zero choice forgets them. Another agent
+// keeps everything else in its file.
+func TestScreenSetModel(t *testing.T) {
+	e := newEnv(t)
+	e.d.Providers = testRegistry(t, providers.Account{ID: "trabalho", Kind: providers.KindClaudeCode, Label: "Trabalho", Home: t.TempDir()})
+	e.d.LookPath = func(string) (string, error) { return "/bin/claude", nil }
+	e.d.Agents.Builtin = BuiltinAgent(e.d)
+	e.saveAt(t, "ana", func(d *agentdef.Definition) { d.Description = "a ana" })
+	mgr := newBusManager(t, e, &fakeOrch{})
+	b := &busImpl{d: e.d, mgr: mgr}
+	opus := providers.ModelChoice{Provider: "trabalho", Kind: providers.KindClaudeCode, Model: "claude-opus-5-5"}
+	is := func(path, acct, model string) {
+		t.Helper()
+		if d, err := e.d.Agents.Load(path); err != nil || d.Provider != acct || d.Model != model {
+			t.Fatalf("%s: %q %q (%v), want %q %q", path, d.Provider, d.Model, err, acct, model)
+		}
+	}
+	for _, p := range []string{agentdef.BuiltinName, "ana"} {
+		if err := b.ScreenSetModel(p, opus); err != nil {
+			t.Fatal(err)
+		}
+		is(p, "trabalho", "claude-opus-5-5")
+		if s, ok := mgr.Get(p); !ok || s.Model != "claude-opus-5-5" {
+			t.Fatalf("%s on the panel: %q", p, s.Model)
+		}
+	}
+	if d, _ := e.d.Agents.Load("ana"); d.Description != "a ana" || d.Backend != agentdef.BackendClaudeCode {
+		t.Fatalf("ana = %+v", d)
+	}
+	if err := e.d.Providers.SetDisabled("trabalho", []string{"claude-opus-5-5"}); err != nil {
+		t.Fatal(err)
+	}
+	is(agentdef.BuiltinName, "claude", "claude-sonnet-5-5")
+	if err := e.d.Providers.SetDisabled("trabalho", nil); err != nil {
+		t.Fatal(err)
+	}
+	is(agentdef.BuiltinName, "trabalho", "claude-opus-5-5")
+	for range 2 { // forgetting twice is fine
+		if err := b.ScreenSetModel(agentdef.BuiltinName, providers.ModelChoice{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is(agentdef.BuiltinName, "claude", "claude-sonnet-5-5")
 }

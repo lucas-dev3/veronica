@@ -56,7 +56,7 @@ A Veronica já vem com uma agente fixa, chamada `veronica`. Ela aparece no paine
 - **Fixa.** Ela não tem arquivo em `agents/`: `/edit`, `/move` e `/delete` param nela com um aviso, e as ferramentas `update_agent` e `delete_agent` de outro agente gerente também são recusadas. O `/clear` limpa a conversa dela, como a de qualquer agente.
 - **O que ela tem.** As ferramentas de gerência (`gerencia_agentes` ligado: `create_agent`, `update_agent`, `delete_agent`, `list_models`, as de espaço e `create_channel`), as de conversa entre agentes, tarefas e memória. Não tem `shell` nem arquivos: ela cria ou aciona quem faz o trabalho.
 - **Outros agentes falam com ela** por `send_message`, como com qualquer agente. Mas criar, alterar e apagar só valem em pedido seu: ela não tem `gerencia_sem_usuario` nem `apaga_agentes_sem_usuario`, então o pedido de outro agente é recusado e ela responde o que você precisa pedir.
-- **Conta e modelo.** Usa o primeiro modelo que o `/new` ofereceria: o da conta padrão (`/providers`). Se você muda a conta padrão, ela acompanha, sem reiniciar. Não há como escolher outro modelo só para ela.
+- **Conta e modelo.** Usa a conta padrão (`/providers`). Numa conta Claude, o modelo é o Sonnet; se você o desligou nos modelos da conta (tecla `m`), o Opus e depois o Haiku. Ela não usa o primeiro da lista (o Fable) porque nem todo plano o inclui. Numa conta de chave de API, usa o primeiro modelo que o `/new` ofereceria. Se você muda a conta padrão, ela acompanha, sem reiniciar. Para escolher outra conta ou outro modelo só para ela, use `/model` na conversa dela; `/model padrão` volta à escolha automática. A escolha fica em `veronica-model.yaml`, no diretório base; se a conta sair ou o modelo for desligado, ela volta sozinha à escolha automática.
 
 Limites honestos:
 
@@ -96,6 +96,7 @@ Comandos (digite na linha de baixo e dê Enter):
     /run <agente> <tarefa>   envia uma tarefa ao agente sem abrir a conversa
     /new                     cria um agente num formulário na própria tela (Ctrl+S salva, Esc cancela)
     /edit [agente]           edita um agente no mesmo formulário do /new, já preenchido (Ctrl+S salva, Esc cancela); /config é outro nome do mesmo comando
+    /model [modelo]          troca a conta e o modelo do agente da conversa (ou do selecionado na lista): sem modelo, abre a lista
     /stop [agente]           interrompe o turno do agente
     /delete [agente]         apaga um agente, depois de confirmar (s apaga, h apaga com o histórico, n cancela)
     /clear                   (dentro da conversa) limpa o histórico do agente dela, depois de confirmar (y limpa, n cancela)
@@ -753,6 +754,8 @@ Cada conta tem a sua lista de modelos, e você liga ou desliga cada um. De onde 
 - **Codex**: do próprio programa, via `codex debug models` (com a pasta da conta).
 - **Conta de chave de API** (`api`): da API de modelos da Anthropic, com a chave já configurada, só para listar.
 - **Claude por conta** (claude-code): o `claude` não lista modelos e o login dele não pode ser lido, por isso a lista vem da Veronica: os modelos conhecidos e os aliases `opus`, `sonnet`, `haiku`. No `/new` e no `/edit` o modelo precisa ser escolhido: nada vem selecionado. O modelo de um agente só pode ser um dos listados: não há campo para digitar outro id. No `/edit`, um agente que já roda num modelo fora das listas (desligado, ou escrito à mão no YAML) o mantém como a opção `<modelo> (atual)`. O formulário de adicionar conta não pede modelos; os `models:` que já estão no `providers.yaml` continuam valendo e aparecem nas listas, e podem ser editados à mão no arquivo.
+
+`/model` mostra só o que você pode usar agora: os modelos ligados nas contas cadastradas, sem as contas que não rodam nesta máquina (chave faltando, programa `claude` ausente). Digite parte do nome do modelo ou da conta para filtrar (`/model sonnet`), ↑ ↓ escolhem e Enter troca na hora; o modelo em uso aparece primeiro. A troca vale a partir da próxima mensagem e é recusada enquanto o agente trabalha. Estar na lista não garante que o plano da conta inclua o modelo: se não incluir, o erro do turno diz o motivo.
 
 Na página `/providers`, a tecla `m` abre os modelos da conta selecionada, um por linha com `[x]`/`[ ]`: ↑↓ movem, PgUp/PgDn/Home/End pulam na lista, Espaço liga ou desliga, Ctrl+A liga todos, Ctrl+N desliga todos, Ctrl+S salva e Esc cancela sem gravar nada. A tecla `u` atualiza a lista a partir do provedor (Codex e `api`) sem travar a tela e diz quantos modelos entraram e saíram; numa conta claude-code ela só avisa que a lista vem da Veronica. Se a atualização falhar (programa ausente, sem login, sem conexão, resposta inválida), a mensagem aparece curta na linha de status e a lista anterior fica como estava.
 

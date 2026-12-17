@@ -554,3 +554,22 @@ func TestRunner_FinalMessageSaveErrorIsReportedOnFailurePaths(t *testing.T) {
 		})
 	}
 }
+
+// A turn the API refused ends as "success" with is_error: the error says why,
+// in the words of claude, and not "success".
+func TestRunner_RefusedTurnSaysWhy(t *testing.T) {
+	for name, c := range map[string]struct{ result, want string }{
+		"api error": {`{"is_error":true,"subtype":"success","terminal_reason":"api_error","result":"Fable 5.2 requires usage credits. Switch to another model."}`,
+			"claudecode: Fable 5.2 requires usage credits. Switch to another model."},
+		"no reason":     {`{"is_error":true,"subtype":"success"}`, "claudecode: the turn ended with an error (success)"},
+		"other subtype": {`{"is_error":true,"subtype":"error_max_turns","result":"x"}`, "claudecode: the turn ended with an error (error_max_turns)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, C{Turns: []T{{Steps: []S{{Text: []string{"a"}}}, Result: c.result}}})
+			_, err := h.run(context.Background(), "oi", runtime.Hooks{})
+			if err == nil || err.Error() != c.want {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+}

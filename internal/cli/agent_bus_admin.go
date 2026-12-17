@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/lucas-dev3/veronica/internal/agenttools"
 	"github.com/lucas-dev3/veronica/internal/audit"
 	"github.com/lucas-dev3/veronica/internal/orchestrator"
+	"github.com/lucas-dev3/veronica/internal/providers"
 	"github.com/lucas-dev3/veronica/internal/session"
 	"github.com/lucas-dev3/veronica/internal/tui"
 )
@@ -186,6 +189,42 @@ func (b *busImpl) ScreenUpdate(path string, in agentdef.Definition) (string, err
 		return "", err
 	}
 	return b.alterNoted(path, def, "você")
+}
+
+// ScreenSetModel is the screen's /model: it gives the agent at path the
+// account and the model of c, with the checks and under the refusals of
+// ScreenUpdate. The choice for the fixed agent, which has no definition
+// file, is kept apart (builtinModelFile); the zero choice forgets it.
+func (b *busImpl) ScreenSetModel(path string, c providers.ModelChoice) error {
+	cur, err := b.d.Agents.Load(path)
+	if err != nil {
+		return err
+	}
+	if !b.d.Agents.IsBuiltin(path) {
+		cur.Provider, cur.Backend, cur.Model = c.Provider, string(c.Kind), c.Model
+		_, err = b.ScreenUpdate(path, cur)
+		return err
+	}
+	_, err = b.mgr.Alter(path, func() (string, error) {
+		if err := b.probeLock(path, "alterar"); err != nil {
+			return "", err
+		}
+		f := builtinModelFile(b.d)
+		if c == (providers.ModelChoice{}) {
+			if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return "", err
+			}
+			return path, nil
+		}
+		return path, writeYAML(f, builtinModel{Provider: c.Provider, Model: c.Model})
+	})
+	if err != nil {
+		return refusal(path, err)
+	}
+	if next, err := b.d.Agents.Load(path); err == nil {
+		b.noteUpdate(path, path, "você", changedFields(cur, next))
+	}
+	return nil
 }
 
 // alterNoted is alter followed by the record of the update (noteUpdate): by

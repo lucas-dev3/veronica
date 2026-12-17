@@ -747,7 +747,7 @@ func (r *Runner) turn(ctx context.Context, p *proc, def agentdef.Definition, inp
 				spent.ContextWindow = contextWindow(tu.Windows, first(r.o.Model, def.Model))
 				ferr := flush(spent)
 				if res.IsError {
-					terr := fmt.Errorf("claudecode: the turn ended with an error (%s)", safeWord(ev.Subtype))
+					terr := turnError(ev)
 					if refused {
 						// The usage limit of the account ran out: the turn
 						// can run again when it comes back.
@@ -914,4 +914,23 @@ func safeWord(s string) string {
 		return "unknown"
 	}
 	return b.String()
+}
+
+// maxReasonRunes bounds the reason of a refused turn.
+const maxReasonRunes = 300
+
+// turnError is the error of a result with is_error. When the API refused the
+// turn (no credits for the model, a limit) claude ends it as "success" and
+// its result is the reason, the same text the conversation shows.
+func turnError(ev event) error {
+	var why string
+	if ev.Subtype == "success" && ev.TerminalReason == "api_error" && json.Unmarshal(ev.Result, &why) == nil {
+		if why = strings.Join(strings.Fields(why), " "); why != "" {
+			if r := []rune(why); len(r) > maxReasonRunes {
+				why = string(r[:maxReasonRunes]) + "…"
+			}
+			return fmt.Errorf("claudecode: %s", why)
+		}
+	}
+	return fmt.Errorf("claudecode: the turn ended with an error (%s)", safeWord(ev.Subtype))
 }
