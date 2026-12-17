@@ -22,7 +22,7 @@ const (
 	FieldEffort           = "effort"
 	FieldModel            = "modelo"
 	// FieldProvider tags an error about the account (it does not exist, or is
-	// of another kind). It is shown on the Provedor / Modelo select.
+	// of another kind) and is the account select.
 	FieldProvider     = "provedor"
 	FieldTools        = "ferramentas"
 	FieldMCP          = "mcp"
@@ -86,8 +86,10 @@ const (
 	defaultModel    = "(padrão)"
 	// The model select when every model of every account is switched off:
 	// one dimmed option no agent can be created with.
-	noModelValue = "-" // never a choiceValue (those hold a "/")
-	noModelLabel = "(nenhum modelo ligado)"
+	noModelValue   = "-" // never a choiceValue (those hold a "/")
+	noModelLabel   = "(nenhum modelo ligado)"
+	noAccountLabel = "(nenhuma conta com modelo ligado)"
+	newAccountNote = "conta nova: o modelo recomeça sem o contexto da conversa"
 	// The model select before the user picks: no agent is saved with it.
 	pickModelValue = "?" // never a choiceValue
 	// The model /edit keeps when the agent runs on one the lists do not offer.
@@ -137,7 +139,9 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 	}
 	m.formChoices = map[string]providers.ModelChoice{}
 	m.modelNotes = map[string]string{}
-	var modelOpts []formOpt
+	var accounts []formOpt
+	m.formModels = map[string][]formOpt{}
+	kinds := map[string]providers.Kind{}
 	for _, c := range choices {
 		v := choiceValue(c)
 		if _, dup := m.formChoices[v]; dup {
@@ -149,25 +153,29 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 				m.modelNotes[v] = oneLine(n)
 			}
 		}
-		modelOpts = append(modelOpts, formOpt{v, oneLine(c.Label)})
+		if _, seen := m.formModels[c.Provider]; !seen {
+			// The user must pick a model: nothing is preselected.
+			m.formModels[c.Provider] = []formOpt{{pickModelValue, pickModelLabel}}
+			accounts = append(accounts, formOpt{c.Provider, oneLine(accountLabel(c))})
+			kinds[c.Provider] = c.Kind
+		}
+		m.formModels[c.Provider] = append(m.formModels[c.Provider], formOpt{v, oneLine(c.Model)})
 	}
-	noModel := m.opts.Models != nil && len(modelOpts) == 0
-	modelHint := ""
+	noModel := m.opts.Models != nil && len(accounts) == 0
 	switch {
 	case noModel:
-		modelOpts, modelHint = []formOpt{{noModelValue, noModelLabel}}, noModelHint
+		accounts = []formOpt{{noModelValue, noAccountLabel}}
+		m.formModels[noModelValue] = []formOpt{{noModelValue, noModelLabel}}
 		m.formChoices[noModelValue] = providers.ModelChoice{}
-	case len(modelOpts) == 0:
+	case len(accounts) == 0:
 		// The zero choice: no provider, backend nor model, i.e. the
 		// built-in defaults of a new agent.
+		accounts = []formOpt{{"", defaultModel}}
+		m.formModels[""] = []formOpt{{"", defaultModel}}
 		m.formChoices[""] = providers.ModelChoice{}
-		modelOpts = []formOpt{{"", defaultModel}}
 	}
-	// With real choices the user must pick one: nothing is preselected.
-	if len(choices) > 0 {
-		modelOpts = append([]formOpt{{pickModelValue, pickModelLabel}}, modelOpts...)
-	}
-	modelVal := modelOpts[0].value
+	provVal := accounts[0].value
+	modelVal := m.formModels[provVal][0].value
 	var toolOpts []formOpt
 	for _, n := range tools.DefaultNames() {
 		toolOpts = append(toolOpts, formOpt{n, n})
@@ -185,7 +193,7 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 		}
 	}
 	checkedMCP := map[string]bool{}
-	m.formMCP = nil
+	m.formBase = agentdef.Definition{}
 	kind, title := formAgent, agentFormTitle
 	nameVal, descVal, respVal, instrVal, workVal := "", "", "", "", ""
 	effortVal := ""
@@ -206,7 +214,7 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 		}
 		// Kept as saved when the field is not shown (no registered server);
 		// a name no longer registered stays an option, so a save keeps it.
-		m.formMCP = slices.Clone(cur.MCP)
+		m.formBase = *cur
 		for _, s := range cur.MCP {
 			checkedMCP[s] = true
 			if len(mcpOpts) > 0 && !slices.ContainsFunc(mcpOpts, func(o formOpt) bool { return o.value == s }) {
@@ -222,15 +230,28 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 			spaceOpts = append(spaceOpts, formOpt{cur.Space, oneLine(cur.Space)})
 		}
 		spaceVal = cur.Space
-		modelOpts, modelVal = m.currentModelChoice(cur, modelOpts, modelVal)
+		prov := cur.EffectiveProvider()
+		if _, listed := m.formModels[prov]; !listed && cur.Model != "" {
+			// An account with nothing switched on (or gone): kept as it is.
+			accounts = append(accounts, formOpt{prov, oneLine(prov) + " (atual)"})
+			m.formModels[prov] = []formOpt{{pickModelValue, pickModelLabel}}
+			kinds[prov] = providers.Kind(cur.EffectiveBackend())
+		}
+		if opts, listed := m.formModels[prov]; listed {
+			provVal = prov
+			m.formModels[prov], modelVal = m.currentModelChoice(cur, opts, pickModelValue)
+		}
 	}
 	fields := []formField{
 		{key: FieldName, label: "Nome", kind: fText, value: nameVal, hint: "minúsculas, números e -; espaço/nome cria num espaço"},
 		{key: FieldSpace, label: "Espaço", kind: fSelect, optional: true, opts: spaceOpts, value: spaceVal},
 		{key: FieldDescription, label: "Descrição", kind: fText, optional: true, value: descVal},
 		{key: FieldResponsabilidade, label: "Responsabilidade", kind: fText, optional: true, value: respVal, hint: "uma linha, até 120 caracteres"},
-		{key: FieldModel, label: "Provedor / Modelo", kind: fSelect, optional: true, opts: modelOpts, value: modelVal, hint: modelHint, dim: noModel},
-		{key: FieldEffort, label: "Raciocínio", kind: fSelect, optional: true, opts: effortOpts, value: effortVal, hint: "mais alto pensa mais e gasta mais; só no modo conta"},
+		{key: FieldProvider, label: "Provedor", kind: fSelect, optional: true, opts: accounts, value: provVal, hint: "a conta em que o agente roda"},
+		{key: FieldModel, label: "Modelo", kind: fSelect, optional: true, opts: m.formModels[provVal], value: modelVal},
+		{key: FieldEffort, label: "Raciocínio", kind: fSelect, optional: true, opts: effortOpts, value: effortVal, hint: "mais alto pensa mais e gasta mais",
+			// Only the account mode uses it.
+			showIf: func(v map[string]string) bool { return kinds[v[FieldProvider]] != providers.KindAPI }},
 		// Nothing checked: the default of a new agent.
 		{key: FieldTools, label: "Ferramentas", kind: fChecks, optional: true, opts: toolOpts, checked: checkedTools, hint: "Espaço marca ou desmarca"},
 		{key: FieldInstructions, label: "Instruções", kind: fMulti, height: 5, value: instrVal},
@@ -243,20 +264,53 @@ func (m *model) openAgentFormFor(cur *agentdef.Definition, path string) {
 		fields = slices.Insert(fields, at, formField{key: FieldMCP, label: "Servidores MCP", kind: fChecks, optional: true,
 			opts: mcpOpts, checked: checkedMCP, hint: "Espaço marca ou desmarca"})
 	}
-	m.showForm(kind, newForm(title, fields))
-	m.syncModelNote()
+	f := newForm(title, fields)
+	f.footer = agentFormFooter
+	m.formProv, m.formYAML = provVal, false
+	m.showForm(kind, f)
+	m.syncModel()
 }
 
-// syncModelNote shows under the model select the note of the choice in it
-// (e.g. its program is missing here).
-func (m *model) syncModelNote() {
+// syncModel makes the model select follow the account select: it lists the
+// models of that account and, when the account changed, stays on the model
+// of the same name or asks for a pick. Under each select goes its note (e.g.
+// a program missing here).
+func (m *model) syncModel() {
 	if m.form == nil || !agentForm(m.formKind) {
 		return
 	}
+	var prov, mod *formField
 	for i := range m.form.fields {
-		if fl := &m.form.fields[i]; fl.key == FieldModel {
-			fl.note = m.modelNotes[fl.value]
+		switch fl := &m.form.fields[i]; fl.key {
+		case FieldProvider:
+			prov = fl
+		case FieldModel:
+			mod = fl
 		}
+	}
+	if prov == nil || mod == nil {
+		return
+	}
+	if prov.value != m.formProv {
+		was := m.formChoices[mod.value].Model
+		m.formProv = prov.value
+		mod.opts, mod.err = m.formModels[prov.value], ""
+		mod.value = mod.opts[0].value
+		for _, o := range mod.opts {
+			if was != "" && m.formChoices[o.value].Model == was {
+				mod.value = o.value
+			}
+		}
+	}
+	none := prov.value == noModelValue
+	prov.dim, mod.dim = none, none
+	mod.hint = "os modelos ligados desta conta; digite para filtrar"
+	if none {
+		mod.hint = noModelHint
+	}
+	mod.note, prov.note = m.modelNotes[mod.value], ""
+	if m.formKind == formEdit && !none && m.formBase.Model != "" && prov.value != m.formBase.EffectiveProvider() {
+		prov.note = newAccountNote
 	}
 }
 
@@ -282,6 +336,7 @@ func (m *model) closeForm() {
 		back = paneChannel
 	}
 	m.form, m.formChoices, m.modelNotes, m.saving = nil, nil, nil, false
+	m.formBase, m.formModels = agentdef.Definition{}, nil
 	m.provModelsWas, m.provModelsStale = nil, false
 	m.mode, m.pane = modeList, back
 }
@@ -315,6 +370,10 @@ func (m *model) formKey(k tea.KeyMsg) tea.Cmd {
 	if m.saving || m.form == nil {
 		return nil
 	}
+	if k.Type == tea.KeyCtrlY && agentForm(m.formKind) {
+		m.toggleYAML()
+		return nil
+	}
 	switch m.form.key(k) {
 	case faSave:
 		return m.submitForm()
@@ -324,7 +383,7 @@ func (m *model) formKey(k tea.KeyMsg) tea.Cmd {
 		m.showRefreshNote() // a refresh outcome that arrived meanwhile
 		return nil
 	}
-	m.syncModelNote()
+	m.syncModel()
 	return nil
 }
 
@@ -346,7 +405,7 @@ func (m *model) submitForm() tea.Cmd {
 	if kind == formChannel || kind == formChannelEdit {
 		return m.submitChannelForm(vals)
 	}
-	create, choices, keptMCP := m.opts.CreateAgent, m.formChoices, m.formMCP
+	create, choices, base := m.opts.CreateAgent, m.formChoices, m.formBase
 	var savedPath string // where an /edit save left the agent
 	if kind == formEdit {
 		upd, path := m.opts.UpdateAgent, m.editPath
@@ -356,10 +415,7 @@ func (m *model) submitForm() tea.Cmd {
 		}
 	}
 	return func() tea.Msg {
-		def, errs, fromName := agentFromValues(vals, choices)
-		if _, shown := vals[FieldMCP]; !shown {
-			def.MCP = keptMCP
-		}
+		def, errs, fromName := agentOver(base, vals, choices)
 		if len(errs) > 0 {
 			return formDoneMsg{kind: kind, local: errs, fromName: fromName}
 		}
@@ -405,6 +461,20 @@ func (m *model) formTitle() string {
 		return agentEditTitle + " · " + oneLine(m.editPath)
 	}
 	return agentFormTitle
+}
+
+// agentOver is agentFromValues over base, the edited agent as saved (zero
+// for a new one): what the form does not show stays as it was.
+func agentOver(base agentdef.Definition, v map[string]string, choices map[string]providers.ModelChoice) (agentdef.Definition, map[string]string, bool) {
+	def, errs, fromName := agentFromValues(v, choices)
+	def.ConfereTermino, def.MaxChamadas = base.ConfereTermino, base.MaxChamadas
+	if _, shown := v[FieldMCP]; !shown {
+		def.MCP = slices.Clone(base.MCP)
+	}
+	if _, shown := v[FieldEffort]; !shown {
+		def.Effort = base.Effort
+	}
+	return def, errs, fromName
 }
 
 // agentFromValues builds the definition of the agent form's values and the
@@ -530,11 +600,6 @@ func (m *model) formDone(msg formDoneMsg) {
 		if msg.fromName && errs[FieldSpace] != "" && errs[FieldName] == "" {
 			errs[FieldName], errs[FieldSpace] = errs[FieldSpace], ""
 		}
-		// An account error belongs to the select, whichever field gave the model.
-		if e := errs[FieldProvider]; e != "" && errs[FieldModel] == "" {
-			errs[FieldModel] = e
-		}
-		delete(errs, FieldProvider)
 	}
 	if len(errs) > 0 || len(general) > 0 {
 		clean := make(map[string]string, len(errs))
@@ -601,7 +666,7 @@ func (m *model) formScreen(w, h int) string {
 	out := make([]string, 0, h)
 	out = append(out, top...)
 	m.form.caret = m.caretGlyph()
-	out = append(out, padLines(m.form.view(w, bodyH, m.th), w, bodyH)...)
+	out = append(out, padLines(m.agentFormBody(w, bodyH), w, bodyH)...)
 	out = append(out, bottom...)
 	return strings.Join(out, "\n")
 }

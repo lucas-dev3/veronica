@@ -490,7 +490,10 @@ type model struct {
 	// select value (agent form) and whether its save is running.
 	form            *form
 	formKind        formKind
-	formMCP         []string // the edited agent's saved mcp
+	formBase        agentdef.Definition  // the edited agent as saved; zero in /new
+	formModels      map[string][]formOpt // the model options by account (agent form)
+	formProv        string               // the account formModels is showing
+	formYAML        bool                 // Ctrl+Y: the YAML the other way round (yamlShown)
 	formChoices     map[string]providers.ModelChoice
 	editPath        string            // the agent the formEdit form changes
 	helpChat        bool              // /help was asked inside a conversation

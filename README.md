@@ -723,11 +723,13 @@ Limites honestos:
 
 ### Escolhendo a conta e o modelo
 
-Um único select `Provedor / Modelo` lista, por conta, os modelos das contas claude-code e da `api` (contas codex ainda não aparecem); só os modelos ligados aparecem (veja "Modelos de cada conta"). O formulário `/new` cria um agente, e `/new space` cria um espaço, ambos numa tela única, sem sair da Veronica: Tab e Shift+Tab mudam de campo, Ctrl+S salva, Esc cancela. Ctrl+C interrompe o turno do agente selecionado, como no resto da tela; o formulário continua aberto (Esc cancela).
+O campo `Provedor` lista as contas claude-code e `api` que têm modelo ligado (contas codex ainda não aparecem), e o campo `Modelo` mostra só os modelos ligados da conta escolhida (veja "Modelos de cada conta"). Ao trocar de conta, o modelo de mesmo nome continua escolhido; se a conta não o tem, escolha outro. Numa conta de chave de API o campo `Raciocínio` some, porque não vale nela. O formulário `/new` cria um agente, e `/new space` cria um espaço, ambos numa tela única, sem sair da Veronica: Tab e Shift+Tab mudam de campo, Ctrl+S salva, Esc cancela. Ctrl+C interrompe o turno do agente selecionado, como no resto da tela; o formulário continua aberto (Esc cancela).
 
 **Raciocínio.** O campo `Raciocínio` do formulário (`effort` no YAML: `low`, `medium`, `high`, `xhigh` ou `max`) diz quanto o modelo pensa antes de responder. Mais alto tende a acertar mais em tarefas difíceis, demora mais e gasta mais do limite. `(padrão)` deixa o padrão do `claude`. Só vale no modo conta.
 
 **O que o agente recebe.** No modo conta, as instruções do agente são somadas às do próprio Claude Code, e valem as atuais a cada turno, também numa conversa retomada (num `claude` antigo, sem `--system-prompt-snapshot`, uma edição só vale depois de `/clear`). Se a pasta de trabalho tem um `CLAUDE.md`, o texto dele vai junto nas instruções (até 40 KB); as configurações e os hooks do projeto não são carregados.
+
+**O YAML ao lado.** No `/new` e no `/edit`, o YAML do agente aparece ao lado do formulário e muda a cada tecla, com o campo em foco marcado. Ele vem do mesmo código que grava o arquivo; a pasta de trabalho é a exceção: aparece como digitada e é gravada por extenso. Com menos de 110 colunas ele começa escondido, e **Ctrl+Y** o abre embaixo do formulário; em tela larga, Ctrl+Y o esconde. É só leitura. O que o formulário não edita (`confere_termino`, `max_chamadas`) aparece ali e é mantido ao salvar.
 
 **`/edit [agente]`** (ou **`/config`**) abre o mesmo formulário já preenchido com a definição salva (nome, espaço, modelo, ferramentas, instruções, pasta e as caixas de agentes). Mudar o nome ou o espaço move o agente e leva a conversa junto. O salvamento usa as mesmas regras do `update_agent`: é recusado, com a mensagem na linha de status e o formulário aberto, se o agente estiver rodando, com mensagens esperando ou aberto em outra Veronica. O agente passa a usar a nova definição no próximo turno. Sem o nome, `/edit` e `/stop` valem para o agente da conversa aberta e, na lista, para o agente selecionado (com um espaço selecionado eles pedem um agente).
 
@@ -759,7 +761,7 @@ Cada conta tem a sua lista de modelos, e você liga ou desliga cada um. De onde 
 
 Na página `/providers`, a tecla `m` abre os modelos da conta selecionada, um por linha com `[x]`/`[ ]`: ↑↓ movem, PgUp/PgDn/Home/End pulam na lista, Espaço liga ou desliga, Ctrl+A liga todos, Ctrl+N desliga todos, Ctrl+S salva e Esc cancela sem gravar nada. A tecla `u` atualiza a lista a partir do provedor (Codex e `api`) sem travar a tela e diz quantos modelos entraram e saíram; numa conta claude-code ela só avisa que a lista vem da Veronica. Se a atualização falhar (programa ausente, sem login, sem conexão, resposta inválida), a mensagem aparece curta na linha de status e a lista anterior fica como estava.
 
-Desligar não bloqueia: um modelo desligado só some do select `Provedor / Modelo` do `/new`. Agentes que já usam esse modelo continuam funcionando, e o `/edit` o mantém como a opção `<modelo> (atual)`. Modelos novos entram ligados; um modelo desligado que some do provedor e depois volta continua desligado. Se todos os modelos de todas as contas estiverem desligados, o `/new` avisa no select e não cria o agente: ligue algum modelo em `/providers`.
+Desligar não bloqueia: um modelo desligado só some do campo `Modelo` do `/new`. Agentes que já usam esse modelo continuam funcionando, e o `/edit` o mantém como a opção `<modelo> (atual)`. Modelos novos entram ligados; um modelo desligado que some do provedor e depois volta continua desligado. Se todos os modelos de todas as contas estiverem desligados, o `/new` avisa no select e não cria o agente: ligue algum modelo em `/providers`.
 
 Limites honestos:
 
@@ -771,7 +773,7 @@ Limites honestos:
 
 ### Agentes antigos e troca de conta
 
-Agentes criados antes das contas continuam como estavam: sem conta própria, eles usam a conta padrão do tipo do modo deles (a que você marcou com `p` ou, sem marcação, a primeira cadastrada). Trocar a conta de um agente (`/edit`) mantém o histórico dele, mas o `claude` começa uma sessão nova: a sessão antiga pertence à pasta da outra conta e não é retomada. Voltar à conta anterior também começa uma sessão nova, porque só a última é guardada. Mudar a conta padrão (`p`) vale para os agentes parados assim que a tela recarrega, e para os que estão trabalhando a partir do turno seguinte ao fim do atual; enquanto isso a tela mostra a conta com que o agente está aberto.
+Agentes criados antes das contas continuam como estavam: sem conta própria, eles usam a conta padrão do tipo do modo deles (a que você marcou com `p` ou, sem marcação, a primeira cadastrada). Trocar a conta de um agente (`/edit` ou `/model`) mantém o histórico dele, mas o `claude` começa uma sessão nova: a sessão antiga pertence à pasta da outra conta e não é retomada. Voltar à conta anterior também começa uma sessão nova, porque só a última é guardada. Mudar a conta padrão (`p`) vale para os agentes parados assim que a tela recarrega, e para os que estão trabalhando a partir do turno seguinte ao fim do atual; enquanto isso a tela mostra a conta com que o agente está aberto.
 
 ### Limites conhecidos
 

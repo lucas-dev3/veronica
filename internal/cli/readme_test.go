@@ -20,7 +20,7 @@ func TestReadme_ProvidersSectionExistsAndNoStaleNewFlowText(t *testing.T) {
 	for _, want := range []string{"providers.yaml", "0600", "providers.yaml.bad-<hora>", "NÃO guarda credencial",
 		"`claude`", "`api`", "Codex", "`/providers`", "`/new`", "`/new space`", "Ctrl+S", "Tab", "Esc", "Ctrl+C",
 		"tecle `r`", "`R`", "sessão nova", "conta padrão do tipo", "juntá-lo", "claude-code", "segundo login real", "nenhum agente roda",
-		"Um único select `Provedor / Modelo` lista, por conta, os modelos das contas claude-code e da `api` (contas codex ainda não aparecem)",
+		"o campo `Modelo` mostra só os modelos ligados da conta escolhida",
 		"Ctrl+C interrompe o turno do agente selecionado, como no resto da tela; o formulário continua aberto (Esc cancela)."} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("section lacks %q", want)
