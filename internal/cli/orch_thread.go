@@ -102,7 +102,7 @@ func (b *orchBackend) runThread(ctx context.Context, def agentdef.Definition, th
 	if th.Bare {
 		def.Tools, def.MCP, def.Instructions = nil, nil, th.System
 	} else {
-		def, reg = withSkills(skillsHome(d, acct), withProjectDoc(def), agentTools(d, def.Workdir))
+		def, reg = withSkills(skillsHomes(d, acct), withProjectDoc(def), agentTools(d, def.Workdir))
 		var set mcpSetup
 		def, reg, set = withMCP(ctx, d.MCP, def, reg)
 		defer set.close()

@@ -18,7 +18,7 @@ import (
 )
 
 // PromptLimit caps, in characters, the catalog added to the system prompt.
-const PromptLimit = 8000
+const PromptLimit = 16000
 
 const (
 	mainFile    = "SKILL.md"
@@ -39,15 +39,11 @@ type Skill struct {
 // Catalog is the skills of one account, sorted by name.
 type Catalog []Skill
 
-// Discover reads the skills of the account folder home: skills/*,
-// skills/synced/*/* and the plugins enabled in settings.json. What cannot be
-// read is left out. An empty home has no skills.
-func Discover(home string) Catalog {
-	// A relative folder would resolve against the working directory, which
-	// may be an untrusted repository. Plugin paths are held to the same.
-	if !filepath.IsAbs(home) {
-		return nil
-	}
+// Discover reads the skills of the account folders homes: skills/*,
+// skills/synced/*/* and the plugins enabled in settings.json of each. A name
+// found twice is the first one's. What cannot be read is left out. An empty
+// home has no skills.
+func Discover(homes ...string) Catalog {
 	var c Catalog
 	seen := map[string]bool{}
 	add := func(prefix, dir string) {
@@ -57,18 +53,26 @@ func Discover(home string) Catalog {
 			c = append(c, s)
 		}
 	}
-	base := filepath.Join(home, "skills")
-	for _, d := range children(base) {
-		add("", d)
-	}
-	for _, a := range children(filepath.Join(base, "synced")) {
-		for _, d := range children(a) {
+	for _, home := range homes {
+		// A relative folder would resolve against the working directory,
+		// which may be an untrusted repository. Plugin paths are held to
+		// the same.
+		if !filepath.IsAbs(home) {
+			continue
+		}
+		base := filepath.Join(home, "skills")
+		for _, d := range children(base) {
 			add("", d)
 		}
-	}
-	for _, p := range plugins(home) {
-		for _, d := range children(filepath.Join(p.path, "skills")) {
-			add(p.name+":", d)
+		for _, a := range children(filepath.Join(base, "synced")) {
+			for _, d := range children(a) {
+				add("", d)
+			}
+		}
+		for _, p := range plugins(home) {
+			for _, d := range children(filepath.Join(p.path, "skills")) {
+				add(p.name+":", d)
+			}
 		}
 	}
 	slices.SortFunc(c, func(a, b Skill) int { return strings.Compare(a.Name, b.Name) })

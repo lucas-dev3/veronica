@@ -101,7 +101,7 @@ func TestClaudeStep_WithoutSkillsKeepsPromptAndTools(t *testing.T) {
 	if sys := argValue(e.rec(t).Last().Args, "--append-system-prompt"); sys != "Ajude." {
 		t.Fatalf("system prompt = %q", sys)
 	}
-	_, reg := withSkills(t.TempDir(), agentdef.Definition{}, agentTools(e.d, ""))
+	_, reg := withSkills([]string{t.TempDir()}, agentdef.Definition{}, agentTools(e.d, ""))
 	if _, ok := reg.Get("skill"); ok {
 		t.Fatal("skill tool offered without skills")
 	}
@@ -218,7 +218,7 @@ func TestWithSkills_TellsAgentsThatCanWriteWhereToInstall(t *testing.T) {
 		{home, []string{"read_file"}, false},
 		{"", []string{"shell"}, false}, // an API key has no folder
 	} {
-		def, _ := withSkills(tc.home, agentdef.Definition{Instructions: "Ajude.", Tools: tc.tools}, agentTools(e.d, ""))
+		def, _ := withSkills([]string{tc.home}, agentdef.Definition{Instructions: "Ajude.", Tools: tc.tools}, agentTools(e.d, ""))
 		if got := strings.Contains(def.Instructions, want); got != tc.told {
 			t.Errorf("home %q tools %v: told = %v, instructions %q", tc.home, tc.tools, got, def.Instructions)
 		}

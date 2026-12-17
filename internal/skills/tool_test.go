@@ -125,7 +125,7 @@ func TestTool_DirectiveUnlocksOnlyItsOwnSkill(t *testing.T) {
 
 func TestTool_FindsASkillInstalledAfterTheCatalog(t *testing.T) {
 	home := t.TempDir()
-	tool := Tool{Home: home}
+	tool := Tool{Homes: []string{home}}
 	skill(t, filepath.Join(home, "skills", "nova"), "name: nova", "CORPO-NOVO")
 	got, err := tool.Run(context.Background(), []byte(`{"name":"nova"}`))
 	if err != nil || !strings.HasSuffix(got, "CORPO-NOVO") {

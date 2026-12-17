@@ -18,7 +18,7 @@ var ErrUnknownCommand = errors.New("comando desconhecido")
 type Command struct {
 	Name  string // agents, chat, run, stop, new, newspace, clear, spaces, providers, usage, mcp, voice, sound, panel, move, runs, logs, flows, "flow new", "flow run", "flow show", "flow stop", "flow delete", help, quit
 	Agent string // agent argument (short name or path), when the command takes one
-	Rest  string // free text after the agent (the task of /run; the space of /move, "" = loose; the raw inputs of /flow run, see parseFlowInputs)
+	Rest  string // free text after the agent (the task of /run; the model of /model; the space of /move, "" = loose; the raw inputs of /flow run, see parseFlowInputs)
 	Flow  string // flow argument of the /flow commands, when given
 	// Channel is the channel of /channel. Rest is "-" for "/lead -".
 	Channel string
@@ -41,6 +41,7 @@ const (
 	argSpace                        // exactly one space path
 	argSpaceAndName                 // a space path and its new name
 	argChannel                      // exactly one channel
+	argModel                        // nothing, or a model of the menu (/model)
 )
 
 type commandSpec struct {
@@ -59,6 +60,7 @@ var commandSpecs = []commandSpec{
 	{"delete", "/delete [agente]", "apaga um agente, depois de confirmar (sem nome: o atual)", argOptionalAgent},
 	{"clear", "/clear", "limpa o histórico do agente da conversa aberta, depois de confirmar (só dentro da conversa)", argNone},
 	{"edit", "/edit [agente]", "edita um agente; também /config (sem nome: o da conversa ou o selecionado)", argOptionalAgent},
+	{modelCommand, "/model [modelo]", "troca a conta e o modelo do agente da conversa ou do selecionado (sem modelo: abre a lista)", argModel},
 	{"new space", "/new space", "cria um espaço", argNone},
 	{"spaces", "/spaces", "lista os espaços", argNone},
 	{"space edit", "/space edit <caminho>", "edita o espaço no $EDITOR", argSpace},
@@ -96,6 +98,7 @@ var chatSpecs = map[string]commandSpec{
 	"delete": {"delete", "/delete", "apaga este agente, depois de confirmar", argOptionalAgent},
 	"clear":  {"clear", "/clear", "limpa o histórico deste agente, depois de confirmar", argNone},
 	"edit":   {"edit", "/edit", "edita este agente; também /config", argOptionalAgent},
+	"model":  {modelCommand, "/model", "troca a conta e o modelo deste agente", argModel},
 	"stop":   {"stop", "/stop", "interrompe o turno deste agente", argOptionalAgent},
 	"move":   {"move", "/move <espaço|->", "move este agente para o espaço (- = solto)", argAgentAndSpace},
 	"logs":   {"logs", "/logs", "mostra os eventos deste agente", argOptionalAgent},
@@ -211,6 +214,12 @@ func ParseCommandIn(line string, chat bool) (Command, error) {
 		if args != "" {
 			return Command{}, usage
 		}
+		return cmd, nil
+	case argModel:
+		if rest != "" {
+			return Command{}, usage
+		}
+		cmd.Rest = agent
 		return cmd, nil
 	case argNew:
 		switch strings.ToLower(args) {

@@ -83,7 +83,7 @@ func TestChatSkill_ShowsWhatWasTypedAndASummaryOfTheToolCall(t *testing.T) {
 	sn.LinesTotal = 3
 	f.snaps["alfa"] = sn
 
-	v := openChat(t, sized(t, New(f, Options{}), 140, 40)).View()
+	v := key(openChat(t, sized(t, New(f, Options{}), 140, 40)), tea.KeyCtrlO).View()
 	for _, want := range []string{"/boardroom para que serve?", "→ carregou a skill boardroom", "→ leu references/a.md da skill boardroom"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q:\n%s", want, v)

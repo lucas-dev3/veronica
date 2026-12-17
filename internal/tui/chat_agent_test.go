@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
@@ -32,15 +33,16 @@ func agentMsgFake(from, text string) *fakeOrch {
 	return f
 }
 
-// CV-01: a message from another agent shows in the chat as a block of its
-// own, under the name of who sent it, with what kind of message it is and
-// its text; the answer to it is the next block.
+// CV-01: with the details open, a message from another agent shows under the
+// name of who sent it, with what kind of message it is and its text; the
+// answer to it is the next block.
 func TestChatAgentLine_ShownInChat(t *testing.T) {
 	asciiRenderer(t)
 	for _, sz := range [][2]int{{80, 24}, {120, 40}} {
 		m := chatModel(t, agentMsgFake("metro/gerente", "Preciso do relatório de vendas"), sz[0], sz[1])
+		key(m, tea.KeyCtrlO)
 		v := strings.Join(plainLines(m), "\n")
-		for _, want := range []string{"◆ metro/gerente para atlas", "aviso · não pede resposta", "Preciso do relatório de vendas", "Recebi, vou responder."} {
+		for _, want := range []string{"◆ metro/gerente · aviso · não pede resposta", "Preciso do relatório de vendas", "Recebi, vou responder."} {
 			if !strings.Contains(v, want) {
 				t.Errorf("%v: %q is not in the chat:\n%s", sz, want, v)
 			}
@@ -53,6 +55,7 @@ func TestChatAgentLine_HostileTextIsSanitized(t *testing.T) {
 	for _, p := range allProfiles {
 		profileRenderer(t, p)
 		m := chatModel(t, agentMsgFake("metro/ger"+agentMsgHostile, "texto "+agentMsgHostile), 120, 40)
+		key(m, tea.KeyCtrlO)
 		v := ansiSeq.ReplaceAllString(m.View(), "")
 		if !strings.Contains(v, "metro/ger") || !strings.Contains(v, "texto ") {
 			t.Errorf("%v: the message is not shown:\n%s", p, v)
@@ -142,17 +145,20 @@ func TestHistoryBlocks_TextAfterNoUpdateIsNotShown(t *testing.T) {
 	}
 }
 
-// CV-05: a long message is cut, and the chat says how much is left out.
-func TestChatAgentLine_LongMessageIsCut(t *testing.T) {
+// CV-05: open, a long message shows whole.
+func TestChatAgentLine_LongMessageIsWhole(t *testing.T) {
 	asciiRenderer(t)
 	var long []string
-	for i := range 30 {
-		long = append(long, "linha número "+string(rune('A'+i%26))+".")
+	for i := range 20 {
+		long = append(long, "linha número "+string(rune('A'+i))+".")
 	}
 	m := chatModel(t, agentMsgFake("metro/gerente", strings.Join(long, "\n\n")), 120, 60)
+	key(m, tea.KeyCtrlO)
 	v := strings.Join(plainLines(m), "\n")
-	if !strings.Contains(v, "… mais ") || !strings.Contains(v, "a mensagem inteira está em /logs") {
-		t.Fatalf("no cut notice:\n%s", v)
+	for _, l := range long {
+		if !strings.Contains(v, l) {
+			t.Fatalf("%q is missing:\n%s", l, v)
+		}
 	}
 }
 
@@ -200,6 +206,7 @@ func TestChat_AgentToolCallShowsSummaryNotJSON(t *testing.T) {
 			Text: "send_message " + string(in)})
 		f.snaps[chatPath] = sn
 		m := chatModel(t, f, 120, 40)
+		key(m, tea.KeyCtrlO)
 		v := ansiSeq.ReplaceAllString(m.View(), "")
 		for _, want := range []string{"→ avisou (não pede resposta) mat", "│ some os totais"} {
 			if !strings.Contains(v, want) {
@@ -233,14 +240,17 @@ func TestChatAgentLine_ExactSizeWithHostileAndLongText(t *testing.T) {
 				w, h := sz[0], sz[1]
 				profileRenderer(t, p)
 				m := chatModel(t, agentMsgFake(c[0], c[1]), w, h)
-				lines := viewLines(m)
-				if len(lines) != h {
-					t.Errorf("%s %v %dx%d: %d lines", name, p, w, h, len(lines))
-				}
-				for i, l := range lines {
-					if lw := lipgloss.Width(l); lw != w {
-						t.Errorf("%s %v %dx%d line %d: width %d: %q", name, p, w, h, i, lw, l)
+				for range 2 { // folded, then open
+					lines := viewLines(m)
+					if len(lines) != h {
+						t.Errorf("%s %v %dx%d: %d lines", name, p, w, h, len(lines))
 					}
+					for i, l := range lines {
+						if lw := lipgloss.Width(l); lw != w {
+							t.Errorf("%s %v %dx%d line %d: width %d: %q", name, p, w, h, i, lw, l)
+						}
+					}
+					key(m, tea.KeyCtrlO)
 				}
 			}
 		}

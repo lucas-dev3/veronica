@@ -69,7 +69,8 @@ const mdCodeBar = "│ "
 // links ("texto (url)") and bare http(s) addresses are blue; HTML is plain
 // text; syntax
 // that is not closed yet (a streaming reply) is literal text, and an
-// unterminated fence makes the rest code. Each line is sanitized with
+// unterminated fence makes the rest code. A fence named "veronica:<kind>"
+// is data drawn as a block (blocks.go), or code when it is not valid. Each line is sanitized with
 // ui.SafeText before anything else, so seg texts never hold a control
 // character: Markdown only picks styles from th. width <= 0 or text == ""
 // gives nil; any other text gives at least one (maybe empty) line.
@@ -77,7 +78,7 @@ func renderMarkdown(text string, width int, th theme) []styledLine {
 	if text == "" || width <= 0 {
 		return nil
 	}
-	r := mdRenderer{w: width, st: newMdStyles(th), hang: -1}
+	r := mdRenderer{w: width, th: th, st: newMdStyles(th), hang: -1}
 	lines := strings.Split(text, "\n")
 	for i := range lines {
 		lines[i] = mdSanitize(lines[i])
@@ -85,6 +86,10 @@ func renderMarkdown(text string, width int, th theme) []styledLine {
 	for i := 0; i < len(lines); i++ {
 		if r.fence == "" {
 			if n := r.table(lines[i:]); n > 0 {
+				i += n - 1
+				continue
+			}
+			if n := r.block(lines[i:]); n > 0 {
 				i += n - 1
 				continue
 			}
@@ -104,6 +109,7 @@ func mdSanitize(s string) string {
 // mdRenderer holds the block state while the lines are read.
 type mdRenderer struct {
 	w     int
+	th    theme
 	st    mdStyles
 	out   []styledLine
 	blank bool   // the last line out is a blank separator

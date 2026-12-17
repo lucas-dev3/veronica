@@ -131,7 +131,7 @@ func (s Store) Save(d Definition) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	data, err := yaml.Marshal(d)
+	data, err := d.YAML()
 	if err != nil {
 		return err
 	}
@@ -157,6 +157,9 @@ func (s Store) Save(d Definition) error {
 	}
 	return os.Rename(tmp.Name(), f)
 }
+
+// YAML is the text of the agent's file.
+func (d Definition) YAML() ([]byte, error) { return yaml.Marshal(d) }
 
 // createTemp creates a new hidden temp file in dir with mode perm (subject
 // to the umask, unlike os.CreateTemp, which always uses 0o600).

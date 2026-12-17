@@ -610,6 +610,11 @@ func helpSpecs(specs []commandSpec) []commandSpec {
 		} else if s.name == "usage" || s.name == "mcp" || s.name == "voice" || s.name == "sound" {
 			continue
 		}
+		if s.name == "edit" && hasSpec(specs, "runs") { // /runs is only on the list
+			s.usage, s.help = "/edit|model", "edita um agente (ou /config); /model: troca a conta e o modelo"
+		} else if s.name == modelCommand && hasSpec(specs, "runs") {
+			continue
+		}
 		if s.name == "update" {
 			continue // shares the /help row
 		}

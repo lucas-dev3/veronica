@@ -45,6 +45,7 @@ type event struct {
 	NumTurns       int             `json:"num_turns"`
 	TerminalReason string          `json:"terminal_reason"`
 	Errors         json.RawMessage `json:"errors"`
+	Result         json.RawMessage `json:"result"`
 	Usage          json.RawMessage `json:"usage"`
 
 	TotalCostUSD    json.RawMessage `json:"total_cost_usd"`

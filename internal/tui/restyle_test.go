@@ -116,6 +116,7 @@ func TestRestyle_ConversationBoxed(t *testing.T) {
 	asciiRenderer(t)
 	m := restyleModel(t, 120, 40)
 	m, _ = typeLine(m, "/chat vendas")
+	m = key(m, tea.KeyCtrlO)
 	v := m.View()
 	lines := strings.Split(v, "\n")
 	top := -1
@@ -176,7 +177,7 @@ func TestRestyle_SuggestMenuUsesTheme(t *testing.T) {
 	v = m.View()
 	for name, w := range map[string]string{
 		"rule":      th.BoxBorder.Render("── "),
-		"title":     th.Accent.Bold(true).Render("comandos (+24) "),
+		"title":     th.Accent.Bold(true).Render("comandos (+25) "),
 		"selected":  th.Selected.Render(""),
 		"usage":     th.Label.Render("/chat <agente>"),
 		"hint":      th.Muted.Render("abre a conversa com o agente"),

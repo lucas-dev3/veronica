@@ -655,10 +655,9 @@ func TestProvidersPage_AddedAccountHasNoExtrasButOldExtrasStillList(t *testing.T
 	}
 	asciiRenderer(t)
 	m := agentFormModel(t, newFake(), Options{CreateAgent: (&agentRecorder{}).create, Models: r.Catalog})
-	sel := mm(t, m).form.fields[fieldIndex(t, m, FieldModel)]
 	n := 0
-	for _, o := range sel.opts {
-		if strings.Contains(o.label, "claude-meu-extra-") {
+	for _, v := range modelSelectValues(t, m) {
+		if strings.Contains(v, "claude-meu-extra-") {
 			n++
 		}
 	}

@@ -1,6 +1,9 @@
 package agenttools
 
-import "github.com/lucas-dev3/veronica/internal/agentdef"
+import (
+	"github.com/lucas-dev3/veronica/internal/agentdef"
+	"github.com/lucas-dev3/veronica/internal/blocks"
+)
 
 // guidance is the collaboration rules of an agent that talks to agents. The
 // caller puts it ahead of the agent's instructions, so the agent's own text
@@ -47,13 +50,13 @@ const guidance = "## Colaboração com outros agentes\n" +
 	"- Responda ao usuário no idioma em que ele escreve, e a outro agente no idioma do pedido dele, salvo se as suas instruções disserem outro."
 
 // Guidance returns the rules that go ahead of def's instructions: how to use
-// tasks, for every agent, and before them the collaboration rules above when
+// tasks, its memory and the visual blocks of the conversation, for every agent, and before them the collaboration rules above when
 // def talks to agents (fala_com_agentes, on by default).
 func Guidance(def agentdef.Definition) string {
 	if !talks(def) {
-		return taskGuidance + "\n\n" + memoryRules
+		return taskGuidance + "\n\n" + memoryRules + "\n\n" + blocks.Guidance
 	}
-	return guidance + "\n\n" + taskGuidance + "\n\n" + memoryRules
+	return guidance + "\n\n" + taskGuidance + "\n\n" + memoryRules + "\n\n" + blocks.Guidance
 }
 
 // memoryRules tell every agent when to keep a note and when to look into

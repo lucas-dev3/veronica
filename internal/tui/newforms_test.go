@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -127,6 +128,10 @@ func setText(t *testing.T, m tea.Model, k, s string) tea.Model {
 // choose picks the option labeled label of the select k from its list.
 func choose(t *testing.T, m tea.Model, k, label string) tea.Model {
 	t.Helper()
+	// "conta · modelo" picks the account first.
+	if acct, mod, ok := strings.Cut(label, " · "); ok && k == FieldModel {
+		m, label = choose(t, m, FieldProvider, acct), mod
+	}
 	m = focusField(t, m, k)
 	fl := mm(t, m).form.fields[mm(t, m).form.focus]
 	idx := -1
@@ -246,7 +251,8 @@ func TestNewAgentForm_FieldsAndOrder(t *testing.T) {
 		{FieldSpace, "Espaço", fSelect, true},
 		{FieldDescription, "Descrição", fText, true},
 		{FieldResponsabilidade, "Responsabilidade", fText, true},
-		{FieldModel, "Provedor / Modelo", fSelect, true},
+		{FieldProvider, "Provedor", fSelect, true},
+		{FieldModel, "Modelo", fSelect, true},
 		{FieldEffort, "Raciocínio", fSelect, true},
 		{FieldTools, "Ferramentas", fChecks, true},
 		{FieldInstructions, "Instruções", fMulti, false},
@@ -278,7 +284,7 @@ func TestNewAgentForm_FieldsAndOrder(t *testing.T) {
 		t.Errorf("space default %q, want the selected agent's space", sp.value)
 	}
 	// Ferramentas: every default tool, none checked (agent new's nil default).
-	tl := fm.fields[6]
+	tl := fm.fields[7]
 	var names []string
 	for _, o := range tl.opts {
 		names = append(names, o.value)
@@ -290,11 +296,11 @@ func TestNewAgentForm_FieldsAndOrder(t *testing.T) {
 		t.Errorf("tools %v", names)
 	}
 	// Without Options.Models the model select has only "(padrão)".
-	md := fm.fields[4]
+	md := fm.fields[5]
 	if len(md.opts) != 1 || md.opts[0] != (formOpt{"", "(padrão)"}) || md.value != "" {
 		t.Errorf("model select without Models: %+v value %q", md.opts, md.value)
 	}
-	if v := m.View(); !strings.Contains(v, "Novo agente") || !strings.Contains(v, "Provedor / Modelo") {
+	if v := m.View(); !strings.Contains(v, "Novo agente") || !strings.Contains(v, "Provedor") {
 		t.Errorf("form not drawn:\n%s", v)
 	}
 
@@ -364,14 +370,15 @@ func TestNewAgentForm_ModelSelectListsAllAccountsAndRequiresAPick(t *testing.T) 
 	m := agentFormModel(t, newFake(), Options{CreateAgent: rec.create, Models: cat})
 	md := mm(t, m).form.fields[fieldIndex(t, m, FieldModel)]
 	choices := cat()
-	if len(md.opts) != len(choices)+1 || md.value != pickModelValue {
-		t.Fatalf("%d options for %d choices, value %q", len(md.opts), len(choices), md.value)
+	if md.value != pickModelValue {
+		t.Fatalf("value %q", md.value)
 	}
+	vals := modelSelectValues(t, m)
 	accounts := map[string]bool{}
-	for i, c := range choices {
+	for _, c := range choices {
 		accounts[c.Provider] = true
-		if md.opts[i+1].label != c.Label {
-			t.Errorf("option %d = %q, want %q", i+1, md.opts[i+1].label, c.Label)
+		if !slices.Contains(vals, choiceValue(c)) {
+			t.Errorf("%q missing from %v", choiceValue(c), vals)
 		}
 	}
 	for _, a := range []string{"claude", "api", "trabalho"} {
@@ -982,7 +989,7 @@ func TestNewForm_CtrlCInterruptsLikeElsewhere(t *testing.T) {
 	}
 }
 
-// An account error (FieldProvider) is shown on the Provedor / Modelo select.
+// An account error (FieldProvider) is shown on the account select.
 func TestNewAgentForm_AccountErrorLandsOnTheSelect(t *testing.T) {
 	cat := testCatalog(t)
 	rec := &agentRecorder{err: FieldError{Field: FieldProvider, Msg: "a conta \"x\" não existe"}}
@@ -990,7 +997,7 @@ func TestNewAgentForm_AccountErrorLandsOnTheSelect(t *testing.T) {
 	m = fillAgent(t, m, "bot")
 	m = choose(t, m, FieldModel, "Claude (conta) · claude-opus-5-5")
 	m = save(t, m)
-	if got := fieldErr(t, m, FieldModel); !strings.Contains(got, "não existe") {
+	if got := fieldErr(t, m, FieldProvider); !strings.Contains(got, "não existe") {
 		t.Fatalf("select error %q", got)
 	}
 }
@@ -1017,12 +1024,14 @@ func switchOff(t *testing.T, r *providers.Registry, refs ...string) {
 	}
 }
 
-// modelSelectValues are the values of the Provedor / Modelo options.
+// modelSelectValues are the values of the model options of every account.
 func modelSelectValues(t *testing.T, m tea.Model) []string {
 	t.Helper()
 	var out []string
-	for _, o := range mm(t, m).form.fields[fieldIndex(t, m, FieldModel)].opts {
-		out = append(out, o.value)
+	for _, a := range mm(t, m).form.fields[fieldIndex(t, m, FieldProvider)].opts {
+		for _, o := range mm(t, m).formModels[a.value] {
+			out = append(out, o.value)
+		}
 	}
 	return out
 }

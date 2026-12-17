@@ -1600,7 +1600,7 @@ func (m *Manager) finishLocked(ctx context.Context, a *agent, msgs []llm.Message
 			// Nothing for the user (quiet.go): no finished run, no "done",
 			// and no second try for a turn without text.
 			a.state, a.task, record = StateIdle, "", false
-			a.addLine(Line{At: now, Kind: LineInfo, Text: "nada de novo para você: o turno terminou em silêncio"})
+			a.addLine(Line{At: now, Kind: LineInfo, Text: QuietTurnNotice})
 		} else if m.holdAnswerLocked(a) {
 			// The turn waits for somebody: its text is no answer (held.go).
 			if a.question != nil {
@@ -2068,12 +2068,18 @@ func (m *Manager) hooks(a *agent, turn uint64) runtime.Hooks {
 				if name == sendTool {
 					limit = maxSentLineRunes // the chat shows what was sent
 				}
+				if changesFile(name) {
+					limit = maxEditLineRunes // and what was changed
+				}
 				a.addLine(Line{At: now, Kind: LineTool, Text: capRunes(text, limit)})
 			})
 		},
 		OnToolEnd: func(name, result string, isErr bool) {
 			with(func(now time.Time) {
 				a.toolEnd(now, name)
+				if !isErr && changesFile(name) {
+					a.lines.editEnded(name, result)
+				}
 				if !isErr {
 					return
 				}

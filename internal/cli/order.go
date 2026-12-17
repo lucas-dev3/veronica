@@ -31,27 +31,29 @@ func loadOrder(d Deps) tui.Order {
 // saveOrder writes the order through a temporary file, so a failure leaves
 // the previous one in place.
 func saveOrder(d Deps) func(tui.Order) error {
-	return func(o tui.Order) error {
-		b, err := yaml.Marshal(o)
-		if err != nil {
-			return err
-		}
-		f := orderFile(d)
-		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
-			return err
-		}
-		tmp, err := os.CreateTemp(filepath.Dir(f), ".order-*.yaml")
-		if err != nil {
-			return err
-		}
-		defer os.Remove(tmp.Name())
-		if _, err := tmp.Write(b); err != nil {
-			tmp.Close()
-			return fmt.Errorf("gravando %s: %w", f, err)
-		}
-		if err := tmp.Close(); err != nil {
-			return err
-		}
-		return os.Rename(tmp.Name(), f)
+	return func(o tui.Order) error { return writeYAML(orderFile(d), o) }
+}
+
+// writeYAML writes v to f through a temporary file.
+func writeYAML(f string, v any) error {
+	b, err := yaml.Marshal(v)
+	if err != nil {
+		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(f), "."+filepath.Base(f)+"-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return fmt.Errorf("gravando %s: %w", f, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), f)
 }

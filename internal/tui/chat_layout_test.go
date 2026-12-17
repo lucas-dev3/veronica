@@ -230,7 +230,9 @@ func TestChatLayout_ToolLinesAndFailures(t *testing.T) {
 		orchestrator.Line{At: at(13, 55), Kind: orchestrator.LineError, Text: "falhou\nde vez"},
 	)
 	f.snaps[chatPath] = sn
-	v := chatModel(t, f, 120, 50).View()
+	m := chatModel(t, f, 120, 50)
+	key(m, tea.KeyCtrlO)
+	v := m.View()
 	for _, want := range []string{
 		`→ ler_arquivo {"path":"docs/roadmap.md"}`,
 		"✗ falha: ler_arquivo: arquivo não encontrado",
@@ -246,10 +248,10 @@ func TestChatLayout_ToolLinesAndFailures(t *testing.T) {
 	if strings.Contains(v, "conteudo-secreto-ok") {
 		t.Error("a successful tool result must not show")
 	}
-	// The tool rows sit in the text column.
+	// The tool rows are indented under the row of their run.
 	lines := strings.Split(v, "\n")
-	if r := rowWithText(lines, "→ ler_arquivo"); cellOf(lines[r], "→") != 2 {
-		t.Errorf("tool row not in the text column: %q", lines[r])
+	if r := rowWithText(lines, "→ ler_arquivo"); cellOf(lines[r], "→") != 4 {
+		t.Errorf("tool row not indented: %q", lines[r])
 	}
 }
 
@@ -473,7 +475,7 @@ func TestChatScroll_BlockBiggerThanTheRingKeepsView(t *testing.T) {
 	f := longFake(10)
 	const cap = 40
 	bigBlockSnap(f, 30, cap)
-	var tm tea.Model = chatModel(t, f, 80, 24)
+	var tm tea.Model = key(chatModel(t, f, 80, 24), tea.KeyCtrlO)
 	for range 5 {
 		tm = lineUp(tm)
 	}

@@ -89,6 +89,11 @@ type Options struct {
 	// Update; errors are shown as CreateAgent's are. Nil means /edit is
 	// unavailable.
 	UpdateAgent func(path string, def agentdef.Definition) (string, error)
+	// SetModel gives the agent at path the account and the model of the
+	// choice (/model); the zero choice gives the fixed agent back the model
+	// it picks by itself. It takes effect on the next turn. The screen calls
+	// it off Update. Nil means /model is unavailable.
+	SetModel func(path string, c providers.ModelChoice) error
 	// Order is the saved order of the tree (agents and spaces), read once at
 	// the start.
 	Order Order
@@ -398,6 +403,10 @@ type model struct {
 	histBlocks []chatBlock
 	liveBlocks []chatBlock
 	histLoaded int
+	// foldsOpen is Ctrl+O: every folded run shows its details; foldFlip are
+	// the runs of this conversation clicked since, which are the other way.
+	foldsOpen bool
+	foldFlip  map[string]bool
 	// md caches the rendered Markdown of the messages; chatRows the laid
 	// out rows of each block (chatBuilds counts the layouts, a test seam).
 	md         *mdCache
@@ -475,11 +484,20 @@ type model struct {
 
 	moving bool // a /move is running; another one is refused
 
+	// modelPick are the choices of the /model menu for the agent
+	// modelPickFor (nil: not read); settingModel: a /model is running.
+	modelPick    []providers.ModelChoice
+	modelPickFor string
+	settingModel bool
+
 	// The open form (modeForm): what it creates, the model choices by
 	// select value (agent form) and whether its save is running.
 	form            *form
 	formKind        formKind
-	formMCP         []string // the edited agent's saved mcp
+	formBase        agentdef.Definition  // the edited agent as saved; zero in /new
+	formModels      map[string][]formOpt // the model options by account (agent form)
+	formProv        string               // the account formModels is showing
+	formYAML        bool                 // Ctrl+Y: the YAML the other way round (yamlShown)
 	formChoices     map[string]providers.ModelChoice
 	editPath        string            // the agent the formEdit form changes
 	helpChat        bool              // /help was asked inside a conversation
@@ -846,6 +864,8 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case openedMsg:
 		m.opened(msg)
 		return m, m.armTick()
+	case modelSetMsg:
+		return m, tea.Batch(m.modelSet(msg), m.armTick())
 	case movedMsg:
 		m.moved(msg)
 		return m, m.armTick()
@@ -965,6 +985,8 @@ func (m *model) wheel(msg tea.MouseMsg) tea.Cmd {
 	case tea.MouseButtonWheelUp:
 	case tea.MouseButtonWheelDown:
 		d, key = -wheelStep, tea.KeyDown
+	case tea.MouseButtonLeft:
+		d = 0 // a click, for the conversation only
 	default:
 		return nil
 	}
@@ -973,7 +995,13 @@ func (m *model) wheel(msg tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if m.mode == modeChat {
+		if d == 0 {
+			return m.click(msg)
+		}
 		m.scrollChat(d)
+		return nil
+	}
+	if d == 0 {
 		return nil
 	}
 	var cmds []tea.Cmd
@@ -1129,11 +1157,21 @@ func (m *model) handleKey(k tea.KeyMsg) tea.Cmd {
 		m.togglePanel()
 		return nil
 	}
+	if m.mode == modeChat && k.Type == tea.KeyCtrlO {
+		m.toggleFolds()
+		return nil
+	}
 	if cmd, ok := m.askPress(k); ok {
 		return cmd
 	}
-	if items, _, exact := m.suggestInput(before); len(items) > 0 && m.suggestKey(k, items, exact) {
-		return nil
+	if items, kind, exact := m.suggestInput(before); len(items) > 0 {
+		if kind == sugModel && k.Type == tea.KeyEnter {
+			// A choice of the list: Enter takes it at once.
+			m.clampSuggest(len(items))
+			m.complete(items[m.sugSel])
+		} else if m.suggestKey(k, items, exact) {
+			return nil
+		}
 	}
 	if m.editKey(k) {
 		return nil
@@ -1407,7 +1445,7 @@ func (m *model) targetAgent(ref string) (string, bool) {
 
 // fixedAgentStatus is the answer to /edit, /move and /delete on the fixed
 // agent.
-const fixedAgentStatus = "veronica é a agente fixa: não pode ser editada, movida nem apagada"
+const fixedAgentStatus = "veronica é a agente fixa: não pode ser editada, movida nem apagada (o modelo dela você troca com /model)"
 
 // onlyFixedHint tells a person who has only the fixed agent how to get the
 // first one of their own.
@@ -1614,6 +1652,8 @@ func (m *model) execute(line string) tea.Cmd {
 			return nil
 		}
 		m.openAgentFormFor(&cur, path)
+	case modelCommand:
+		return m.setModel(cmd.Rest)
 	case "new":
 		if m.opts.CreateAgent == nil {
 			m.setStatus("criar agentes não está disponível nesta tela", true)

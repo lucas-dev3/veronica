@@ -25,6 +25,7 @@ const (
 	sugSpace                      // the space argument of /move
 	sugFlow                       // the flow argument of /flow run|show|stop|delete
 	sugInput                      // an input name of /flow run ("nome=")
+	sugModel                      // the model of /model
 )
 
 // Geometry of the slash menu: rows shown at most, plus one header line.
@@ -85,7 +86,11 @@ func (m *model) suggestInput(input string) ([]suggestion, suggestKind, bool) {
 	if m.mode == modeChat && m.recall > 0 {
 		return nil, sugNone, false // a recalled message: Up and Down walk on
 	}
-	if m.inRoom() { // the room's own commands come first; the others still complete
+	if arg, ok := modelArg(input); ok {
+		return openMenu(m.modelSuggestions(arg), sugModel, false)
+	}
+	m.modelPick = nil // read again the next time the menu opens
+	if m.inRoom() {   // the room's own commands come first; the others still complete
 		if items := commandSuggestionsOf(input, roomSpecs); len(items) > 0 {
 			_, exact := findSpec(strings.ToLower(strings.TrimSpace(input[1:])))
 			return items, sugCommand, exact
@@ -324,7 +329,7 @@ func suggestWindow(sel, off, n, rows int) int {
 }
 
 // suggestTitles are the menu headers by kind.
-var suggestTitles = map[suggestKind]string{sugCommand: "comandos", sugAgent: "agentes", sugSpace: "espaços", sugFlow: "fluxos", sugInput: "entradas"}
+var suggestTitles = map[suggestKind]string{sugCommand: "comandos", sugAgent: "agentes", sugSpace: "espaços", sugFlow: "fluxos", sugInput: "entradas", sugModel: "modelos"}
 
 // suggestRule is the menu header: a full-width rule drawn like the box
 // borders, "── comandos (+N) ─ <teclas> ───…", so the overlay reads as a

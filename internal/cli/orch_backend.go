@@ -162,7 +162,7 @@ func (b *orchBackend) Open(ctx context.Context, def agentdef.Definition) (orches
 		return nil, err
 	}
 	base.def, base.history, base.logger, base.d, base.bus = def, history, logger, d, b.bus
-	base.skillsHome = skillsHome(d, acct)
+	base.skillsHomes = skillsHomes(d, acct)
 	ok = true
 
 	if backend == agentdef.BackendAPI {
@@ -199,7 +199,7 @@ type baseHandle struct {
 	closeErr  error
 	acct      providers.Account // the account the handle was opened on
 
-	skillsHome string // folder of the account's skills; "" = none
+	skillsHomes []string // folders of the account's skills (cli.skillsHomes); empty = none
 }
 
 // runDef returns the definition the agent's turns run with and the
@@ -231,7 +231,7 @@ func (h *baseHandle) localDef() (agentdef.Definition, *tools.Registry) {
 		bus = h.bus()
 	}
 	if bus == nil {
-		return withSkills(h.skillsHome, base, reg)
+		return withSkills(h.skillsHomes, base, reg)
 	}
 	var all []tools.Tool
 	for _, n := range reg.Names() {
@@ -262,7 +262,7 @@ func (h *baseHandle) localDef() (agentdef.Definition, *tools.Registry) {
 		}
 		def.Instructions = g + "\n\n" + def.Instructions
 	}
-	return withSkills(h.skillsHome, def, tools.NewRegistry(all...))
+	return withSkills(h.skillsHomes, def, tools.NewRegistry(all...))
 }
 
 // notify hands the runner's notices to the turn's hooks.

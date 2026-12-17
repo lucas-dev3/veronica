@@ -475,7 +475,7 @@ func TestOpenScreen_NewFormsCreateSpaceAndAgent(t *testing.T) {
 		// An agent in it, from the /new form.
 		m = typeEnter(m, "/new")
 		m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("novo/bot")})
-		for i := 0; i < 4; i++ { // to Provedor / Modelo
+		for i := 0; i < 5; i++ { // to Modelo
 			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
 		}
 		// Open the list, step off "(selecione um modelo)" and confirm.
