@@ -111,7 +111,7 @@ type writeFile struct {
 
 func (writeFile) Name() string { return "write_file" }
 func (writeFile) Description() string {
-	return "Write content to a file, creating parent directories and overwriting any existing file."
+	return "Write content to a file, creating parent directories and overwriting any existing file. To change part of a file use edit_file: the user is shown what changed."
 }
 func (writeFile) Schema() json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"File path, relative to the working directory or absolute"},"content":{"type":"string","description":"Full file content"}},"required":["path","content"]}`)
@@ -138,10 +138,14 @@ func (t writeFile) Run(_ context.Context, input json.RawMessage) (string, error)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return "", fmt.Errorf("write_file: %w", err)
 	}
+	was := " (replaced)"
+	if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+		was = " (new file)"
+	}
 	if err := os.WriteFile(p, []byte(*in.Content), 0o644); err != nil {
 		return "", fmt.Errorf("write_file: %w", err)
 	}
-	return fmt.Sprintf("wrote %d bytes to %s", len(*in.Content), in.Path), nil
+	return fmt.Sprintf("wrote %d bytes to %s%s", len(*in.Content), in.Path, was), nil
 }
 
 // ---- edit_file ----
@@ -153,7 +157,7 @@ type editFile struct {
 
 func (editFile) Name() string { return "edit_file" }
 func (editFile) Description() string {
-	return "Replace one exact occurrence of `old` with `new` in a file. Fails if `old` does not appear exactly once."
+	return "Replace one exact occurrence of `old` with `new` in a file. Fails if `old` does not appear exactly once. Prefer it to shell commands (sed, a script) for a change of text: the user is shown what changed."
 }
 func (editFile) Schema() json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","description":"File path, relative to the working directory or absolute"},"old":{"type":"string","description":"Exact text to replace; must occur exactly once"},"new":{"type":"string","description":"Replacement text"}},"required":["path","old","new"]}`)
@@ -200,5 +204,6 @@ func (t editFile) Run(_ context.Context, input json.RawMessage) (string, error) 
 	if err := os.WriteFile(p, []byte(strings.Replace(s, *in.Old, *in.New, 1)), info.Mode().Perm()); err != nil {
 		return "", fmt.Errorf("edit_file: %w", err)
 	}
-	return "edited " + in.Path, nil
+	before, _, _ := strings.Cut(s, *in.Old)
+	return fmt.Sprintf("edited %s (line %d)", in.Path, strings.Count(before, "\n")+1), nil
 }

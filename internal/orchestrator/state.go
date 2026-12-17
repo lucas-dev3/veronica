@@ -60,6 +60,11 @@ type Line struct {
 	Expects bool
 	ReplyTo string
 	Failed  bool
+	// Result is what a finished edit_file or write_file call of a LineTool
+	// returned (edits.go); "" for every other line and while it runs.
+	Result string
+	// twin marks a call that ran beside another one on the same file.
+	twin bool
 }
 
 // AgentLine is a transcript line tagged with the agent that wrote it.

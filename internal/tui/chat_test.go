@@ -51,7 +51,7 @@ func TestChat_EnterOpensConversationWithLast200HistoryMessages(t *testing.T) {
 		}
 		hist = append(hist, textMsg(role, fmt.Sprintf("msg-%03d", i)))
 	}
-	// A tool use shows as "→ name"; a tool result is omitted.
+	// With the details open a tool use shows as "→ name"; a tool result is omitted.
 	hist[299] = llm.Message{Role: "assistant", Blocks: []llm.Block{
 		{Text: "msg-299"},
 		{ToolUse: &llm.ToolUse{ID: "t1", Name: "ler_arquivo"}},
@@ -66,7 +66,7 @@ func TestChat_EnterOpensConversationWithLast200HistoryMessages(t *testing.T) {
 
 	// Tall enough for all 200 messages (five rows each, gaps included).
 	m := sized(t, New(f, Options{}), 120, 1400)
-	m = openChat(t, m)
+	m = key(openChat(t, m), tea.KeyCtrlO)
 	v := m.View()
 	// 301 messages: the last 200 are msg-101..msg-299 plus the tool result.
 	for _, want := range []string{"msg-101", "msg-200", "msg-299", "→ ler_arquivo"} {
@@ -372,7 +372,7 @@ func TestChat_LiveLinesAreSanitized(t *testing.T) {
 		{Text: "historico" + evil},
 		{ToolUse: &llm.ToolUse{ID: "x", Name: "ferr" + evil}},
 	}}}
-	m := openChat(t, sized(t, New(f, Options{}), 160, 40))
+	m := key(openChat(t, sized(t, New(f, Options{}), 160, 40)), tea.KeyCtrlO)
 	v := m.View()
 	if strings.ContainsAny(v, "\x1b\x07\r") {
 		t.Errorf("conversation contains raw control bytes: %q", v)

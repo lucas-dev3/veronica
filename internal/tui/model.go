@@ -403,6 +403,10 @@ type model struct {
 	histBlocks []chatBlock
 	liveBlocks []chatBlock
 	histLoaded int
+	// foldsOpen is Ctrl+O: every folded run shows its details; foldFlip are
+	// the runs of this conversation clicked since, which are the other way.
+	foldsOpen bool
+	foldFlip  map[string]bool
 	// md caches the rendered Markdown of the messages; chatRows the laid
 	// out rows of each block (chatBuilds counts the layouts, a test seam).
 	md         *mdCache
@@ -981,6 +985,8 @@ func (m *model) wheel(msg tea.MouseMsg) tea.Cmd {
 	case tea.MouseButtonWheelUp:
 	case tea.MouseButtonWheelDown:
 		d, key = -wheelStep, tea.KeyDown
+	case tea.MouseButtonLeft:
+		d = 0 // a click, for the conversation only
 	default:
 		return nil
 	}
@@ -989,7 +995,13 @@ func (m *model) wheel(msg tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if m.mode == modeChat {
+		if d == 0 {
+			return m.click(msg)
+		}
 		m.scrollChat(d)
+		return nil
+	}
+	if d == 0 {
 		return nil
 	}
 	var cmds []tea.Cmd
@@ -1143,6 +1155,10 @@ func (m *model) handleKey(k tea.KeyMsg) tea.Cmd {
 	}
 	if k.Type == tea.KeyCtrlB && (m.mode == modeChat || m.mode == modeList && m.pane == paneAgents) {
 		m.togglePanel()
+		return nil
+	}
+	if m.mode == modeChat && k.Type == tea.KeyCtrlO {
+		m.toggleFolds()
 		return nil
 	}
 	if cmd, ok := m.askPress(k); ok {

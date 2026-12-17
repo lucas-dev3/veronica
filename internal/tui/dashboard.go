@@ -953,6 +953,7 @@ func (m *model) dashLogs(w, h int) []string {
 		// The label leaves the text its cells: "<stamp> [" "] " and the mark.
 		lw := labelBudget(cw, lipgloss.Width(stamp)+1+2+1+lipgloss.Width(mark))
 		segs := []seg{{stamp + " ", m.th.Muted}, {"[" + agentLabel(al.Agent, al.Name, lw) + "]", m.th.AgentColor(al.Agent)}, {" ", lipgloss.NewStyle()}}
+		al.Text = blocksBrief(al.Text)
 		text := clip(al.Text, cw)
 		if al.Kind == orchestrator.LineAgent {
 			text = clip("de "+al.From+" › "+al.Text, cw)

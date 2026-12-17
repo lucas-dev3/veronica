@@ -41,6 +41,17 @@ type chatPart struct {
 	kind partKind
 	name string // tool name (partTool)
 	text string
+	// from and sys are those of the message a partMsgTag opens, in a folded
+	// run (chatfold.go).
+	from string
+	sys  bool
+	// abs and at are the line a live part came from.
+	abs uint64
+	at  time.Time
+	// when is when it happened, live or saved; zero when not known.
+	when time.Time
+	// result is what a finished call that changes a file returned (diff.go).
+	result string
 }
 
 // chatBlock is one message of the conversation as shown: a user message,
@@ -59,15 +70,23 @@ type chatBlock struct {
 	sys   bool
 	at    time.Time
 	parts []chatPart
+	// fold marks a run of work behind the conversation, open when its
+	// details show, now what the agent is doing in it; cont marks a block
+	// that goes on with the message before it (chatfold.go).
+	fold, open, cont bool
+	now              string
+	// team are the requests made to other agents in the run (team.go).
+	team team
 }
 
 // sum is a hash of the block content, so a cached layout of a block that
 // changed (a streaming reply) is rebuilt.
 func (b chatBlock) sum() uint64 {
 	h := fnv.New64a()
-	fmt.Fprintf(h, "%s\x00%t\x00", b.from, b.sys)
+	fmt.Fprintf(h, "%s\x00%t\x00%t\x00%t\x00%t\x00%s\x00", b.from, b.sys, b.fold, b.open, b.cont, b.now)
+	fmt.Fprintf(h, "%v\x00", b.team)
 	for _, p := range b.parts {
-		fmt.Fprintf(h, "%d\x00%s\x00%d\x00", p.kind, p.name, len(p.text))
+		fmt.Fprintf(h, "%d\x00%s\x00%s\x00%d\x00", p.kind, p.name, p.result, len(p.text))
 		h.Write([]byte(p.text))
 	}
 	return h.Sum64()
@@ -81,6 +100,7 @@ func (b chatBlock) sum() uint64 {
 func historyBlocks(msgs []llm.Message, base int) []chatBlock {
 	var out []chatBlock
 	names := map[string]string{} // tool use id -> name
+	edits := map[string]int{}    // tool use id -> its part in cur
 	var cur *chatBlock
 	// quiet is set once the block said it has nothing for the user
 	// (no_update, accepted): what the agent wrote after it is not shown,
@@ -91,6 +111,7 @@ func historyBlocks(msgs []llm.Message, base int) []chatBlock {
 			out = append(out, *cur)
 		}
 		cur, quiet = nil, false
+		clear(edits)
 	}
 	for i, msg := range msgs {
 		user := msg.Role == "user"
@@ -130,10 +151,14 @@ func historyBlocks(msgs []llm.Message, base int) []chatBlock {
 						continue
 					}
 				}
-				cur.parts = append(cur.parts, chatPart{kind: partTool, name: b.ToolUse.Name, text: string(b.ToolUse.Input)})
+				edits[b.ToolUse.ID] = len(cur.parts)
+				cur.parts = append(cur.parts, chatPart{kind: partTool, name: b.ToolUse.Name, text: string(b.ToolUse.Input), when: msg.At})
 			case b.ToolResult != nil:
 				if names[b.ToolResult.ToolUseID] == quietTool && !b.ToolResult.IsError {
 					quiet = true
+				}
+				if at, ok := edits[b.ToolResult.ToolUseID]; ok && !b.ToolResult.IsError && changesFile(cur.parts[at].name) {
+					cur.parts[at].result = b.ToolResult.Content
 				}
 				if b.ToolResult.IsError {
 					text := b.ToolResult.Content
@@ -188,6 +213,10 @@ func liveBlocks(lines []orchestrator.Line, total uint64) []chatBlock {
 			out[len(out)-1].abs = abs
 			continue
 		}
+		had := 0
+		if cur != nil {
+			had = len(cur.parts)
+		}
 		if cur == nil {
 			cur = &chatBlock{key: fmt.Sprintf("l%d", abs), abs: abs, at: l.At}
 		}
@@ -198,7 +227,7 @@ func liveBlocks(lines []orchestrator.Line, total uint64) []chatBlock {
 			}
 		case orchestrator.LineTool:
 			name, input, _ := strings.Cut(l.Text, " ")
-			cur.parts = append(cur.parts, chatPart{kind: partTool, name: name, text: input})
+			cur.parts = append(cur.parts, chatPart{kind: partTool, name: name, text: input, result: l.Result})
 		case orchestrator.LineToolErr:
 			cur.parts = append(cur.parts, chatPart{kind: partToolErr, text: l.Text})
 		case orchestrator.LineInfo:
@@ -207,6 +236,9 @@ func liveBlocks(lines []orchestrator.Line, total uint64) []chatBlock {
 			cur.parts = append(cur.parts, chatPart{kind: partErr, text: l.Text})
 		case orchestrator.LineAsk:
 			cur.parts = append(cur.parts, chatPart{kind: partAsk, text: l.Text})
+		}
+		for i := had; i < len(cur.parts); i++ {
+			cur.parts[i].abs, cur.parts[i].at, cur.parts[i].when = abs, l.At, l.At
 		}
 	}
 	flush()
@@ -342,6 +374,7 @@ func (m *model) blockCount() int { return len(m.histBlocks) + len(m.liveBlocks) 
 // row cache when the block and the width are unchanged.
 func (m *model) blockRows(i, cw int) []string {
 	b := m.blockAt(i)
+	b.open = b.fold && m.foldOpen(b.key)
 	sum := b.sum()
 	if e, ok := m.chatRows[b.key]; ok && e.cw == cw && e.sum == sum {
 		return e.rows
@@ -359,111 +392,126 @@ func (m *model) blockRows(i, cw int) []string {
 var mdListMarker = regexp.MustCompile(`^(• |\d+[.)] )$`)
 
 // layoutBlock lays block b out in rows of cw cells: "[hh:mm] who", a blank
-// row and the text at the left edge.
+// row and the text at the left edge. A folded run has a layout of its own,
+// and a block that goes on with a message has no header.
 func (m *model) layoutBlock(b chatBlock, cw int) []string {
 	if cw <= 0 {
 		return nil
 	}
+	if b.fold {
+		return m.layoutFold(b, cw)
+	}
+	var out []string
+	if !b.cont {
+		who := seg{"Você", m.th.You}
+		if !b.user {
+			who = seg{"◆ " + m.chatName(), m.th.AgentColor(m.chat).Bold(true)}
+		}
+		out = append(out, renderSegs([]seg{{"[" + m.stamp(b.at) + "]", m.th.Muted}, {" ", lipgloss.NewStyle()}, who}, cw),
+			strings.Repeat(" ", cw))
+	}
+	for pi, p := range b.parts {
+		for _, l := range m.partLines(b, pi, p, cw) {
+			out = append(out, renderSegs(l, cw))
+		}
+	}
+	return out
+}
+
+// stamp is the hour of a message.
+func (m *model) stamp(at time.Time) string {
+	if at.IsZero() {
+		return "--:--"
+	}
+	return at.In(m.now().Location()).Format("15:04")
+}
+
+// partLines lays part pi of block b out in rows of up to cw cells.
+func (m *model) partLines(b chatBlock, pi int, p chatPart, cw int) []styledLine {
 	plain := lipgloss.NewStyle()
 	var lines []styledLine
-	for pi, p := range b.parts {
-		switch {
-		case p.kind == partText && b.user:
-			// A "/skill" message shows as typed, the skill in blue.
-			text, command := p.text, ""
-			if name, rest, ok := skills.Typed(p.text); ok {
-				text, command = rest, "/"+name
-			}
-			for i, src := range strings.Split(text, "\n") {
-				src = mdSanitize(src)
-				if i == 0 && command != "" {
-					segs := []seg{{command, m.th.Info}}
-					if src != "" {
-						segs = append(segs, linkSegs(" "+src, plain)...)
-					}
-					for _, l := range mdLayout(nil, nil, segs, cw) {
-						lines = append(lines, mdClamp(l, cw))
-					}
-					continue
+	switch {
+	case p.kind == partText && b.user:
+		// A "/skill" message shows as typed, the skill in blue.
+		text, command := p.text, ""
+		if name, rest, ok := skills.Typed(p.text); ok {
+			text, command = rest, "/"+name
+		}
+		for i, src := range strings.Split(text, "\n") {
+			src = mdSanitize(src)
+			if i == 0 && command != "" {
+				segs := []seg{{command, m.th.Info}}
+				if src != "" {
+					segs = append(segs, linkSegs(" "+src, plain)...)
 				}
-				if src == "" {
-					lines = append(lines, styledLine{})
-					continue
-				}
-				for _, l := range mdLayout(nil, nil, linkSegs(src, plain), cw) {
+				for _, l := range mdLayout(nil, nil, segs, cw) {
 					lines = append(lines, mdClamp(l, cw))
 				}
+				continue
 			}
-		case p.kind == partText:
-			lines = append(lines, m.agentText(b.key+":"+fmt.Sprint(pi), p.text, cw)...)
-		case p.kind == partMsgTag:
-			lines = append(lines, styledLine{{clip(p.text, cw), m.th.Info}})
-		case p.kind == partMsg:
-			lines = append(lines, m.clipRows(m.agentText(b.key+":"+fmt.Sprint(pi), p.text, cw), maxMsgRows)...)
-		case p.kind == partTool:
-			if p.name == "send_message" {
-				if sent, ok := m.sentLines(b.key+":"+fmt.Sprint(pi), p.text, cw); ok {
-					lines = append(lines, sent...)
-					break
-				}
+			if src == "" {
+				lines = append(lines, styledLine{})
+				continue
 			}
-			if s, ok := agentToolSummary(p.name, p.text); ok {
-				lines = append(lines, styledLine{{"→ ", m.th.Accent}, {clip(s, cw), m.th.Label}})
-				break
-			}
-			segs := []seg{{"→ ", m.th.Accent}, {clip(p.name, cw), m.th.Label}}
-			if s := clip(compactJSON(p.text), cw); s != "" {
-				segs = append(segs, seg{" " + s, m.th.Muted})
-			}
-			lines = append(lines, styledLine(segs))
-		case p.kind == partToolErr:
-			lines = append(lines, styledLine{{"✗ falha: " + clip(p.text, cw), m.th.Err}})
-		case p.kind == partInfo:
-			lines = append(lines, styledLine{{"· " + clip(p.text, cw), m.th.Muted}})
-		case p.kind == partAsk:
-			for _, src := range strings.Split(p.text, "\n") {
-				style := m.th.Muted
-				if strings.HasPrefix(src, "? ") {
-					style = m.th.Warn
-				}
-				if src == "" {
-					lines = append(lines, styledLine{})
-					continue
-				}
-				// The options keep their indent under the question.
-				src = mdSanitize(src)
-				text := strings.TrimLeft(src, " ")
-				ind := mdSpaces(len(src)-len(text), plain)
-				for _, l := range mdLayout(ind, ind, []seg{{text, style}}, cw) {
-					lines = append(lines, mdClamp(l, cw))
-				}
-			}
-		case p.kind == partErr:
-			// Wrapped, not cut: what to do about it is usually at the end.
-			for _, l := range mdLayout(nil, nil, []seg{{"✗ " + mdSanitize(clip(p.text, 8*cw)), m.th.Err}}, cw) {
+			for _, l := range mdLayout(nil, nil, linkSegs(src, plain), cw) {
 				lines = append(lines, mdClamp(l, cw))
 			}
 		}
+	case p.kind == partText:
+		lines = append(lines, m.agentText(b.key+":"+fmt.Sprint(pi), p.text, cw)...)
+	case p.kind == partMsgTag:
+		lines = append(lines, m.tagLine(p, cw))
+	case p.kind == partMsg:
+		lines = append(lines, m.barred(b.key+":"+fmt.Sprint(pi), p.text, cw)...)
+	case p.kind == partTool:
+		if p.name == "send_message" {
+			if sent, ok := m.sentLines(b.key+":"+fmt.Sprint(pi), p.text, cw); ok {
+				lines = append(lines, sent...)
+				break
+			}
+		}
+		if c, ok := readChange(p); ok {
+			lines = append(lines, m.changeLines(c, cw)...)
+			break
+		}
+		if s, ok := agentToolSummary(p.name, p.text); ok {
+			lines = append(lines, styledLine{{"→ ", m.th.Accent}, {clip(s, cw), m.th.Label}})
+			break
+		}
+		segs := []seg{{"→ ", m.th.Accent}, {clip(p.name, cw), m.th.Label}}
+		if s := clip(compactJSON(p.text), cw); s != "" {
+			segs = append(segs, seg{" " + s, m.th.Muted})
+		}
+		lines = append(lines, styledLine(segs))
+	case p.kind == partToolErr:
+		lines = append(lines, styledLine{{"✗ falha: " + clip(p.text, cw), m.th.Err}})
+	case p.kind == partInfo:
+		lines = append(lines, styledLine{{"· " + clip(p.text, cw), m.th.Muted}})
+	case p.kind == partAsk:
+		for _, src := range strings.Split(p.text, "\n") {
+			style := m.th.Muted
+			if strings.HasPrefix(src, "? ") {
+				style = m.th.Warn
+			}
+			if src == "" {
+				lines = append(lines, styledLine{})
+				continue
+			}
+			// The options keep their indent under the question.
+			src = mdSanitize(src)
+			text := strings.TrimLeft(src, " ")
+			ind := mdSpaces(len(src)-len(text), plain)
+			for _, l := range mdLayout(ind, ind, []seg{{text, style}}, cw) {
+				lines = append(lines, mdClamp(l, cw))
+			}
+		}
+	case p.kind == partErr:
+		// Wrapped, not cut: what to do about it is usually at the end.
+		for _, l := range mdLayout(nil, nil, []seg{{"✗ " + mdSanitize(clip(p.text, 8*cw)), m.th.Err}}, cw) {
+			lines = append(lines, mdClamp(l, cw))
+		}
 	}
-	stamp := "--:--"
-	if !b.at.IsZero() {
-		stamp = b.at.In(m.now().Location()).Format("15:04")
-	}
-	who := []seg{{"Você", m.th.You}}
-	switch {
-	case b.sys:
-		who = []seg{{"Veronica", m.th.Muted}, {" para " + m.chatName(), m.th.Muted}}
-	case b.from != "":
-		who = []seg{{"◆ " + oneLine(b.from), m.th.AgentColor(b.from).Bold(true)}, {" para " + m.chatName(), m.th.Muted}}
-	case !b.user:
-		who = []seg{{"◆ " + m.chatName(), m.th.AgentColor(m.chat).Bold(true)}}
-	}
-	head := renderSegs(append([]seg{{"[" + stamp + "]", m.th.Muted}, {" ", plain}}, who...), cw)
-	out := []string{head, strings.Repeat(" ", cw)}
-	for _, l := range lines {
-		out = append(out, renderSegs(l, cw))
-	}
-	return out
+	return lines
 }
 
 // compactJSON is s without the spaces between JSON tokens when s is a
@@ -608,7 +656,7 @@ func (m *model) chatTail(cw, need int) []string {
 	blank := strings.Repeat(" ", max(0, cw))
 	for i := n - 1; i >= 0 && got < need; i-- {
 		if i < n-1 {
-			for range chatMsgGap {
+			for range m.gapBefore(i + 1) {
 				chunks = append(chunks, []string{blank})
 				got++
 			}
@@ -692,10 +740,7 @@ func (m *model) followNew() {
 				d += m.markedGrowth(b, r)
 				break
 			}
-			d += r
-			if i > 0 {
-				d += chatMsgGap
-			}
+			d += r + m.gapBefore(i)
 		}
 		m.chatOff += d
 		m.chatNew += d
@@ -725,11 +770,12 @@ func (m *model) markedGrowth(b chatBlock, r int) int {
 		return r
 	}
 	k := int(min(uint64(len(lines)), m.chatMarkTotal-base))
-	old := liveBlocks(lines[:k], m.chatMarkTotal)
+	old := foldBlocks(liveBlocks(lines[:k], m.chatMarkTotal), true)
 	if len(old) == 0 || old[len(old)-1].abs != b.abs {
 		return r
 	}
 	prev := old[len(old)-1]
+	prev.open = prev.fold && m.foldOpen(prev.key)
 	prev.key += "~mark" // its own Markdown cache entries
 	return max(0, r-len(m.layoutBlock(prev, m.chatGeomNow().cw)))
 }
@@ -748,9 +794,9 @@ func (m *model) jumpAgent(d int) {
 	for i := n - 1; i >= 0; i-- {
 		below += len(m.blockRows(i, g.cw))
 		if i < n-1 {
-			below += chatMsgGap
+			below += m.gapBefore(i + 1)
 		}
-		if b := m.blockAt(i); b.user {
+		if b := m.blockAt(i); b.user || b.fold {
 			continue
 		}
 		if d > 0 {
@@ -770,9 +816,9 @@ func (m *model) jumpAgent(d int) {
 		for i := n - 1; i >= 0; i-- {
 			below += len(m.blockRows(i, g.cw))
 			if i < n-1 {
-				below += chatMsgGap
+				below += m.gapBefore(i + 1)
 			}
-			if b := m.blockAt(i); !b.user {
+			if b := m.blockAt(i); !b.user && !b.fold {
 				best = below
 				break
 			}
@@ -872,7 +918,16 @@ func (m *model) chatBox(g chatGeom) []string {
 	if !g.boxed {
 		return padLines(body, g.convW, g.convH)
 	}
-	return m.th.boxFocus([2]string{"Chat com " + m.chatName(), ""}, body, g.convW, g.convH, true)
+	titles := [2]string{"Chat com " + m.chatName(), ""}
+	if m.hasFolds() {
+		titles[1] = titles[0] // when the key does not fit
+		if m.foldsOpen {
+			titles[0] += " · Ctrl+O recolhe os detalhes"
+		} else {
+			titles[0] += " · Ctrl+O abre os detalhes"
+		}
+	}
+	return m.th.boxFocus(titles, body, g.convW, g.convH, true)
 }
 
 // chatBody is the visible rows of the conversation in g.cw cells: the

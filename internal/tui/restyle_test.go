@@ -116,6 +116,7 @@ func TestRestyle_ConversationBoxed(t *testing.T) {
 	asciiRenderer(t)
 	m := restyleModel(t, 120, 40)
 	m, _ = typeLine(m, "/chat vendas")
+	m = key(m, tea.KeyCtrlO)
 	v := m.View()
 	lines := strings.Split(v, "\n")
 	top := -1

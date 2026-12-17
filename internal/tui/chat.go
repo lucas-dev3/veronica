@@ -111,6 +111,7 @@ func (m *model) resetChat() {
 	m.chatRows = nil
 	m.chatOff, m.chatNew, m.chatLiveW, m.chatLastRows, m.chatLastAbs = 0, 0, -1, 0, -1
 	m.chatMarkTotal = 0
+	m.foldFlip = nil
 }
 
 // send submits one conversation line to the conversation's agent.
@@ -149,13 +150,15 @@ func (m *model) syncHistory() {
 		base = len(msgs) - maxHistoryMessages
 		msgs = msgs[base:]
 	}
-	m.histBlocks = historyBlocks(msgs, base)
+	m.histBlocks = foldBlocks(latestSteps(historyBlocks(msgs, base)), false)
 }
 
 // syncLive turns the snapshot's lines into the live blocks and keeps a
 // scrolled-up view where it is.
 func (m *model) syncLive() {
-	m.liveBlocks = liveBlocks(m.snap.Lines, m.snap.LinesTotal)
+	m.liveBlocks = foldBlocks(latestSteps(liveBlocks(m.snap.Lines, m.snap.LinesTotal)), true)
+	m.markWorking()
+	m.markTeams()
 	// Forget the layouts of blocks that are gone (the keys only grow).
 	if len(m.chatRows) > 2*m.blockCount()+64 {
 		keep := make(map[string]*chatRowEntry, m.blockCount())

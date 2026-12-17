@@ -58,3 +58,7 @@ func (m *Manager) Quiet(path string, turnID uint64) error {
 	m.notifyLocked()
 	return nil
 }
+
+// QuietTurnNotice is the notice of a turn that ended in silence, with
+// nothing for the user.
+const QuietTurnNotice = "nada de novo para você: o turno terminou em silêncio"

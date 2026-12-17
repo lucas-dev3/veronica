@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/lucas-dev3/veronica/internal/ask"
 	"github.com/lucas-dev3/veronica/internal/llm"
@@ -47,7 +48,7 @@ func sent(t *testing.T, f *fakeOrch, want ...string) {
 func TestAskPanelShows(t *testing.T) {
 	_, m := asking(t, 100, 30, qWhere())
 	v := m.View()
-	for _, want := range []string{"? Onde?", "Local", "› 1. a", "primeira", "2. b", "3. Outra resposta…", "Ctrl+C descarta"} {
+	for _, want := range []string{"? Onde?", "Local", "┃ 1  a ┃", "primeira", "│ 2  b │", "3  Outra resposta…", "Ctrl+C descarta"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("sem %q:\n%s", want, v)
 		}
@@ -66,7 +67,7 @@ func TestAskDigitOnlySelects(t *testing.T) {
 	f, m := asking(t, 100, 30, qWhere())
 	m = typed(m, "2")
 	sent(t, f)
-	if got := string(mm(t, m).input); got != "" || !strings.Contains(m.View(), "› 2. b") {
+	if got := string(mm(t, m).input); got != "" || !strings.Contains(m.View(), "┃ 2  b ┃") {
 		t.Fatalf("input %q\n%s", got, m.View())
 	}
 	key(m, tea.KeyEnter)
@@ -200,7 +201,7 @@ func TestAskKeepsDraft(t *testing.T) {
 	if got := string(mm(t, m).input); got != "meio escrito" {
 		t.Fatalf("input %q", got)
 	}
-	if !strings.Contains(m.View(), "› 1. a") {
+	if !strings.Contains(m.View(), "┃ 1  a ┃") {
 		t.Fatalf("as setas mexeram na pergunta:\n%s", m.View())
 	}
 }
@@ -306,5 +307,51 @@ func TestAskLiveLine(t *testing.T) {
 	v := m.View()
 	if !strings.Contains(v, "? Onde?") || !strings.Contains(v, "  2. b") {
 		t.Fatal(v)
+	}
+}
+
+// One question is answered with the arrows over its buttons.
+func TestAskButtonsArrows(t *testing.T) {
+	f, m := asking(t, 100, 30, qWhere())
+	m = key(m, tea.KeyRight)
+	if !strings.Contains(m.View(), "┃ 2  b ┃") {
+		t.Fatal(m.View())
+	}
+	key(m, tea.KeyEnter)
+	sent(t, f, "alfa:Onde?\n→ b")
+}
+
+// A click selects; only a second one on the same choice answers.
+func TestAskClick(t *testing.T) {
+	for name, qs := range map[string][]ask.Question{"botões": {qWhere()}, "lista": {qWhere(), qWhich()}} {
+		f, m := asking(t, 100, 30, qs...)
+		at := func(label string) (x, y int) {
+			for y, l := range strings.Split(ansiSeq.ReplaceAllString(m.View(), ""), "\n") {
+				if i := strings.Index(l, label); i >= 0 {
+					return lipgloss.Width(l[:i]), y
+				}
+			}
+			t.Fatalf("%s: no %q", name, label)
+			return 0, 0
+		}
+		label := map[string]string{"botões": "2  b", "lista": "2. b"}[name]
+		x, y := at(label)
+		clickAt(mm(t, m), x, y)
+		if s := mm(t, m).asks["alfa"]; s.sel != 1 || s.done[0] {
+			t.Fatalf("%s: after one click %+v", name, s)
+		}
+		// Another key in between: the next click starts over.
+		m = key(key(m, tea.KeyUp), tea.KeyDown)
+		clickAt(mm(t, m), x, y)
+		if mm(t, m).asks["alfa"].done[0] {
+			t.Fatalf("%s: answered by a single click", name)
+		}
+		sent(t, f)
+		clickAt(mm(t, m), x, y)
+		if name == "botões" {
+			sent(t, f, "alfa:Onde?\n→ b")
+		} else if s := mm(t, m).asks["alfa"]; !s.done[0] || s.at != 1 {
+			t.Fatalf("%s: %+v", name, s)
+		}
 	}
 }
