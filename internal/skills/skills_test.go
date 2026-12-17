@@ -96,7 +96,7 @@ func TestPrompt_ListsModelInvocableWithinLimitKeepingNames(t *testing.T) {
 	}
 	c = append(c, Skill{Name: "oculta", Description: "x"})
 	p := c.Prompt(PromptLimit)
-	if n := utf8.RuneCountInString(p); n > 8000 {
+	if n := utf8.RuneCountInString(p); n > PromptLimit {
 		t.Fatalf("prompt has %d characters", n)
 	}
 	for _, s := range c[:50] {

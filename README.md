@@ -793,13 +793,15 @@ Arquivos: cada turno que gastou algo (de conversa, de passo de fluxo ou da cria�
 
 Um agente usa as skills instaladas na **conta** em que roda: `skills/` e os plugins habilitados (`settings.json`) da pasta da conta. Numa conta sem `home:`, a pasta é `CLAUDE_CONFIG_DIR`, senão `~/.claude`. Contas com chave de API não têm pasta e, por isso, não têm skills. Agentes de uma conta não veem as skills de outra.
 
+**As skills do seu Claude Code entram sozinhas.** As contas da Veronica têm pasta própria, mas o agente também recebe as skills das pastas `~/.claude` e `~/.claude-*` que estão com **o mesmo login** (mesma conta e mesma organização) da conta dele. Pastas de outro login ficam de fora, e nada é copiado. Se o mesmo nome existir nas duas, vale a da conta da Veronica. Uma skill nova é sempre instalada na pasta da conta.
+
 - O agente recebe a lista das skills e carrega a que servir com a ferramenta `skill`. Não há nada a configurar no YAML.
 - Na conversa, `/<skill> pedido` pede uma skill específica. Skill de plugin é `plugin:skill`; o nome curto vale quando é único. Um comando da Veronica com o mesmo nome vence. `/<skill>` não vale em `/run` nem em passos de fluxo.
 - `/reload-skills`, na conversa, relê as skills da conta e reabre o agente, para ele receber a lista nova. Com o agente trabalhando, só o menu é atualizado.
 - Agentes com `shell` ou `write_file` são informados da pasta de skills da conta: peça “instale a skill X” e depois use `/reload-skills`. Instalar só a seu pedido é uma regra para o modelo, não um bloqueio. Uma skill instalada vale para todos os agentes da conta e, numa conta sem `home:`, também para o seu Claude Code fora da Veronica (a pasta é a mesma).
 - Uma skill não dá ferramentas novas: o agente usa só as dele. A ferramenta `skill` lê apenas arquivos da pasta da skill, mesmo sem `read_file`.
 
-Para usar skills de uma pasta que você já tem (por exemplo `~/.claude-outro`), cadastre uma conta Claude em `/providers` e troque o `home:` dela em `providers.yaml` por essa pasta.
+Para usar skills de uma pasta de outro login, ou fora desse padrão de nome, cadastre uma conta Claude em `/providers` e troque o `home:` dela em `providers.yaml` por essa pasta.
 
 Com o agente já aberto, a lista que ele recebe não muda. Se a conta não tinha nenhuma skill, a primeira instalada só vale depois que o agente for reaberto (`/reload-skills` faz isso).
 

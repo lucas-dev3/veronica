@@ -19,9 +19,9 @@ type allowKey struct{}
 // Tool loads the skills of a catalog for the model. It implements tools.Tool.
 type Tool struct {
 	Catalog Catalog
-	// Home, when set, is read again for a name the catalog lacks: a runner
-	// outlives the installation of a skill.
-	Home string
+	// Homes are read again for a name the catalog lacks: a runner outlives
+	// the installation of a skill.
+	Homes []string
 }
 
 // Name returns ToolName.
@@ -45,7 +45,7 @@ func (t Tool) Run(ctx context.Context, input json.RawMessage) (string, error) {
 	}
 	s, ok := t.Catalog.Lookup(in.Name)
 	if !ok {
-		s, ok = Discover(t.Home).Lookup(in.Name)
+		s, ok = Discover(t.Homes...).Lookup(in.Name)
 	}
 	if !ok {
 		return "", fmt.Errorf("skill desconhecida: %q", in.Name)
