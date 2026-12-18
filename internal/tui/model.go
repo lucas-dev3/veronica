@@ -418,6 +418,7 @@ type model struct {
 	// block and its rows at width chatLiveW when last counted, and
 	// chatMarkTotal the snapshot's LinesTotal then.
 	chatOff, chatNew        int
+	chatSelect              chatSel // the text marked with the mouse
 	chatLiveW, chatLastRows int
 	chatLastAbs             int64
 	chatMarkTotal           uint64
@@ -822,6 +823,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.manim = m.manim.step()
 		return m, m.armMascot()
 	case tea.MouseMsg:
+		if ok, cmd := m.chatMouse(msg); ok {
+			return m, cmd
+		}
 		return m, m.wheel(msg)
 	case clockTickMsg:
 		m.clockTicking = false

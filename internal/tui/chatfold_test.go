@@ -39,6 +39,7 @@ func teamFake(lines []orchestrator.Line) *fakeOrch {
 
 func clickAt(m *model, x, y int) {
 	m.Update(tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	m.Update(tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionRelease})
 }
 
 func chatText(m *model) string { return strings.Join(plainLines(m), "\n") }
@@ -212,5 +213,34 @@ func TestFold_GrowingRunKeepsView(t *testing.T) {
 				t.Fatalf("open %v: view moved:\nbefore %q\nafter  %q", open, before[i], after[i])
 			}
 		}
+	}
+}
+
+func TestSelect_DragMarksOnlyTheConversation(t *testing.T) {
+	asciiRenderer(t)
+	m := chatModel(t, teamFake(teamLines()), 160, 40)
+	g := m.chatGeomNow()
+	y, x0 := 0, g.textX()
+	for i, l := range plainLines(m) {
+		if strings.Contains(l, "O total é 410.") {
+			y = i
+		}
+	}
+	mouse := func(a tea.MouseAction, x int) {
+		m.Update(tea.MouseMsg{X: x, Y: y, Button: tea.MouseButtonLeft, Action: a})
+	}
+	mouse(tea.MouseActionPress, x0)
+	mouse(tea.MouseActionMotion, x0+6)
+	mouse(tea.MouseActionRelease, x0+6)
+	if got := m.selectedText(g); got != "O total" {
+		t.Fatalf("selected %q, want %q", got, "O total")
+	}
+	if !m.chatSelect.on {
+		t.Fatal("the selection is not marked")
+	}
+	// A click outside the conversation drops it.
+	m.Update(tea.MouseMsg{X: g.convW + 1, Y: y, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if m.chatSelect.on {
+		t.Fatal("the selection stayed after a click elsewhere")
 	}
 }
