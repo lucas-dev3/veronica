@@ -944,7 +944,8 @@ func (m *model) chatBody(g chatGeom) []string {
 	rows := m.chatTail(g.cw, m.chatOff+g.vh)
 	off := min(max(0, m.chatOff), max(0, len(rows)-g.vh))
 	end := len(rows) - off
-	win := append([]string(nil), rows[max(0, end-g.vh):end]...)
+	first := max(0, end-g.vh)
+	win := m.markSelection(append([]string(nil), rows[first:end]...), first, len(rows))
 	if off > 0 && m.chatNew > 0 {
 		hint := fmt.Sprintf(" ↓ %d novas ", m.chatNew) // a cell before the border
 		if hw := lipgloss.Width(hint); hw < g.cw {
