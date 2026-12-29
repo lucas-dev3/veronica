@@ -54,7 +54,12 @@
   </button>
 
   <div class={["pair", waiting && "going", done && "done"]}>
-    <span class="us" aria-hidden="true">V</span>
+    <span class="us" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round">
+        <path d="m3 15 6-6 3 3 3-3 6 6-6-3-3 3-3-3z" />
+        <path d="m4 19 5-4 3 3 3-3 5 4-5-2-3 2-3-2z" />
+      </svg>
+    </span>
     <span class="wire" aria-hidden="true"></span>
     <AppLogo id={app.id} name={app.name} size={48} />
   </div>
