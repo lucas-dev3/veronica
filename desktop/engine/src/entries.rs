@@ -68,6 +68,13 @@ pub fn entries<'a>(messages: impl IntoIterator<Item = &'a Message>) -> Vec<Value
                 out.push(object(entry("tool", input).into_iter().chain([("name", call.name.as_str().into())])));
             } else if let Some(result) = &b.tool_result {
                 let name = names.get(result.tool_use_id.as_str()).copied().unwrap_or("");
+                // When its call ended: with the time of the call, how long it took.
+                if let Some(at) = calls.get(result.tool_use_id.as_str()) {
+                    let end = when(&m.at);
+                    if !end.is_null() {
+                        out[*at]["end"] = end;
+                    }
+                }
                 if result.is_error {
                     let text = match name {
                         "" => result.content.clone(),

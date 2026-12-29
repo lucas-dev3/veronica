@@ -1,41 +1,21 @@
-<!-- What an agent did between two things it said: one quiet line that says what
-     was being done, and opens on a trail of the steps, each opening on what
-     it gave back. -->
+<!-- What an agent did between two things it said: one quiet line that counts
+     what was done, closed, and opens on the history of the steps: what ran,
+     when and for how long, each opening on what it gave back. -->
 <script lang="ts">
   import { prefs } from "../lib/prefs.svelte";
   import type { Entry } from "../lib/protocol";
-  import { toolSteps, toolsSummary, type Step } from "../lib/view";
+  import { stepTime, took, toolSteps, toolsSummary, type Step } from "../lib/view";
   import Icon from "./Icon.svelte";
 
   let { items }: { items: Entry[] } = $props();
   const steps = $derived(toolSteps(items));
   const s = $derived(toolsSummary(items));
   const has = (step: Step) => !!(step.full || step.result || step.error);
-  // A single step is already told by the line: it opens only on the whole of it.
-  const only = $derived(steps.length === 1 ? steps[0] : null);
+  // The mark of the line: a small grid of dots, some lit.
+  const dots = [0.25, 0.25, 1, 0.25, 1, 0.55, 0.55, 0.25, 1];
 </script>
 
-{#snippet output(full: string, step: Step)}
-  <div class="output">
-    {#if full}<pre>{full}</pre>{/if}
-    {#if step.error}<pre class="error">{step.error}</pre>{/if}
-    {#if step.result}<pre>{step.result}</pre>{/if}
-  </div>
-{/snippet}
-
 {#snippet chevron()}<span class="chevron"><Icon name="chevron" size={14} /></span>{/snippet}
-
-{#snippet line(opens: boolean)}
-  <span class={["node", s.failures && "failed"]}><Icon name={s.icon} size={15} /></span>
-  <span class="title">{s.title}</span>
-  <!-- Said by the agent, the steps need no listing: the count is enough. -->
-  {#if s.detail && (only || !steps.some((step) => step.note))}<span class="detail">{s.detail}</span>{/if}
-  {#if !only}
-    {#if s.failures}<span class="count">{s.failures === 1 ? "1 falha" : `${s.failures} falhas`}</span>{/if}
-    <span class="total">{steps.length} etapas</span>
-  {/if}
-  {#if opens}{@render chevron()}{/if}
-{/snippet}
 
 {#snippet told(step: Step, opens: boolean)}
   <span class={["node", step.error && "failed"]}><Icon name={step.icon} size={13} /></span>
@@ -44,39 +24,51 @@
     <span class="detail" title={step.hint}>{step.note ? [step.action, step.target].filter(Boolean).join(" · ") : step.target}</span>
   {/if}
   {#if opens}{@render chevron()}{/if}
+  {#if step.at}
+    <span class="when">
+      <time datetime={step.at} title={new Date(step.at).toLocaleString("pt-BR")}>{stepTime(step.at)}</time>
+      {#if step.end}<span class="took" title="Tempo de execução">{took(step.at, step.end)}</span>{/if}
+    </span>
+  {/if}
 {/snippet}
 
-{#if only && !has(only) && !only.hint.includes("\n")}
-  <div class="trace row" title={only.hint}>{@render line(false)}</div>
-{:else}
-  <details class="trace" open={prefs.openSteps}>
-    <summary class="row" title={s.title}>{@render line(true)}</summary>
-    {#if only}
-      {@render output(only.full || only.hint, only)}
-    {:else}
-      <ol>
-        {#each steps as step}
-          <li>
-            {#if has(step)}
-              <details>
-                <summary class="row">{@render told(step, true)}</summary>
-                {@render output(step.full, step)}
-              </details>
-            {:else}
-              <div class="row">{@render told(step, false)}</div>
-            {/if}
-          </li>
-        {/each}
-      </ol>
-    {/if}
-  </details>
-{/if}
+<details class="trace" open={prefs.openSteps}>
+  <summary class="row head" title={s.title}>
+    <svg class="mark" width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+      {#each dots as lit, i}<rect x={(i % 3) * 5} y={Math.floor(i / 3) * 5} width="4" height="4" rx="0.5" opacity={lit} />{/each}
+    </svg>
+    <span class="title">{s.title}</span>
+    {#if s.failures}<span class="count">{s.failures === 1 ? "1 falha" : `${s.failures} falhas`}</span>{/if}
+    {@render chevron()}
+  </summary>
+  <ol>
+    {#each steps as step}
+      <li>
+        {#if has(step)}
+          <details>
+            <summary class="row">{@render told(step, true)}</summary>
+            <div class="output">
+              {#if step.full}<pre>{step.full}</pre>{/if}
+              {#if step.error}<pre class="error">{step.error}</pre>{/if}
+              {#if step.result}<pre>{step.result}</pre>{/if}
+            </div>
+          </details>
+        {:else}
+          <div class="row">{@render told(step, false)}</div>
+        {/if}
+      </li>
+    {/each}
+  </ol>
+</details>
 
 <style>
   /* No box: the line sits in the conversation, lighter than what is said. The
      negative margin keeps its icon on the edge of the text. */
   .trace { align-self: flex-start; max-width: calc(100% + 6px); margin-left: -6px; font-size: 13px; }
   details.trace[open] { align-self: stretch; }
+  .head { gap: 10px; color: var(--muted); font-size: 14px; }
+  .head .title { font-weight: 450; }
+  .mark { flex: none; margin: 0 1px; }
   .row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; padding: 0 8px 0 6px; border-radius: 8px; list-style: none; }
   summary { width: fit-content; max-width: 100%; cursor: pointer; transition: background-color 120ms; }
   summary::-webkit-details-marker { display: none; }
@@ -87,9 +79,11 @@
   .title, .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .title { flex: 0 1 auto; min-width: 0; font-weight: 550; }
   .detail { flex: 0 9999 auto; min-width: 0; color: var(--muted); }
-  .count, .total { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
-  .total { padding: 0 7px; border-radius: 9px; background: var(--raised); color: var(--muted); line-height: 18px; }
-  summary:hover .total { background: var(--active); }
+  .count, .when { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+  /* When it ran and for how long, in a column at the end of the trail. */
+  li summary { width: auto; }
+  .when { display: flex; gap: 10px; margin-left: auto; padding-left: 8px; color: var(--muted); }
+  .took { min-width: 4.5em; text-align: right; }
   .chevron { display: grid; flex: none; color: var(--muted); transform: rotate(-90deg); transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1); }
   details[open] > summary .chevron { transform: none; }
 

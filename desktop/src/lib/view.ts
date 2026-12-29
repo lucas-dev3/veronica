@@ -156,8 +156,8 @@ const verb = (icon: IconName, done: string, todo: string, doing: string, one: st
 
 const verbs: Record<string, Verb> = {
   read_file: verb("file", "Leu", "ler", "Lendo", "arquivo"),
-  write_file: verb("save", "Escreveu", "escrever", "Escrevendo", "arquivo"),
-  edit_file: verb("edit", "Editou", "editar", "Editando", "arquivo"),
+  write_file: verb("save", "Mudou", "escrever", "Escrevendo", "arquivo"),
+  edit_file: verb("edit", "Mudou", "editar", "Editando", "arquivo"),
   delete_file: verb("trash", "Apagou", "apagar", "Apagando", "arquivo"),
   attach_file: verb("clip", "Anexou", "anexar", "Anexando", "arquivo"),
   get_attachment: verb("clip", "Pegou", "pegar", "Pegando", "anexo"),
@@ -250,6 +250,9 @@ export interface Step {
   hint: string;
   result: string;
   error: string;
+  /** When it ran, and when it ended if that is known. */
+  at?: string;
+  end?: string;
 }
 
 const short = (t: string) => (/\s/.test(t) ? t.replace(/\s+/g, " ").trim() : (t.replace(/\/+$/, "").split("/").pop() || t));
@@ -272,7 +275,7 @@ function step(call: Entry): Step & { name: string } {
   const at = /^(?:edited|wrote) .*\(line (\d+)\)$/.exec(call.result ?? "");
   const result = at ? `A partir da linha ${at[1]}` : (call.result ?? "");
   const note = explained.includes(name) && typeof input?.description === "string" ? input.description.trim() : "";
-  return { name, note, icon: v.icon, action, target: line, full, hint: target, result, error: "" };
+  return { name, note, icon: v.icon, action, target: line, full, hint: target, result, error: "", at: call.at, end: call.end };
 }
 
 /** What a running tool is doing, in words; `given` is its input, as JSON. */
@@ -323,32 +326,18 @@ export function toolSteps(items: Entry[]): Step[] {
       s.error = error;
       s.action = app ? failed : verbs[name] ? `Não conseguiu ${v.todo}${s.target ? "" : ` ${v.one}`}` : `Falha em ${name.replace(/_/g, " ")}`;
     } else {
-      out.push({ name, note: "", icon: v.icon, action: failed, target: "", full: "", hint: "", result: "", error });
+      out.push({ name, note: "", icon: v.icon, action: failed, target: "", full: "", hint: "", result: "", error, at: e.at });
     }
   }
   return out.map(({ name: _, ...s }) => s);
 }
 
-/** A run of tools on two lines: what was being done, and what was done. */
-export function toolsSummary(items: Entry[]): { icon: IconName; title: string; detail: string; failures: number } {
-  const steps = toolSteps(items);
-  const { icon, label, detail, failures } = summed(items, steps);
-  const notes = [...new Set(steps.map((s) => s.note).filter(Boolean))].join(" · ");
-  // A failure is never hidden behind what was meant to be done.
-  const failed = steps.length === 1 && failures > 0;
-  if (!notes) return { icon, title: label, detail, failures };
-  return { icon, title: notes, detail: [failed || steps.length > 1 ? label : steps[0].action, detail].filter(Boolean).join(" · "), failures };
-}
-
-function summed(items: Entry[], steps: Step[]) {
+/** A run of tools on one line: how many of each thing was done. */
+export function toolsSummary(items: Entry[]): { title: string; failures: number } {
   const calls = items.filter((e) => e.kind === "tool");
   const failures = items.length - calls.length;
-  if (calls.length <= 1 && steps.length === 1) {
-    const s = steps[0];
-    return { icon: s.icon, label: s.action, detail: s.target || s.error, failures };
-  }
-  if (calls.length === 0) return { icon: steps[0].icon, label: `${failures} falhas`, detail: steps[0].error, failures };
-  // "Leu 2 arquivos e rodou 1 comando"; with more kinds than that, only how many.
+  // A failure with no call to it says itself what it was.
+  if (!calls.length) return { title: failures === 1 ? toolSteps(items)[0].action : `${failures} falhas`, failures };
   const kinds = new Map<string, { v: Verb; n: number }>();
   for (const c of calls) {
     const v = verbOf(c.name ?? "");
@@ -356,9 +345,7 @@ function summed(items: Entry[], steps: Step[]) {
     kinds.set(key, { v, n: (kinds.get(key)?.n ?? 0) + 1 });
   }
   const said = [...kinds.values()].map(({ v, n }) => (v.icon === "plug" ? `${v.done} ${v.one}` : `${v.done} ${n} ${n > 1 ? v.many : v.one}`));
-  const label = said.length === 1 ? said[0] : said.length === 2 ? `${said[0]} e ${said[1][0].toLowerCase()}${said[1].slice(1)}` : `${calls.length} ações`;
-  const icon = new Set(steps.map((s) => s.icon)).size === 1 ? steps[0].icon : "rows";
-  return { icon, label, detail: steps.map((s) => s.target).filter(Boolean).join(", "), failures };
+  return { title: said.map((t, i) => (i ? t[0].toLowerCase() + t.slice(1) : t)).join(", "), failures };
 }
 
 /** The answers as the engine takes them, or null while one is missing. */
@@ -396,6 +383,16 @@ export function elapsed(since: string, now: number): string {
   if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
   return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
 }
+
+/** The time of day of a step, with the day when it was not today. */
+export function stepTime(at: string, now = new Date()): string {
+  const d = new Date(at);
+  const time = d.toLocaleTimeString("pt-BR");
+  return d.toDateString() === now.toDateString() ? time : `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${time}`;
+}
+
+/** How long a step took. */
+export const took = (at: string, end: string) => (Date.parse(end) - Date.parse(at) < 1000 ? "<1 s" : elapsed(at, Date.parse(end)));
 
 /** Where the empty conversation can send the user. */
 export type Visit = "apps" | "skills" | "boards" | "new";

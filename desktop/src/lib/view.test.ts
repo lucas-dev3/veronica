@@ -108,17 +108,17 @@ describe("view", () => {
   const shell = (command: string): Entry => ({ kind: "tool", name: "shell", text: JSON.stringify({ command }) });
 
   it("says what the tools did", () => {
-    expect(toolsSummary([read("a/x.csv")])).toEqual({ icon: "file", title: "Leu", detail: "x.csv", failures: 0 });
-    expect(toolsSummary([read("a/x.csv"), read("y.md")])).toEqual({ icon: "file", title: "Leu 2 arquivos", detail: "x.csv, y.md", failures: 0 });
-    expect(toolsSummary([read("x"), shell("ls -la")]).title).toBe("Leu 1 arquivo e rodou 1 comando");
-    expect(toolsSummary([read("x"), shell("ls"), { kind: "tool", name: "remember", text: "{}" }]).title).toBe("3 ações");
+    expect(toolsSummary([read("a/x.csv")])).toEqual({ title: "Leu 1 arquivo", failures: 0 });
+    expect(toolsSummary([read("a/x.csv"), read("y.md")]).title).toBe("Leu 2 arquivos");
+    const edit = (name: string, path: string): Entry => ({ kind: "tool", name, text: JSON.stringify({ path }) });
+    expect(toolsSummary([shell("ls"), edit("edit_file", "a"), shell("pwd"), edit("write_file", "b")]).title).toBe("Rodou 2 comandos, mudou 2 arquivos");
   });
 
   it("gives a failure to its call only when it is clear whose it is", () => {
     const failed: Entry = { kind: "toolError", text: "read_file: read_file: não existe" };
     expect(toolSteps([read("a/x.csv"), failed])).toMatchObject([{ action: "Não conseguiu ler", target: "x.csv", error: "não existe" }]);
     expect(toolSteps([read("x"), read("y"), failed]).map((s) => [s.action, s.error])).toEqual([["Leu", ""], ["Leu", ""], ["Não conseguiu ler arquivo", "não existe"]]);
-    expect(toolsSummary([{ kind: "toolError", text: "shell: saiu 1" }])).toEqual({ icon: "code", title: "Não conseguiu rodar comando", detail: "saiu 1", failures: 1 });
+    expect(toolsSummary([{ kind: "toolError", text: "shell: saiu 1" }])).toEqual({ title: "Não conseguiu rodar comando", failures: 1 });
   });
 
   it("never shows the raw name or input of a tool on the line", () => {
@@ -156,11 +156,9 @@ describe("view", () => {
   it("names a card being built, and one that was refused", () => {
     const call: Entry = { kind: "tool", name: "show_ui", text: '{"title":"Planos","blocks":[]}' };
     expect(toolRunning("show_ui")).toBe("Montando interface…");
-    expect(toolsSummary([call])).toEqual({ icon: "blocks", title: "Montou", detail: "Planos", failures: 0 });
-    expect(toolsSummary([call, { kind: "toolError", text: "show_ui: show_ui: a interface está vazia" }])).toEqual({
-      icon: "blocks", title: "Não conseguiu montar", detail: "Planos", failures: 1,
-    });
-    expect(toolsSummary([{ kind: "tool", name: "show_ui", text: '{"blocks":[]}' }]).title).toBe("Montou interface");
+    expect(toolsSummary([call])).toEqual({ title: "Montou 1 interface", failures: 0 });
+    expect(toolsSummary([call, { kind: "toolError", text: "show_ui: show_ui: a interface está vazia" }])).toEqual({ title: "Montou 1 interface", failures: 1 });
+    expect(toolsSummary([{ kind: "tool", name: "show_ui", text: '{"blocks":[]}' }]).title).toBe("Montou 1 interface");
   });
 
   it("keeps a card as an entry of its own, between runs of tools", () => {
@@ -173,21 +171,19 @@ describe("view", () => {
     expect(toolSteps([shell("cargo test\ncargo build")])).toMatchObject([{ target: "cargo test cargo build", full: "cargo test\ncargo build" }]);
   });
 
-  it("leads with what the agent said it was doing", () => {
+  it("keeps what the agent said it was doing for the step, not for the line", () => {
     const told: Entry = { kind: "tool", name: "shell", text: JSON.stringify({ command: "ls", description: "Vendo o que há na pasta" }) };
-    expect(toolsSummary([told])).toEqual({ icon: "code", title: "Vendo o que há na pasta", detail: "Rodou · ls", failures: 0 });
-    expect(toolsSummary([told, read("y.md")])).toMatchObject({ title: "Vendo o que há na pasta", detail: "Rodou 1 comando e leu 1 arquivo · ls, y.md" });
-    expect(toolsSummary([told, { kind: "toolError", text: "shell: saiu 1" }]).detail).toBe("Não conseguiu rodar · ls");
+    expect(toolSteps([told])).toMatchObject([{ note: "Vendo o que há na pasta", action: "Rodou", target: "ls" }]);
+    expect(toolsSummary([told]).title).toBe("Rodou 1 comando");
     // What another tool writes is not what is said of it.
     expect(toolSteps([{ kind: "tool", name: "create_card", text: '{"title":"a","description":"texto do cartão"}' }])[0].note).toBe("");
   });
 
   it("tells a skill by its name", () => {
     const skill = (input: object): Entry => ({ kind: "tool", name: "read_skill", text: JSON.stringify(input) });
-    expect(toolsSummary([skill({ name: "resumo" })]).detail).toBe("resumo");
-    expect(toolsSummary([skill({ name: "resumo" }), skill({ name: "agenda", file: "ref/nota.txt" })])).toEqual({ icon: "book", title: "Leu 2 skills", detail: "resumo, agenda (ref/nota.txt)", failures: 0 });
+    expect(toolSteps([skill({ name: "resumo" }), skill({ name: "agenda", file: "ref/nota.txt" })]).map((x) => x.target)).toEqual(["resumo", "agenda (ref/nota.txt)"]);
     const asked: Entry = { kind: "tool", name: "install_skill", text: '{"source":"https://github.com/dono/repo"}' };
-    expect(toolsSummary([asked])).toMatchObject({ title: "Pediu a instalação de", detail: "repo" });
+    expect(toolSteps([asked])).toMatchObject([{ action: "Pediu a instalação de", target: "repo" }]);
   });
 
   it("shortens a time", () => {

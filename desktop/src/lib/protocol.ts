@@ -119,6 +119,8 @@ export interface Entry {
   replyTo?: string;
   failed?: boolean;
   at?: string;
+  /** Kind "tool": when its result came back. */
+  end?: string;
   /** What a message of the user went with. */
   files?: SentFile[];
 }
