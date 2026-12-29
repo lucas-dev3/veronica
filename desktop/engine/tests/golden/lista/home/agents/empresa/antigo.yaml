@@ -1,0 +1,1 @@
+{"name": "antigo", "description": "", "instructions": "trabalhe", "model": "sonnet", "tools": ["read_file"], "workdir": "/tmp", "backend": "claude-code", "provider": ""}

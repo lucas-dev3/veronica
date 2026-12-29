@@ -1,0 +1,1 @@
+{"name": "analista", "description": "", "instructions": "trabalhe", "model": "claude-sonnet-5-5", "tools": ["read_file"], "workdir": "/tmp", "backend": "claude-code", "provider": "pessoal"}

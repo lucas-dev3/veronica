@@ -1,0 +1,5 @@
+{"id": 1, "method": "channel.open", "params": {"name": "vendas"}}
+{"id": 2, "method": "thread.open", "params": {"id": "0123456789abcdef"}}
+{"id": 3, "method": "thread.close", "params": {}}
+{"id": 4, "method": "thread.open", "params": {"id": "ffffffffffffffff"}}
+{"id": 5, "method": "channel.open", "params": {"name": "nada"}}

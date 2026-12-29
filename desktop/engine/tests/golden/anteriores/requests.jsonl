@@ -1,0 +1,4 @@
+{"id": 1, "method": "archive.list", "params": {"path": "redator"}}
+{"id": 2, "method": "archive.read", "params": {"path": "redator", "id": "2026-12-20T09:00:00-03:00"}}
+{"id": 3, "method": "archive.read", "params": {"path": "redator", "id": "2020-01-01T00:00:00Z"}}
+{"id": 4, "method": "archive.list", "params": {"path": "veronica"}}

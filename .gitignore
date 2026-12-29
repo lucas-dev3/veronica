@@ -1,0 +1,6 @@
+/bin
+*.jsonl
+!desktop/engine/tests/golden/**/*.jsonl
+.superpowers/
+docs/superpowers/
+.specs/

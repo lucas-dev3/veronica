@@ -1,0 +1,1 @@
+{"name": "redator", "description": "escreve relatórios à diretoria", "instructions": "trabalhe", "model": "claude-sonnet-5-5", "tools": ["read_file"], "workdir": "/tmp", "backend": "api", "provider": "api-teste", "responsabilidade": "Redação", "avatar": "robo", "avatar_cor": "#ff8800"}

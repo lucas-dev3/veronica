@@ -1,0 +1,50 @@
+"""Writes what goes beside the installers of a release: latest.json, which the
+app reads to know of a new version, and SHA256SUMS, which install.sh checks.
+
+    app_release.py <folder> <version> <address of the release's files>
+"""
+
+import hashlib
+import json
+import pathlib
+import re
+import sys
+from datetime import datetime, timezone
+
+# What the app of each platform downloads to update itself.
+UPDATES = {
+    "windows-x86_64": "Veronica-windows-x64-setup.exe",
+    "linux-x86_64": "Veronica-linux-x86_64.AppImage",
+    # One package for both processors of the Mac.
+    "darwin-x86_64": "Veronica-macos.app.tar.gz",
+    "darwin-aarch64": "Veronica-macos.app.tar.gz",
+}
+
+
+def main(folder, version, base):
+    if not re.fullmatch(r"\d{1,6}\.\d{1,6}\.\d{1,6}", version):
+        sys.exit(f"versão inválida: {version}")
+    folder = pathlib.Path(folder)
+    platforms = {}
+    for platform, name in UPDATES.items():
+        signature = folder / (name + ".sig")
+        if not (folder / name).is_file() or not signature.is_file():
+            sys.exit(f"falta {name} ou a assinatura")
+        platforms[platform] = {"url": f"{base}/{name}", "signature": signature.read_text().strip()}
+    sums = "".join(
+        f"{hashlib.sha256(file.read_bytes()).hexdigest()}  {file.name}\n"
+        for file in sorted(folder.iterdir())
+        if file.name.startswith("Veronica-") and file.suffix != ".sig"
+    )
+    (folder / "SHA256SUMS").write_text(sums)
+    latest = {
+        "version": version,
+        "notes": f"Veronica {version}",
+        "pub_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "platforms": platforms,
+    }
+    (folder / "latest.json").write_text(json.dumps(latest, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

@@ -1,0 +1,164 @@
+{
+  "agents": [
+    {
+      "account": "Teste",
+      "description": "escreve textos",
+      "last": "bom dia!",
+      "model": "modelo-padrao",
+      "name": "redator",
+      "path": "redator",
+      "state": "terminou",
+      "task": "oi"
+    }
+  ],
+  "lines": {
+    "0": {
+      "index": 0,
+      "kind": "user",
+      "text": "oi"
+    },
+    "1": {
+      "index": 1,
+      "kind": "text",
+      "text": "bom dia!"
+    },
+    "2": {
+      "index": 2,
+      "kind": "info",
+      "text": "agente atualizado em \u003cdata\u003e por você: descrição"
+    }
+  },
+  "requests": [
+    {
+      "id": 1,
+      "method": "agent.create",
+      "params": {
+        "agent": {
+          "name": "redator",
+          "instructions": "escreva",
+          "provider": "teste",
+          "backend": "api",
+          "model": "modelo-padrao"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "method": "agent.create",
+      "params": {
+        "agent": {
+          "name": "Nome Ruim",
+          "instructions": ""
+        }
+      }
+    },
+    {
+      "id": 3,
+      "method": "open",
+      "params": {
+        "path": "redator"
+      }
+    },
+    {
+      "id": 4,
+      "method": "send",
+      "params": {
+        "path": "redator",
+        "text": "oi"
+      }
+    },
+    {
+      "id": 5,
+      "method": "form"
+    },
+    {
+      "id": 6,
+      "method": "agent.update",
+      "params": {
+        "path": "redator",
+        "agent": {
+          "description": "escreve textos"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "method": "agent.get",
+      "params": {
+        "path": "redator"
+      }
+    }
+  ],
+  "responses": {
+    "1": {
+      "id": 1,
+      "type": "response"
+    },
+    "2": {
+      "error": {
+        "fields": [
+          {
+            "field": "name",
+            "message": "nome de agente inválido: \"Nome Ruim\" (use letras minúsculas, números e hífen, até 40 caracteres; espaço/nome para criar dentro de um espaço)"
+          },
+          {
+            "field": "instructions",
+            "message": "informe as instruções do agente"
+          }
+        ],
+        "message": "nome de agente inválido: \"Nome Ruim\" (use letras minúsculas, números e hífen, até 40 caracteres; espaço/nome para criar dentro de um espaço)\ninforme as instruções do agente"
+      },
+      "id": 2,
+      "type": "response"
+    },
+    "3": {
+      "id": 3,
+      "type": "response"
+    },
+    "4": {
+      "id": 4,
+      "type": "response"
+    },
+    "5": {
+      "id": 5,
+      "result": {
+        "efforts": "…",
+        "models": "…",
+        "tools": "…"
+      },
+      "type": "response"
+    },
+    "6": {
+      "id": 6,
+      "result": {
+        "path": "redator"
+      },
+      "type": "response"
+    },
+    "7": {
+      "id": 7,
+      "result": {
+        "apagaAgentesSemUsuario": false,
+        "avatar": "",
+        "avatarCor": "",
+        "backend": "api",
+        "confereTermino": null,
+        "description": "escreve textos",
+        "effort": "",
+        "falaComAgentes": null,
+        "gerenciaAgentes": false,
+        "gerenciaSemUsuario": false,
+        "instructions": "escreva",
+        "maxChamadas": 0,
+        "mcp": null,
+        "model": "modelo-padrao",
+        "name": "redator",
+        "provider": "teste",
+        "responsabilidade": "",
+        "space": "",
+        "tools": []
+      },
+      "type": "response"
+    }
+  }
+}

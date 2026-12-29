@@ -1,0 +1,5 @@
+{"id": 1, "method": "open", "params": {"path": "redator"}}
+{"id": 2, "method": "close", "params": {}}
+{"id": 3, "method": "open", "params": {"path": "redator"}}
+{"id": 4, "method": "release", "params": {}}
+{"id": 5, "method": "open", "params": {"path": "nada"}}

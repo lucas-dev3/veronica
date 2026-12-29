@@ -1,0 +1,51 @@
+import type { Entry, Mark, Quote } from "./protocol";
+
+// The messages have no id: a thread finds its own by what it says. The start
+// is enough, as the live text and the saved one may differ at the end.
+const key = (kind: string, text = "") => `${kind} ${text.trim().slice(0, 200)}`;
+
+/** Which entry of the conversation (null: not a message) each thread hangs from. */
+export function anchor<T extends { root: Quote }>(entries: (Entry | null)[], threads: T[]): Map<number, T> {
+  const out = new Map<number, T>();
+  for (const t of threads) {
+    const wanted = key(t.root.kind, t.root.text);
+    const when = Date.parse(t.root.at ?? "");
+    let best = -1;
+    let off = Infinity;
+    entries.forEach((e, i) => {
+      if (!e || out.has(i) || key(e.kind, e.text) !== wanted) return;
+      const d = Math.abs(Date.parse(e.at ?? "") - when);
+      // Without times, the last one said.
+      if (Number.isNaN(d) ? off === Infinity : d <= off) {
+        best = i;
+        if (!Number.isNaN(d)) off = d;
+      }
+    });
+    if (best >= 0) out.set(best, t);
+  }
+  return out;
+}
+
+const quotable = (e: Entry | null | undefined): e is Entry & { kind: "user" | "text" } => !!e && (e.kind === "user" || e.kind === "text") && !!e.text?.trim();
+
+export const quote = (e: Entry | null | undefined): Quote | null => (quotable(e) ? { kind: e.kind, text: e.text!, at: e.at } : null);
+
+/** What was said before the entry at, for the agent to know what it is about. */
+export function before(entries: (Entry | null)[], at: number): Quote[] {
+  return entries
+    .slice(0, at)
+    .filter(quotable)
+    .slice(-12)
+    .map((e) => ({ kind: e.kind, text: e.text! }));
+}
+
+export const replies = (n: number) => `${n} ${n === 1 ? "resposta" : "respostas"}`;
+
+/** The conversation as the marks leave it, for what is quoted: the removed are out, the edited say the new text. */
+export function marked(entries: (Entry | null)[], marks: Map<number, Mark>): (Entry | null)[] {
+  return entries.map((e, i) => {
+    const m = marks.get(i);
+    if (!e || !m) return e;
+    return m.removedAt ? null : m.edited ? { ...e, text: m.edited } : e;
+  });
+}

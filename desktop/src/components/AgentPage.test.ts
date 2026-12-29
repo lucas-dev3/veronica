@@ -1,0 +1,119 @@
+// @vitest-environment happy-dom
+// The page of an agent against an engine that answers from here.
+import { flushSync, mount, unmount } from "svelte";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Client } from "../lib/client";
+import AgentPage from "./AgentPage.svelte";
+
+const calls: [string, any][] = [];
+const client = {
+  call: async (method: string, params: any) => {
+    calls.push([method, params]);
+    if (method === "form") return { models: [{ provider: "c", backend: "claude-code", model: "m1", label: "Conta · m1" }], tools: ["shell"], efforts: ["low"] };
+    if (method === "agent.get") return { name: "ana", space: "", instructions: "faça", mcp: ["linear"], tools: null };
+    if (method === "app.list")
+      return [
+        { id: "linear", name: "Linear", state: "connected", reason: "" },
+        { id: "linear_2", name: "Linear", of: "linear", account: "Pessoal", state: "connected", reason: "" },
+        { id: "notion", name: "Notion", state: "disconnected", reason: "" },
+      ];
+    if (method === "agent.kept") return { text: "## Memória" };
+    if (method === "skill.list") return { skills: [{ name: "resumo", description: "resume", problem: "" }] };
+    return {};
+  },
+} as unknown as Client;
+
+let shown: ReturnType<typeof mount> | undefined;
+afterEach(async () => {
+  if (shown) await unmount(shown);
+  document.body.innerHTML = "";
+  calls.length = 0;
+});
+
+const settle = async () => {
+  for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
+  flushSync();
+};
+const open = async (path: string | null) => {
+  const props = { client, path, spaces: [], tasks: [], agents: [{ path: "time/lia", name: "lia", state: "ocioso", responsabilidade: "Revisa" }], cancel: () => {}, done: () => {}, openApps: () => {} };
+  shown = mount(AgentPage, { target: document.body, props });
+  await settle();
+};
+const press = async (label: string) => {
+  const all = Array.from(document.querySelectorAll<HTMLButtonElement>("button"));
+  all.find((b) => (b.getAttribute("aria-label") ?? b.textContent!.trim()) === label)!.click();
+  await settle();
+};
+const type = async (label: string, value: string) => {
+  const box = document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+  box.value = value;
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  box.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle();
+};
+const sent = (method: string) => calls.filter((c) => c[0] === method).map((c) => c[1]);
+
+describe("the page of an agent", () => {
+  it("adds another account of an app and saves only the apps", async () => {
+    await open("ana");
+    await press("Adicionar app");
+    // What is not connected is not offered.
+    expect(document.body.textContent).not.toContain("Notion");
+    await press("Adicionar Linear · Pessoal");
+    expect(sent("agent.update")).toEqual([{ path: "ana", agent: { mcp: ["linear", "linear_2"] } }]);
+  });
+
+  it("removes an app", async () => {
+    await open("ana");
+    await press("Remover Linear");
+    expect(sent("agent.update")).toEqual([{ path: "ana", agent: { mcp: [] } }]);
+  });
+
+  it("saves the instructions only once they change, after a look at them", async () => {
+    await open("ana");
+    await press("Editar");
+    const save = () => Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent!.trim() === "Salvar")!;
+    expect(save().disabled).toBe(true);
+    await press("Mostrar");
+    expect(document.querySelector(".kept h2")!.textContent).toBe("Memória");
+    await type("Instruções", "# Regras");
+    expect(document.body.textContent).toContain("8 caracteres");
+    await press("Pré-visualizar");
+    expect(document.querySelector(".preview h1")!.textContent).toBe("Regras");
+    await press("Salvar");
+    expect(sent("agent.update")).toEqual([{ path: "ana", agent: { instructions: "# Regras" } }]);
+  });
+
+  it("mentions an agent and a skill in the instructions", async () => {
+    await open(null);
+    const box = () => document.querySelector<HTMLTextAreaElement>('[aria-label="Instruções"]')!;
+    const typing = async (value: string) => {
+      box().focus();
+      box().value = value;
+      box().setSelectionRange(value.length, value.length);
+      box().dispatchEvent(new Event("input", { bubbles: true }));
+      await settle();
+    };
+    const enter = async () => {
+      box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      await settle();
+    };
+    await typing("peça ao @li");
+    await enter();
+    expect(box().value).toBe("peça ao @time/lia ");
+    await typing(`${box().value}com /res`);
+    await enter();
+    expect(box().value).toBe("peça ao @time/lia com /resumo ");
+  });
+
+  it("keeps a new agent here until it is created", async () => {
+    await open(null);
+    await type("Nome", "bia");
+    await type("Instruções", "ajude");
+    await press("Adicionar app");
+    await press("Adicionar Linear");
+    expect(sent("agent.update")).toEqual([]);
+    await press("Criar agente");
+    expect(sent("agent.create")[0].agent).toMatchObject({ name: "bia", instructions: "ajude", mcp: ["linear"], model: "m1", provider: "c" });
+  });
+});

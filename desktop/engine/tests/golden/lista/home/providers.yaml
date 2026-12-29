@@ -1,0 +1,9 @@
+accounts:
+    - id: api-teste
+      kind: api
+      label: Teste API
+      default: true
+    - id: pessoal
+      kind: claude-code
+      label: Claude Pessoal
+      home: /nao/existe

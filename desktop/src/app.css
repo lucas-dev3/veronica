@@ -1,0 +1,119 @@
+:root {
+  --chat: 1100px;
+  --frame: light-dark(#e9e9ec, #050506);
+  --canvas: light-dark(#ffffff, #0c0c0d);
+  --raised: light-dark(#f4f4f6, #171719);
+  --active: light-dark(#e6e6ea, #222225);
+  /* The panel of a section, beside what it opens; and the hover over the frame. */
+  --panel: light-dark(#f8f8f9, #101012);
+  --on-frame: light-dark(#dcdce1, #1c1c1f);
+  --line: light-dark(#00000017, #ffffff14);
+  /* The outline of the window of the conversation and of its tab. */
+  --edge: light-dark(#0000001f, #ffffff17);
+  --text: light-dark(#1b1b1f, #ececee);
+  --muted: light-dark(#62646b, #8e9096);
+  --accent: light-dark(#0b7285, #5fd0e0);
+  --on-accent: light-dark(#ffffff, #06252b);
+  --warn: light-dark(#925200, #ffb04d);
+  --ok: light-dark(#147a43, #4ad48a);
+  --danger: light-dark(#c0232b, #ff7a81);
+  color-scheme: dark;
+}
+/* The theme chosen: every color above and in the components is a pair. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="system"] { color-scheme: light dark; }
+/* The change of theme (transport.ts). */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 320ms; animation-timing-function: ease-in-out; }
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--active) transparent; }
+html, body, #app { height: 100%; margin: 0; }
+body {
+  background: var(--frame);
+  color: var(--text);
+  font: 14px/1.5 "Inter Variable", system-ui, sans-serif;
+  overflow: hidden;
+}
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: 0.45; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a { color: var(--accent); }
+.pill { min-height: 32px; padding: 0 14px; border: 1px solid var(--line); border-radius: 16px; background: none; }
+.pill:hover:not(:disabled) { background: var(--raised); }
+.primary { min-height: 36px; padding: 0 20px; border: 0; border-radius: 18px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.field { width: 100%; min-height: 40px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); padding: 8px 14px; }
+.muted { color: var(--muted); }
+.spacer { flex: 1; }
+/* The head of a conversation and its views. */
+.chat-head { display: flex; align-items: center; gap: 12px; height: 58px; flex: none; padding: 0 14px 0 24px; border-bottom: 1px solid var(--line); }
+.chat-head > b { font-size: 16px; font-weight: 650; white-space: nowrap; }
+.chat-head .act { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 9px; background: none; color: var(--muted); }
+.chat-head .act:hover { background: var(--active); color: var(--text); }
+.chat-head .act[aria-pressed="true"] { background: var(--active); color: var(--text); }
+/* The row under the head: the views, and beside them the head of a thread, on one line. */
+:root { --subhead: 44px; }
+.views { display: flex; gap: 6px; height: var(--subhead); flex: none; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.views button { display: flex; align-items: center; gap: 7px; height: var(--subhead); padding: 0 8px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--muted); font-weight: 600; }
+.views button:hover { color: var(--text); }
+.views button[aria-selected="true"] { border-bottom-color: var(--text); color: var(--text); }
+/* The box one writes in: a card, the text over its actions. */
+.composer { position: relative; flex: none; width: calc(100% - 24px); max-width: var(--chat); margin: 0 auto 12px; padding: 4px 8px 8px; border: 1px solid var(--line); border-radius: 16px; background: var(--raised); text-align: left; }
+.composer:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+/* The box over a strip of its own: what answers above, where and how below. */
+.composer.docked { padding: 0; border-radius: 18px; background: color-mix(in srgb, var(--raised) 55%, var(--canvas)); }
+.composer.docked:focus-within { border-color: var(--line); }
+.composer.docked .box { margin: -1px; padding: 6px 8px 10px; border: 1px solid var(--edge); border-radius: 18px; background: var(--raised); }
+.composer.docked:focus-within .box { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.composer textarea { display: block; width: 100%; border: 0; background: none; resize: none; padding: 10px 8px; outline: none; caret-color: var(--accent); }
+.composer .bar { display: flex; align-items: center; gap: 14px; min-height: 34px; padding-left: 8px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.composer .bar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.composer .access::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--ok); }
+.composer .model { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.composer .clip { flex: none; display: grid; place-items: center; padding: 4px; border: 0; background: none; color: var(--muted); }
+.composer .round { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--text); color: var(--frame); }
+.composer.docked .round { width: 36px; height: 36px; border-radius: 11px; background: var(--accent); }
+/* In the empty conversation the box is larger, its choices and its send in pills. */
+.composer.roomy { max-width: 720px; }
+.composer.docked.roomy, .composer.docked.roomy .box { border-radius: 24px; }
+.composer.roomy textarea { padding: 14px 12px; font-size: 15px; }
+.composer.roomy .bar .chip { border: 1px solid var(--line); border-radius: 17px; }
+.composer.docked.roomy .round { display: flex; align-items: center; justify-content: center; gap: 7px; width: auto; padding: 0 18px; border-radius: 18px; background: var(--text); font-weight: 600; }
+.caveat { flex: none; margin: -4px 0 12px; padding: 0 12px; font-size: 12px; text-align: center; }
+[role="switch"] { appearance: none; position: relative; flex: none; width: 40px; height: 22px; margin: 0; border-radius: 11px; background: var(--active); cursor: pointer; transition: background-color 120ms; }
+[role="switch"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 8px; background: var(--text); transition: transform 120ms; }
+[role="switch"]:checked { background: var(--accent); }
+[role="switch"]:checked::after { transform: translateX(18px); background: var(--on-accent); }
+[role="switch"]:disabled { opacity: 0.45; cursor: default; }
+.error { color: var(--danger); }
+
+/* Motion: short, and only to show what changed. */
+button, .field, .composer { transition: background-color 120ms, border-color 120ms, color 120ms, opacity 120ms, transform 120ms; }
+button:active:not(:disabled) { transform: scale(0.97); }
+/* Another conversation or the form coming in. */
+main > * { animation: fade 160ms ease-out; }
+/* A new entry of the conversation. Entries are keyed by position, so what is
+   already there does not move again. */
+main .column > * { animation: rise 180ms ease-out; }
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+/* A modal comes forward over the dimming screen and goes back the same way,
+   quicker: who closes it is already looking elsewhere. */
+dialog[open] { animation: dialog-in 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+dialog[open]::backdrop { animation: fade 220ms ease-out; }
+dialog[open].closing { animation: dialog-out 140ms ease-in forwards; }
+dialog[open].closing::backdrop { animation: dialog-dim-out 140ms ease-in forwards; }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
+@keyframes dialog-out { to { opacity: 0; transform: translateY(6px) scale(0.97); } }
+@keyframes dialog-dim-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, dialog[open]::backdrop, dialog[open].closing::backdrop { animation: none !important; transition: none !important; }
+}
+
+/* The colors of code, in files and diffs. */
+.hljs-comment, .hljs-quote { color: var(--code-comment, light-dark(#4f7a3a, #6a9955)); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-name { color: var(--code-keyword, light-dark(#0b47c4, #569cd6)); }
+.hljs-string, .hljs-regexp, .hljs-addition { color: var(--code-string, light-dark(#a31515, #ce9178)); }
+.hljs-number, .hljs-symbol, .hljs-bullet { color: var(--code-number, light-dark(#0f7b55, #b5cea8)); }
+.hljs-title, .hljs-section { color: var(--code-title, light-dark(#795e26, #dcdcaa)); }
+.hljs-type, .hljs-built_in, .hljs-title.class_ { color: var(--code-type, light-dark(#1d6f87, #4ec9b0)); }
+.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-property, .hljs-params { color: var(--code-attr, light-dark(#0a5c8f, #9cdcfe)); }
+.hljs-meta, .hljs-selector-class, .hljs-selector-id { color: var(--code-meta, light-dark(#8a2da5, #c586c0)); }

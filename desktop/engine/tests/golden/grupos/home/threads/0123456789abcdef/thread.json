@@ -1,0 +1,1 @@
+{"id": "0123456789abcdef", "agent": "redator", "root": {"kind": "text", "text": "Pronto.", "at": "2026-12-22T10:00:00-03:00"}, "messages": [{"kind": "user", "text": "detalhe", "at": "2026-12-22T10:00:00-03:00"}, {"kind": "agent", "text": "claro", "at": "2026-12-22T10:00:00-03:00"}]}
