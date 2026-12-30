@@ -118,7 +118,7 @@ mod programa {
         fn start(name: &str) -> Running {
             let home = scratch(name);
             std::fs::create_dir_all(&home).unwrap();
-            let mut child = Command::new(env!("CARGO_BIN_EXE_veronica-engine")).env("HOME", &home).env("SHELL", "/bin/sh").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+            let mut child = Command::new(env!("CARGO_BIN_EXE_veronica-engine")).env("HOME", &home).env_remove("XDG_CONFIG_HOME").env_remove("VERONICA_HOME").env("SHELL", "/bin/sh").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
             let out = child.stdout.take().unwrap();
             let (tx, heard) = mpsc::channel();
             std::thread::spawn(move || {
