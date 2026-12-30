@@ -991,6 +991,16 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_definicao_ilegivel_nao_da_acesso_total() {
+        let (home, _, _, work, _) = with_folder("portao-ilegivel");
+        fs::write(home.join("agents/zed.yaml"), "name: zed\npermissoes: liberado\n: [\n").unwrap();
+        let (done, shown, allowed) = gate(&home, "zed", false, &work, "write_file", json!({"path": "novo.txt", "content": "x"}), false);
+        assert!(done.unwrap_err().contains(DENIED));
+        assert!(shown.is_some() && !allowed);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn anexar_o_que_esta_escondido_pergunta_ate_de_quem_e_liberado() {
         let (home, _, card, work, _) = with_folder("portao-anexar");
         fs::create_dir_all(work.join(".git")).unwrap();

@@ -876,6 +876,8 @@ fn a_resposta_de_quem_pergunta_leva_a_cautela_ao_liberado() {
     let mut app = asking("volta", &["bia"]);
     app.send("peça bia: RODE echo x > volta.txt");
     ran_marked(&mut app, "volta.txt", "esp/ana");
+    // The turn that reads the answer is over, not only the one that asked.
+    app.until_line("text: recebi de ");
     app.until("terminou");
     // What the user asks next starts clean.
     app.send("rode echo y > depois.txt");
@@ -3205,9 +3207,12 @@ fn o_gpt_pergunta_antes_de_copiar_o_anexo_para_a_pasta() {
     let one = app.call("attachment.add", json!({"card": card, "name": "nota.txt", "data": "b2xh"}))["result"]["id"].clone();
     let copy = app.root.join("work/anexos/nota.txt");
     for (choice, allowed) in [("deny", false), ("allow", true)] {
+        let ran = fs::read(app.root.join("bin/rodadas")).ok();
         app.gil(&format!("faça get_attachment {}", json!({"attachmentId": one})));
         app.until("esperando você");
         assert_eq!((app.permit["tool"].as_str(), app.permit["target"].as_str()), (Some("get_attachment"), Some(copy.to_str().unwrap())));
+        // Asked by the request of the program: the tool has not been called.
+        assert_eq!(fs::read(app.root.join("bin/rodadas")).ok(), ran, "{choice}");
         app.answer_card(choice);
         app.until_that("the end", |app| app.state == "terminou" && audit(app).len() == 1 + usize::from(allowed));
         assert_eq!(audit(&app).last().unwrap()["allowed"], allowed);
