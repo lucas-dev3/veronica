@@ -663,7 +663,7 @@
     </header>
     <div class="body">
       <nav class="rail" aria-label="Seções">
-        <span class="mark" role="img" aria-label="Veronica" title="Veronica">V</span>
+        <img class="mark" src="/icon.svg" alt="Veronica" title="Veronica" />
         <button class="first" aria-label="Agentes" title="Agentes" aria-current={settings || kanban || flows || spending || shelf || shop ? undefined : "page"} onclick={() => (home(), fold(false))}>
           <RailIcon name="agents" />
         </button>
@@ -895,7 +895,7 @@
   .rail button:hover { background: var(--on-frame); color: var(--text); }
   .rail button[aria-current] { background: var(--on-frame); color: var(--text); }
   .rail button:focus-visible { outline-offset: -2px; }
-  .mark { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border: 1px solid var(--edge); border-radius: 9px; background: var(--canvas); font-weight: 700; color: var(--accent); }
+  .mark { width: 34px; height: 34px; flex: none; border: 1px solid var(--edge); border-radius: 9px; }
   /* A new group of the rail keeps its distance. */
   .rail .first { margin-top: 12px; }
   /* What is about the app itself sits at the foot. */
