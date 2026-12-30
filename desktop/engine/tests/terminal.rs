@@ -98,3 +98,149 @@ mod terminal {
         assert_eq!(line.response(11)["error"]["message"], "limite: Limite de 10 terminais abertos");
     }
 }
+
+/// The engine as the program it is, with a home of its own: what it starts and
+/// what it writes can be looked at from outside.
+#[cfg(target_os = "linux")]
+mod programa {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, Command, Stdio};
+
+    struct Running {
+        child: Child,
+        home: PathBuf,
+        heard: mpsc::Receiver<Value>,
+    }
+
+    impl Running {
+        fn start(name: &str) -> Running {
+            let home = scratch(name);
+            std::fs::create_dir_all(&home).unwrap();
+            let mut child = Command::new(env!("CARGO_BIN_EXE_veronica-engine")).env("HOME", &home).env("SHELL", "/bin/sh").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+            let out = child.stdout.take().unwrap();
+            let (tx, heard) = mpsc::channel();
+            std::thread::spawn(move || {
+                for l in BufReader::new(out).lines().map_while(Result::ok) {
+                    if tx.send(serde_json::from_str(&l).unwrap()).is_err() {
+                        break;
+                    }
+                }
+            });
+            Running { child, home, heard }
+        }
+
+        fn say(&mut self, line: Value) {
+            writeln!(self.child.stdin.as_mut().unwrap(), "{line}").unwrap();
+        }
+
+        /// The first message that `wanted` takes, within ten seconds.
+        fn until(&self, what: &str, mut wanted: impl FnMut(&Value) -> bool) -> Value {
+            let limit = Instant::now() + Duration::from_secs(10);
+            loop {
+                let m = self.heard.recv_timeout(limit.saturating_duration_since(Instant::now())).unwrap_or_else(|_| panic!("não veio: {what}"));
+                if wanted(&m) {
+                    return m;
+                }
+            }
+        }
+
+        fn response(&mut self, id: u64, method: &str, params: Value) -> Value {
+            self.say(json!({"id": id, "method": method, "params": params}));
+            self.until(method, |m| m["type"] == "response" && m["id"] == id)
+        }
+
+        fn shells(&self) -> usize {
+            let pid = self.child.id().to_string();
+            let is_shell = |dir: PathBuf| {
+                let stat = std::fs::read_to_string(dir.join("stat")).unwrap_or_default();
+                stat.split_once(" (sh) ").is_some_and(|(_, rest)| rest.split_whitespace().nth(1) == Some(pid.as_str()))
+            };
+            std::fs::read_dir("/proc").unwrap().flatten().filter(|e| is_shell(e.path())).count()
+        }
+
+        /// The app going away: the input ends.
+        fn close(mut self) -> PathBuf {
+            drop(self.child.stdin.take());
+            self.child.wait().unwrap();
+            self.home
+        }
+    }
+
+    /// Every file under `dir` that holds `wanted`.
+    fn holding(dir: &Path, wanted: &str) -> (usize, Vec<PathBuf>) {
+        let (mut read, mut found) = (0, Vec::new());
+        for path in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()) {
+            if path.is_dir() {
+                let inside = holding(&path, wanted);
+                read += inside.0;
+                found.extend(inside.1);
+            } else if let Ok(bytes) = std::fs::read(&path) {
+                read += 1;
+                if bytes.windows(wanted.len()).any(|w| w == wanted.as_bytes()) {
+                    found.push(path);
+                }
+            }
+        }
+        (read, found)
+    }
+
+    #[test]
+    fn term_20_o_motor_nao_tem_shell_antes_de_um_terminal_ser_pedido() {
+        let mut engine = Running::start("terminal-sem-uso");
+        engine.response(1, "list", json!({}));
+        assert_eq!(engine.shells(), 0);
+        engine.response(2, "terminal.open", json!({}));
+        assert_eq!(engine.shells(), 1);
+        engine.close();
+    }
+
+    #[test]
+    fn term_19_o_que_se_digita_e_o_que_sai_nao_ficam_em_arquivo() {
+        let mut engine = Running::start("terminal-sem-disco");
+        let id = engine.response(1, "terminal.open", json!({}))["result"]["id"].clone();
+        engine.say(json!({"method": "terminal.input", "params": {"id": id, "data": "echo marca-$((6*7))-digitada\r"}}));
+        let mut said = String::new();
+        engine.until("a saída", |m| {
+            said.push_str(m["data"].as_str().unwrap_or_default());
+            said.contains("marca-42-digitada")
+        });
+        engine.response(2, "list", json!({}));
+        engine.response(3, "terminal.close", json!({"id": id}));
+        let home = engine.close();
+        for wanted in ["marca-$((6*7))", "marca-42"] {
+            let (read, found) = holding(&home, wanted);
+            assert!(read > 0, "nada foi lido");
+            assert_eq!(found, Vec::<PathBuf>::new(), "{wanted}");
+        }
+    }
+
+    #[test]
+    fn term_14_um_terminal_que_nao_para_de_imprimir_nao_segura_o_resto() {
+        let mut engine = Running::start("terminal-enchente");
+        let id = engine.response(1, "terminal.open", json!({}))["result"]["id"].clone();
+        engine.say(json!({"method": "terminal.input", "params": {"id": id, "data": "yes\r"}}));
+        // Every piece is acked as it comes, as the screen does: it never stops.
+        let (mut bytes, mut asked) = (0, None);
+        let limit = Instant::now() + Duration::from_secs(20);
+        loop {
+            let m = engine.heard.recv_timeout(limit.saturating_duration_since(Instant::now())).expect("a enchente parou ou a resposta não veio");
+            if m["type"] == "terminal" {
+                bytes += m["bytes"].as_u64().unwrap();
+                engine.say(json!({"method": "terminal.ack", "params": {"id": id, "bytes": m["bytes"]}}));
+            }
+            if asked.is_none() && bytes > 1_000_000 {
+                engine.say(json!({"id": 2, "method": "list", "params": {}}));
+                asked = Some((Instant::now(), bytes));
+            }
+            if m["type"] == "response" && m["id"] == 2 {
+                assert!(m.get("error").is_none(), "{m}");
+                break;
+            }
+        }
+        let (at, _) = asked.unwrap();
+        assert!(at.elapsed() < Duration::from_secs(2), "{:?}", at.elapsed());
+        engine.close();
+    }
+}
