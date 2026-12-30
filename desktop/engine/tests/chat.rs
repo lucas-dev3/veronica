@@ -2766,7 +2766,10 @@ fn a_mensagem_de_um_colega_nao_chama_skill() {
     app.until_line("text: recebi de esp/bia: feito por bia: /resumo isto");
     app.until("terminou");
     let answered = app.talk_of("esp/bia").join("\n");
-    assert!(answered.contains("/resumo isto") && !answered.contains("## Skill"), "{answered}");
+    // The one block is what the leader was given and the fake repeated; a call in the colleague's own text would make two.
+    // What bia got (the "agent:" part) and what the fake gave back of what it was handed ("text:"): the same blocks, none added.
+    let received = answered.split("\ntext:").next().unwrap_or_default().matches("## Skill resumo").count();
+    assert!(answered.contains("/resumo isto") && received == 1 && answered.matches("## Skill resumo").count() == 2 * received, "{answered}");
 }
 
 /// What the fake claude was given in the turns of a group: who, and the text.
@@ -2817,7 +2820,12 @@ fn no_grupo_a_tarefa_e_a_fala_de_um_colega_nao_chamam_skill() {
     app.until_at_rest();
     let given = given_in_group(&app);
     assert!(given.iter().any(|(who, text)| who == "esp/bia" && text.contains("Tarefa: /resumo os dados")), "{given:?}");
-    assert!(given.iter().all(|(_, text)| !text.contains("## Skill")), "{given:?}");
+    // The user's message calls it: the leader's first turn has it, once; nothing a colleague said does.
+    let ana: Vec<&String> = given.iter().filter(|g| g.0 == "esp/ana").map(|g| &g.1).collect();
+    assert_eq!(ana.len(), 2, "{given:?}");
+    assert_eq!(ana[0].matches("## Skill resumo").count(), 1, "{given:?}");
+    assert!(ana[1..].iter().all(|t| !t.contains("## Skill")), "{given:?}");
+    assert!(given.iter().filter(|g| g.0 == "esp/bia").all(|(_, text)| !text.contains("## Skill")), "{given:?}");
 }
 
 #[test]

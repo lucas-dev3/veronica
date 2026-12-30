@@ -387,8 +387,14 @@ pub fn read(home: &Path, name: &str, file: Option<&str>) -> Result<String, Strin
     Ok(text)
 }
 
-/// The skill a message calls: it opens with "/name", after any "@name"s.
-fn called(message: &str) -> Option<&str> {
+/// At most this many skills are attached to one message.
+const CALLED_MAX: usize = 3;
+/// Punctuation that may stick to the end of a "/name".
+const TRAILING: [char; 7] = [',', '.', ':', ';', '!', '?', ')'];
+
+/// Where the "/name"s of a message may be: the start (after any "@name"s) or
+/// right after a blank, never inside `code` or a ``` block.
+fn call_positions(message: &str) -> Vec<usize> {
     // As a group reads who a message is addressed to.
     let apart = [' ', '\t', '\r', '\n', ',', ';'];
     let mut rest = message.trim_start_matches(apart);
@@ -396,17 +402,67 @@ fn called(message: &str) -> Option<&str> {
         let end = named.find(|c| apart.contains(&c) || c == ':').unwrap_or(named.len());
         rest = named[end..].trim_start_matches(':').trim_start_matches(apart);
     }
-    rest.strip_prefix('/')?.split(char::is_whitespace).next()
+    let start = message.len() - rest.len();
+    let mut found = Vec::new();
+    let (mut block, mut inline, mut before) = (false, false, None::<char>);
+    let mut chars = message.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        if c == '`' {
+            if message[at..].starts_with("```") {
+                block = !block;
+                inline = false;
+                chars.next();
+                chars.next();
+                before = Some('`');
+            } else {
+                inline = !inline && !block;
+                before = Some('`');
+            }
+            continue;
+        }
+        if c == '\n' {
+            inline = false;
+        }
+        if c == '/' && !block && !inline && (at == start || before.is_some_and(char::is_whitespace)) {
+            found.push(at + 1);
+        }
+        before = Some(c);
+    }
+    found
 }
 
-/// `input`, with the SKILL.md of the skill that `message`, as the user typed
+/// The skills a message calls, in order, each once: the name is what follows
+/// a "/" up to a blank, without the punctuation stuck to it. `load` gives the
+/// SKILL.md of an installed skill; a name it does not know is plain text.
+fn called(message: &str, mut load: impl FnMut(&str) -> Option<String>) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    for at in call_positions(message) {
+        if found.len() == CALLED_MAX {
+            break;
+        }
+        let token = message[at..].split(char::is_whitespace).next().unwrap_or_default();
+        let plain = token.trim_end_matches(TRAILING);
+        for name in [token, plain] {
+            if name.is_empty() || found.iter().any(|(n, _)| n == name) {
+                continue;
+            }
+            if let Some(skill) = load(name) {
+                found.push((name.into(), skill));
+                break;
+            }
+        }
+    }
+    found
+}
+
+/// `input`, with the SKILL.md of the skills that `message`, as the user typed
 /// it, calls. Only what the model is given: the history keeps the message.
 pub fn attach(home: &Path, message: &str, input: &str) -> String {
-    let found = called(message).and_then(|name| Some((name, read(home, name, None).ok()?)));
-    match found {
-        Some((name, skill)) => format!("{input}\n\n## Skill {name}\nO usuário chamou esta skill com /{name}: siga o que ela diz.\n\n{skill}"),
-        None => input.into(),
+    let mut out = input.to_string();
+    for (name, skill) in called(message, |name| read(home, name, None).ok()) {
+        out.push_str(&format!("\n\n## Skill {name}\nO usuário chamou esta skill com /{name}: siga o que ela diz.\n\n{skill}"));
     }
+    out
 }
 
 #[cfg(test)]
@@ -737,8 +793,102 @@ mod tests {
         put(&home, "skills/resumo/SKILL.md", &manifest("resumo", "faz"));
         put(&home, "skills/home/SKILL.md", &manifest("home", "faz"));
         put(&home, "skills/ruim/leia", "x");
-        for message in ["/home/x", "/desconhecida oi", "/ruim", "/", "/ resumo", "use /resumo agora", "@ana use /resumo", "/resumos", "ana /resumo", ""] {
+        for message in ["/home/x", "/desconhecida oi", "/ruim", "/", "/ resumo", "/resumos", ""] {
             assert_eq!(attach(&home, message, message), message);
+        }
+    }
+
+    /// The names of the skills attached to `message`, in order.
+    fn attached(home: &Path, message: &str) -> Vec<String> {
+        attach(home, message, message).lines().filter_map(|l| l.strip_prefix("## Skill ")).map(String::from).collect()
+    }
+
+    fn two_skills(name: &str) -> PathBuf {
+        let home = scratch(name);
+        for skill in ["resumo", "agenda", "home", "um", "dois", "tres", "quatro"] {
+            put(&home, &format!("skills/{skill}/SKILL.md"), &manifest(skill, "faz"));
+        }
+        home
+    }
+
+    #[test]
+    fn skill_no_meio_da_frase_e_chamada() {
+        let home = two_skills("meio");
+        assert_eq!(attached(&home, "use /resumo aqui"), ["resumo"]);
+        assert_eq!(attached(&home, "@ana use /resumo"), ["resumo"]);
+        assert_eq!(attached(&home, "ana /resumo"), ["resumo"]);
+        assert_eq!(attached(&home, "use\t/resumo"), ["resumo"]);
+        let given = attach(&home, "use /resumo aqui", "use /resumo aqui");
+        assert!(given.starts_with("use /resumo aqui\n\n## Skill resumo\nO usuário chamou esta skill com /resumo: siga o que ela diz.\n\n"), "{given}");
+    }
+
+    #[test]
+    fn skill_depois_de_quebra_de_linha_e_chamada() {
+        let home = two_skills("quebra");
+        assert_eq!(attached(&home, "olá\n/resumo\nobrigado"), ["resumo"]);
+        assert_eq!(attached(&home, "olá\r\n/agenda"), ["agenda"]);
+    }
+
+    #[test]
+    fn barra_colada_em_palavra_url_ou_caminho_nao_chama() {
+        let home = two_skills("colada");
+        assert!(attached(&home, "veja a/resumo").is_empty());
+        assert!(attached(&home, "a/b e resumo/agenda").is_empty());
+        assert!(attached(&home, "https://exemplo.com/resumo").is_empty());
+        assert!(attached(&home, "abra /home/x e /home/resumo").is_empty());
+        assert!(attached(&home, "veja (/resumo)").is_empty());
+    }
+
+    #[test]
+    fn skill_entre_crases_ou_em_bloco_nao_chama() {
+        let home = two_skills("crases");
+        assert!(attached(&home, "digite `/resumo` aqui").is_empty());
+        assert!(attached(&home, "```\n/resumo\n```").is_empty());
+        assert!(attached(&home, "```sh\nuse /resumo\n```\n").is_empty());
+        assert_eq!(attached(&home, "`/agenda` mas /resumo"), ["resumo"]);
+        assert_eq!(attached(&home, "```\n/agenda\n```\ne /resumo"), ["resumo"]);
+        assert_eq!(attached(&home, "`x`\n/resumo"), ["resumo"]);
+    }
+
+    #[test]
+    fn nome_inexistente_no_meio_e_texto() {
+        let home = two_skills("inexistente");
+        assert!(attached(&home, "use /nada aqui").is_empty());
+        assert_eq!(attached(&home, "use /nada e /resumo"), ["resumo"]);
+        let message = "use /nada aqui";
+        assert_eq!(attach(&home, message, message), message);
+    }
+
+    #[test]
+    fn duas_skills_vao_na_ordem_e_ate_tres() {
+        let home = two_skills("duas");
+        assert_eq!(attached(&home, "/resumo e depois /agenda"), ["resumo", "agenda"]);
+        assert_eq!(attached(&home, "/agenda e depois /resumo"), ["agenda", "resumo"]);
+        assert_eq!(attached(&home, "/um /dois /tres /quatro"), ["um", "dois", "tres"]);
+        let given = attach(&home, "/resumo /agenda", "x");
+        assert!(given.contains("com /resumo: siga") && given.contains("com /agenda: siga"), "{given}");
+    }
+
+    #[test]
+    fn a_mesma_skill_repetida_vai_uma_vez() {
+        let home = two_skills("repetida");
+        assert_eq!(attached(&home, "/resumo e /resumo, de novo /resumo"), ["resumo"]);
+        assert_eq!(attached(&home, "/um /um /dois /dois /tres"), ["um", "dois", "tres"]);
+    }
+
+    #[test]
+    fn pontuacao_colada_ao_nome_e_ignorada() {
+        let home = two_skills("pontuacao");
+        for message in ["use /resumo, ok", "use /resumo. ok", "use /resumo: ok", "use /resumo; ok", "use /resumo! ok", "use /resumo? ok", "(use /resumo) ok", "use /resumo).", "use /resumo!!"] {
+            assert_eq!(attached(&home, message), ["resumo"], "{message}");
+        }
+    }
+
+    #[test]
+    fn o_comeco_da_mensagem_continua_valendo_colado() {
+        let home = two_skills("comeco");
+        for message in ["/resumo", "/resumo,", "@ana /resumo", "@ana: /resumo oi", "@ana @bia,/resumo"] {
+            assert_eq!(attached(&home, message), ["resumo"], "{message}");
         }
     }
 }
