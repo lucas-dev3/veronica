@@ -6,7 +6,7 @@ O código é público para **uso não comercial** (veja [Licença](#licença)).
 
 > **Atenção:** os agentes trabalham na sua máquina (comandos, arquivos e endereços da internet). Leia [Segurança](#segurança) antes de começar.
 
-![Conversa com um agente que pergunta antes de seguir](docs/img/conversa.png)
+![Conversa com um agente que pergunta antes de seguir](docs/img/conversa-mach.png)
 
 ## Telas
 
@@ -14,19 +14,19 @@ Os prints usam dados de demonstração.
 
 ### Grupos de agentes
 
-![Grupo em que os agentes montam juntos um plano de lançamento](docs/img/grupo.png)
+![Grupo em que os agentes montam juntos um plano de lançamento](docs/img/grupo-mach.png)
 
 ### Workflows
 
-![Workflow com agentes, condição e aprovação](docs/img/workflows.png)
+![Workflow com agentes, condição e aprovação](docs/img/workflows-mach.png)
 
 ### Quadros
 
-![Quadro de tarefas com responsáveis, prazos e prioridades](docs/img/quadros.png)
+![Quadro de tarefas com responsáveis, prazos e prioridades](docs/img/quadros-mach.png)
 
 ### Consumo
 
-![Limites da conta e custo por dia e por modelo](docs/img/consumo.png)
+![Limites da conta e custo por dia e por modelo](docs/img/consumo-mach.png)
 
 ## Instalar
 
