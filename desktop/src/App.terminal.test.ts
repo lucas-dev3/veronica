@@ -95,4 +95,64 @@ describe("the terminal in the app", () => {
     await vi.waitFor(async () => expect(await screen(id)).toContain("O motor parou; o terminal foi encerrado."));
     await until(() => $(".terminal .pick.ended"));
   });
+
+  const tabNamed = () => $('.strip button[aria-label^="Fechar a aba sh"]');
+
+  it("TERM-02 the terminal is asked for in the folder of the agent in front", async () => {
+    await until(() => $('button[aria-label="Terminal"]'));
+    const ana = { path: "ana", name: "ana", state: "parado", model: "sonnet", responsabilidade: "Textos", last: "" };
+    engine.say({ kind: "line", line: JSON.stringify({ type: "agents", spaces: [], channels: [], problems: [], agents: [ana] }) });
+    await until(() => Array.from(document.querySelectorAll<HTMLElement>("button.agent")).find((b) => b.textContent!.includes("Ana")));
+    Array.from(document.querySelectorAll<HTMLElement>("button.agent")).find((b) => b.textContent!.includes("Ana"))!.click();
+    await until(() => asked("agent.get").length);
+    await open();
+    expect(asked("terminal.open")[0].params).toMatchObject({ agent: "ana" });
+  });
+
+  it("TERM-14 what the terminal drew is confirmed to the engine", async () => {
+    await open();
+    const id = engine.next;
+    engine.say({ kind: "line", line: JSON.stringify({ type: "terminal", id, data: "olá", bytes: 4 }) });
+    await until(() => asked("terminal.ack").length);
+    expect(asked("terminal.ack")[0].params).toEqual({ id, bytes: 4 });
+    expect(await screen(id)).toContain("olá");
+  });
+
+  it("TERM-09 a shell that ends leaves its line in the terminal", async () => {
+    await open();
+    const id = engine.next;
+    engine.say({ kind: "line", line: JSON.stringify({ type: "terminal.end", id, code: 3 }) });
+    await vi.waitFor(async () => expect(await screen(id)).toContain("Processo encerrado (código 3)"));
+    await until(() => $(".terminal .pick.ended"));
+  });
+
+  it("TERM-11 Novo terminal opens one more beside the first", async () => {
+    await open();
+    $('button[aria-label="Novo terminal"]')!.click();
+    await until(() => document.querySelectorAll(".terminal .pick").length === 2);
+    expect(asked("terminal.open")).toHaveLength(2);
+  });
+
+  it("TERM-17 moving back to the panel takes its tab away", async () => {
+    await open();
+    await toTab();
+    Array.from(document.querySelectorAll<HTMLElement>("section.terminal button")).find((b) => b.textContent!.includes("Mover para o painel"))!.click();
+    await until(() => $('button[aria-label="Mover para aba"]'));
+    expect(tabNamed()).toBeNull();
+    expect(asked("terminal.close")).toEqual([]);
+  });
+
+  it("TERM-21 a key of the app pressed in a terminal is left to the shell", async () => {
+    await open();
+    await toTab();
+    // On the terminal's box, past the handler xterm has on its own text area.
+    const press = (key: string) => $(".xterm")!.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true }));
+    press("w");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(tabNamed()).not.toBeNull();
+    expect(asked("terminal.close")).toEqual([]);
+    // Outside it the same key is the app's.
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", ctrlKey: true, bubbles: true }));
+    await until(() => asked("terminal.close").length);
+  });
 });
