@@ -3,9 +3,12 @@
 import json
 import os
 import pathlib
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -122,6 +125,64 @@ class Release(unittest.TestCase):
 
     def test_a_version_that_is_not_one_is_refused(self):
         self.assertNotEqual(release(folder(), "v1.2").returncode, 0)
+
+
+def commands(job, step):
+    """The shell of a step of the workflow, as written there."""
+    text = (HERE.parent / ".github/workflows/app.yml").read_text()
+    body = re.search(rf"^  {job}:\n(.*?)(?=^  \S|\Z)", text, re.M | re.S)[1]
+    body = re.search(rf"- name: {step}\n(.*?)(?=^      - |\Z)", body, re.M | re.S)[1]
+    block = re.search(r"^        run: \|\n((?:          .*\n?|\n)+)", body, re.M)
+    if block:
+        return textwrap.dedent(block[1])
+    return re.search(r"^        run: (.+)$", body, re.M)[1]
+
+
+class Workflow(unittest.TestCase):
+    """The publishing steps, run here with a signer and a `gh` of pretence."""
+
+    def setUp(self):
+        self.repo = pathlib.Path(tempfile.mkdtemp())
+        (self.repo / "scripts").mkdir()
+        shutil.copy(HERE / "app_release.py", self.repo / "scripts")
+        (self.repo / "CHANGELOG.md").write_text(CHANGELOG)
+        (self.repo / "LICENSE").write_text("licença")
+        self.tool("desktop/node_modules/.bin/tauri", '[ -f "$3" ] || exit 1\necho assinado > "$3.sig"\n')
+        self.tool("bin/gh", 'echo "$@" >> "$GH_LOG"\n')
+
+    def tool(self, path, script):
+        file = self.repo / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("#!/bin/sh\n" + script)
+        file.chmod(0o755)
+
+    def step(self, job, name):
+        env = {
+            "PATH": f"{self.repo}/bin:{os.environ['PATH']}",
+            "GITHUB_REF_NAME": "app-v1.2.3",
+            "GITHUB_REPOSITORY": "dono/repo",
+            "GH_LOG": str(self.repo / "gh.log"),
+        }
+        done = subprocess.run(["bash", "-e", "-c", commands(job, name)], cwd=self.repo, env=env, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, f"{job}, {name}: {done.stderr}")
+
+    def platforms(self):
+        return sorted(json.loads((self.repo / "dist/latest.json").read_text())["platforms"])
+
+    @unittest.skipIf(sys.platform == "win32", "the steps run on Linux")
+    def test_it_publishes_without_the_mac_and_adds_it_after(self):
+        (self.repo / "dist").mkdir()
+        for name in NAMES[:2]:
+            (self.repo / "dist" / name).write_text("instalador")
+        self.step("release", "Assinar")
+        self.step("release", "Publicar")
+        self.assertEqual(self.platforms(), ["linux-x86_64", "windows-x86_64"])
+        for name in (NAMES[2], "Veronica-macos.dmg"):
+            (self.repo / "dist" / name).write_text("mac")
+        self.step("release-mac", "Assinar")
+        self.step("release-mac", "Publicar")
+        self.assertEqual(len(self.platforms()), 4)
+        self.assertIn("Veronica-macos.dmg", (self.repo / "gh.log").read_text())
 
 
 class Install(unittest.TestCase):

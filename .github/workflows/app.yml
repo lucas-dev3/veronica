@@ -200,7 +200,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
-          for file in dist/*.exe dist/*.AppImage dist/*.app.tar.gz; do
+          for file in dist/*.exe dist/*.AppImage; do
             desktop/node_modules/.bin/tauri signer sign "$PWD/$file" > /dev/null
           done
       - name: Publicar
