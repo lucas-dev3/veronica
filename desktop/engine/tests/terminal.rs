@@ -243,4 +243,64 @@ mod programa {
         assert!(at.elapsed() < Duration::from_secs(2), "{:?}", at.elapsed());
         engine.close();
     }
+
+    impl Running {
+        /// What the terminal says until `wanted` is in it, acked as it comes.
+        fn shows(&mut self, id: &Value, wanted: &str) {
+            let (mut said, limit) = (String::new(), Instant::now() + Duration::from_secs(10));
+            while !said.contains(wanted) {
+                let m = self.heard.recv_timeout(limit.saturating_duration_since(Instant::now())).unwrap_or_else(|_| panic!("não veio {wanted:?}; veio {said:?}"));
+                if m["type"] == "terminal" {
+                    said.push_str(m["data"].as_str().unwrap());
+                    self.say(json!({"method": "terminal.ack", "params": {"id": id, "bytes": m["bytes"]}}));
+                }
+            }
+        }
+
+        fn typed(&mut self, id: &Value, line: &str) {
+            self.say(json!({"method": "terminal.input", "params": {"id": id, "data": format!("{line}\r")}}));
+        }
+    }
+
+    #[test]
+    fn term_02_o_terminal_aberto_para_um_agente_abre_na_pasta_dele() {
+        let mut engine = Running::start("terminal-agente");
+        let work = scratch("terminal-obra");
+        std::fs::create_dir_all(&work).unwrap();
+        let work = work.canonicalize().unwrap();
+        let made = engine.response(1, "agent.create", json!({"agent": {"name": "ana", "instructions": "i", "workdir": work}}));
+        assert!(made.get("error").is_none(), "{made}");
+        let id = engine.response(2, "terminal.open", json!({"agent": "ana"}))["result"]["id"].clone();
+        engine.typed(&id, "printf 'A%sB\\n' \"$(pwd)\"");
+        engine.shows(&id, &format!("A{}B", work.display()));
+        engine.close();
+    }
+
+    #[test]
+    fn term_05_o_tamanho_pedido_e_o_novo_chegam_ao_pty() {
+        let mut engine = Running::start("terminal-tamanho");
+        let id = engine.response(1, "terminal.open", json!({"cols": 90, "rows": 20}))["result"]["id"].clone();
+        engine.typed(&id, "stty size");
+        engine.shows(&id, "20 90\r\n");
+        engine.say(json!({"method": "terminal.resize", "params": {"id": id, "cols": 111, "rows": 33}}));
+        engine.typed(&id, "stty size");
+        engine.shows(&id, "33 111\r\n");
+        engine.close();
+    }
+
+    #[test]
+    fn term_12_o_pedido_de_fechar_encerra_o_shell() {
+        let mut engine = Running::start("terminal-fechar");
+        let id = engine.response(1, "terminal.open", json!({}))["result"]["id"].clone();
+        engine.typed(&id, "echo pron\"\"to");
+        engine.shows(&id, "pronto\r\n");
+        assert_eq!(engine.shells(), 1);
+        engine.response(2, "terminal.close", json!({"id": id}));
+        let limit = Instant::now() + Duration::from_secs(5);
+        while engine.shells() > 0 {
+            assert!(Instant::now() < limit, "o shell ficou rodando");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        engine.close();
+    }
 }
