@@ -209,7 +209,7 @@
   /** What a search finds in the sections without rows. */
   const own: Record<string, string> = {
     Provedores: "provedores contas login entrar claude chatgpt codex muse gemini modelo api",
-    Voz: "voz microfone áudio gravar falar whisper modelo transcrição",
+    Voz: "voz microfone áudio gravar falar whisper modelo transcrição ligação elevenlabs chave resposta",
   };
 
   // A search looks in every section; without one, the chosen section shows.

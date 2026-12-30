@@ -7,6 +7,7 @@
 <script lang="ts">
   import type { Client } from "../lib/client";
   import Confirm from "./Confirm.svelte";
+  import CallVoice from "./CallVoice.svelte";
 
   let { call, progress }: { call: Client["call"]; progress?: { model: string; percent: number } } = $props();
 
@@ -90,6 +91,8 @@
     </div>
   {/each}
 </div>
+
+<CallVoice {call} {progress} />
 
 {#if removing}
   <Confirm title="Remover o modelo {about[removing]?.[0] ?? removing}?" text="O arquivo é apagado. Para usar de novo, é preciso baixar." action="Remover" run={() => void change("voice.remove", { model: removing })} close={() => (removing = "")} />

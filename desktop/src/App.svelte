@@ -9,6 +9,8 @@
   import LimitsPeek from "./components/LimitsPeek.svelte";
   import Skills from "./components/Skills.svelte";
   import Chat from "./components/Chat.svelte";
+  import CallScreen from "./components/CallScreen.svelte";
+  import { hang, phone, receive } from "./lib/phone.svelte";
   import Confirm from "./components/Confirm.svelte";
   import RailIcon from "./components/RailIcon.svelte";
   import Menu, { type Item } from "./components/Menu.svelte";
@@ -625,6 +627,7 @@
             terms = ended(terms, m.id, endText(m.code));
             return terminalView?.end(m.id, endText(m.code));
           }
+          if (m.type === "call") return receive(m);
           if (m.type === "hello") connected = true;
           const before = app;
           app = reduce(app, m);
@@ -638,6 +641,7 @@
           }
         },
         (f) => {
+          hang("O motor parou; a ligação foi encerrada.");
           // An engine that never came up is told by the screen alone.
           if (f && connected && prefs.sounds) play("erro", prefs.tones.erro);
           failure = f;
@@ -948,6 +952,7 @@
       </div>
       </div>
     </div>
+    <CallScreen agent={app.agents.find((a) => a.path === phone.path)} />
     <footer class="status">
       {#if connected}
         <span class="engine"><span class="online"></span>Motor conectado</span>

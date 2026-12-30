@@ -24,6 +24,7 @@
   import Icon from "./Icon.svelte";
   import FileIcon from "./FileIcon.svelte";
   import Mic from "./Mic.svelte";
+  import CallButton from "./CallButton.svelte";
   import ComposerFoot from "./ComposerFoot.svelte";
   import ModelPicker from "./ModelPicker.svelte";
   import Overview from "./Overview.svelte";
@@ -459,6 +460,7 @@
     <span class="spacer"></span>
     <button type="button" class="clip" aria-label="Anexar arquivo" title="Anexar arquivo" disabled={elsewhere || sending} onclick={() => attach?.choose()}><Icon name="clip" size={16} /></button>
     <Mic {client} bind:draft bind:locked />
+    <CallButton {client} path={chat.path} {name} />
     <!-- A working agent still takes a message: it joins the turn or waits for it. -->
     {#if working}
       <button type="button" class="round" aria-label="Parar o agente" title="Parar" onclick={() => call("stop", { path: chat.path })}><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><rect width="12" height="12" rx="2" /></svg></button>

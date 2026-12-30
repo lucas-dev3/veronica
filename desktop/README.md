@@ -222,6 +222,20 @@ escolhe o modelo: o [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakee
 da NVIDIA (licença CC BY 4.0), que acompanha a fala, ou um dos Whisper. O texto
 não é enviado sozinho.
 
+### Ligação
+
+No app do Windows, o botão de ligar ao lado do microfone abre uma ligação com o
+agente: o que você diz é enviado quando você faz uma pausa, e a resposta é
+falada. Em Configurações > Voz você escolhe quem ouve (este computador, OpenAI ou
+ElevenLabs) e quem fala (ElevenLabs ou o Kokoro, nesta máquina). O botão só
+aparece com internet, e nada é aprovado nem respondido por voz.
+
+A voz local baixa o [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache
+2.0, no pacote do sherpa-onnx), o ONNX Runtime (MIT) e o
+[espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPL-3.0), que roda como
+programa separado e não acompanha o app. No WSL ou Linux o espeak-ng é o do
+sistema.
+
 ## Instalador e atualização
 
 O workflow "App" gera o `.exe` (Windows), o AppImage (Linux) e o `.dmg` (Mac).

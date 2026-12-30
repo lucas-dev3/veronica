@@ -386,6 +386,7 @@ export type Message =
   | { type: "answers"; path: string; answers: { at: string; emoji: string }[] }
   | { type: "provider"; kind: string; line: string }
   | { type: "voice"; model: string; percent: number }
+  | ({ type: "call" } & import("./calling").Heard)
   | ({ type: "login"; id: string } & Login)
   | { type: "app"; id: string; url: string }
   | { type: "terminal"; id: number; data: string; bytes: number }
