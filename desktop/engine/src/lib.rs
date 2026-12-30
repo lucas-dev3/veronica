@@ -19,6 +19,8 @@ mod archive;
 mod ask;
 mod background;
 mod boards;
+mod call;
+mod calling;
 mod chat;
 mod claude;
 pub mod code;
@@ -36,6 +38,7 @@ mod marks;
 mod mcp;
 mod memory;
 mod model;
+mod mouth;
 mod notes;
 mod permit;
 mod process;
@@ -83,7 +86,7 @@ const MAX_REQUEST: usize = 4 << 20;
 const MAX_UPLOAD: usize = 15 << 20;
 /// How long a new conversation waits for its agent to be free.
 const NEW_CHAT_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
-const SLOW: &[&str] = &["code.status", "code.view", "code.diff", "code.file", "code.folder", "code.save", "code.branches", "code.switch", "code.branch", "code.commit", "code.push", "code.pull", "code.open", "provider.install", "provider.updates", "account.check", "account.login", "account.usage", "skill.inspect", "app.connect", "app.save", "draft.refine", "draft.suggest", "draft.starters", "voice.install", "voice.transcribe"];
+const SLOW: &[&str] = &["code.status", "code.view", "code.diff", "code.file", "code.folder", "code.save", "code.branches", "code.switch", "code.branch", "code.commit", "code.push", "code.pull", "code.open", "provider.install", "provider.updates", "account.check", "account.login", "account.usage", "skill.inspect", "app.connect", "app.save", "draft.refine", "draft.suggest", "draft.starters", "voice.install", "voice.transcribe", "call.check", "call.key", "call.voices", "call.sample", "call.hear", "call.install"];
 
 /// What the Go engine does and this one does not yet.
 const LATER: &[&str] = &[
@@ -166,6 +169,7 @@ impl Engine {
                 new_chats: Default::default(),
                 background: Default::default(),
                 terminals: terminal::Terminals::new(),
+                call: None,
             };
             // What was working when the app closed is told, not run again.
             let recovered = answers::recover(&server.home).and_then(|()| tasks::recover(&server.home)).and_then(|()| background::recover(&server.home)).and_then(|()| workflows::recover(&server.home));
@@ -225,6 +229,7 @@ impl Engine {
                     Event::Tick => server.tick(),
                     Event::Close => break,
                 }
+                server.call_watch();
             }
             // Before the turns are cut: what runs is kept as running.
             server.keep_team();
@@ -281,6 +286,8 @@ struct Server {
     new_chats: std::collections::HashMap<String, (String, Instant)>,
     background: background::Background,
     terminals: terminal::Terminals,
+    /// The call that is on: one at a time.
+    call: Option<calling::Call>,
 }
 
 fn shown_permit(p: &Pending) -> Value {
@@ -510,6 +517,7 @@ impl Server {
     }
 
     fn hear_chat(&mut self, path: &str, report: Report) {
+        self.hear_call(path, &report);
         let Some(chat) = self.chats.get_mut(path) else { return };
         // What the group does next, once this conversation is at rest.
         let mut next = None;
@@ -1379,6 +1387,7 @@ impl Server {
     /// made the agent ask before acting stays.
     fn reply(&mut self, path: &str, text: String) -> Result<(), String> {
         self.chat(path);
+        self.answered_in_call(path, &text);
         session::enqueue(&self.home, path, &text)?;
         self.chat(path).submit(text);
         tasks::hold(&self.home, path, false);
@@ -1752,6 +1761,9 @@ impl Server {
                 let _ = back.send(Event::Done { id, job: String::new(), result });
             });
             return Ok(());
+        }
+        if method.starts_with("call.") {
+            return self.start_call(id, method, params);
         }
         if method.starts_with("voice.") {
             return self.start_voice(id, method, text("model"), text("data"));
@@ -2159,6 +2171,7 @@ impl Server {
             "space.create" | "agent.create" | "agent.update" | "agent.duplicate" | "agent.delete" => self.edit(method, params),
             m if m.starts_with("account.") => self.account(m, params),
             m if m.starts_with("voice.") => self.voice(m, params),
+            m if m.starts_with("call.") => self.on_call(m, params),
             m if m.starts_with("app.") => self.app(m, params),
             "archive.list" | "archive.read" => self.archive(method, params),
             m if LATER.contains(&m) || m.starts_with("agent.") => {

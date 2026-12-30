@@ -26,6 +26,7 @@ pub(super) fn ask_alone(home: &Path, agent: &str, options: Options, account: &st
     let team: TeamCall = Arc::new(|_, _| Ok(String::new()));
     let ask_user: AskUser = Arc::new(|_| {});
     let mut worker = Worker {
+        voiced: Default::default(),
         telling: Default::default(),
         home: home.into(),
         // Its run folder is not the one of the finish check, which may be running.

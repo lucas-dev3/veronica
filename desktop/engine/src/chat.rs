@@ -59,6 +59,8 @@ pub enum Report {
     Tool(Option<(String, Value)>),
     /// A notice ("info") or a failure ("error"), shown and not saved.
     Note(&'static str, String),
+    /// The turn that runs answers what was said in a call.
+    Spoken,
     /// The turn changed the folder. `at` is its message; empty, it failed or
     /// was stopped, and the notice that says so takes it.
     Code { at: String, code: Value },
@@ -141,6 +143,8 @@ pub struct Live {
     pub from_user: Arc<AtomicBool>,
     /// What goes ahead of the instructions, and the tools, outside the chat.
     pub aside: Arc<Mutex<Option<Aside>>>,
+    /// The messages said in a call that no turn took yet.
+    pub voiced: Arc<Mutex<Vec<String>>>,
 }
 
 fn now() -> String {
@@ -172,9 +176,11 @@ impl Live {
         let started_by = from_user.clone();
         let aside: Arc<Mutex<Option<Aside>>> = Default::default();
         let given = aside.clone();
+        let voiced: Arc<Mutex<Vec<String>>> = Default::default();
+        let said_aloud = voiced.clone();
         let worker = thread::spawn(move || {
             let agent = rooms::agent_of(&path).to_string();
-            let mut worker = Worker { home, path, agent, aside: given, tools, team, ask_user, careful: shared, from_user: started_by, delivery: false, heard, lines, report: Box::new(report), process: None, acp: None, granted: Default::default(), telling: Default::default(), ran: Default::default(), stop: Default::default(), turns: Default::default(), queue: VecDeque::new(), asked: Default::default(), checks: 0, delegated: Default::default(), pass: Default::default(), limited: None, answered: Default::default() };
+            let mut worker = Worker { voiced: said_aloud, home, path, agent, aside: given, tools, team, ask_user, careful: shared, from_user: started_by, delivery: false, heard, lines, report: Box::new(report), process: None, acp: None, granted: Default::default(), telling: Default::default(), ran: Default::default(), stop: Default::default(), turns: Default::default(), queue: VecDeque::new(), asked: Default::default(), checks: 0, delegated: Default::default(), pass: Default::default(), limited: None, answered: Default::default() };
             worker.run();
         });
         Live {
@@ -202,6 +208,7 @@ impl Live {
             careful,
             from_user,
             aside,
+            voiced,
         }
     }
 
@@ -269,6 +276,7 @@ impl Live {
 
     pub fn heard(&mut self, report: Report) {
         match report {
+            Report::Spoken => {}
             Report::Text(piece) => {
                 (self.thinking, self.writing) = (false, true);
                 self.partial.push_str(&piece);
@@ -427,6 +435,7 @@ struct Grant {
 }
 
 struct Worker {
+    voiced: Arc<Mutex<Vec<String>>>,
     /// The session of an agent that runs over ACP.
     acp: Option<acp::Session>,
     granted: Granted,
@@ -758,6 +767,15 @@ impl Worker {
         }
     }
 
+    /// What a message said in a call takes with it, told to who listens.
+    fn spoken(&self, text: &str) -> &'static str {
+        let mut voiced = self.voiced.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(at) = voiced.iter().position(|v| v == text) else { return "" };
+        voiced.remove(at);
+        (self.report)(Report::Spoken);
+        crate::call::NOTE
+    }
+
     /// The reactions that go with a message of the user.
     fn tell(&mut self) -> Result<String, String> {
         marks::tell(&self.home, &self.path, &mut self.telling)
@@ -804,6 +822,7 @@ impl Worker {
         if !called.is_empty() {
             given += &self.tell()?;
         }
+        given += self.spoken(text);
         let (mut options, account) = prepare(&self.home, &self.agent, aside.clone(), &self.tools)?;
         self.offer_apps(&mut options);
         self.delegated.store(false, Ordering::SeqCst);
@@ -1469,7 +1488,7 @@ impl Worker {
                 let Some((text, _)) = self.queue.pop_front() else { break };
                 let id = claude::uuid();
                 unread.insert(id.clone(), text.clone());
-                let given = skills::attach(&self.home, &text, &text) + &self.tell()?;
+                let given = skills::attach(&self.home, &text, &text) + &self.tell()? + self.spoken(&text);
                 process.write(&json!({"type": "user", "uuid": id, "message": {"role": "user", "content": files::claude_content(&self.home, &self.path, &given)}}))?;
             }
             let wait = interrupted.map_or(Duration::from_secs(3600), |d| d.saturating_duration_since(Instant::now()));

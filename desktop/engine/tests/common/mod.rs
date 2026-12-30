@@ -55,6 +55,11 @@ impl App {
 
     /// With the fake programs of `team`.
     pub fn open_fake(root: &Path) -> App {
+        App::open_speaking(root, "")
+    }
+
+    /// The same, with ElevenLabs answering at `eleven`.
+    pub fn open_speaking(root: &Path, eleven: &str) -> App {
         let bin = |p: &str| root.join("bin").join(p);
         let tools = Tools {
             claude: bin("claude"),
@@ -69,7 +74,11 @@ impl App {
             github: Default::default(),
             apps: None,
             releases: None,
-            voice: Default::default(),
+            voice: {
+                let mut voice = veronica_engine::voice::Voice::default();
+                voice.eleven = eleven.into();
+                voice
+            },
         };
         App::start(root, |home, out| Engine::start_with(home, "t".into(), tools, out))
     }

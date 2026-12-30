@@ -20,6 +20,7 @@ pub fn args(library: &str, model: &str, threads: &str) -> [String; 4] {
 /// First thing in the programs that have the engine: hears until its input
 /// ends, if that is what this process was started for.
 pub fn serve_if_asked() {
+    crate::mouth::serve_if_asked();
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() != Some(ASKED) {
         return;

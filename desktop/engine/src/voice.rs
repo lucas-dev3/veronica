@@ -44,6 +44,11 @@ pub struct Voice {
     pub models: Vec<Model>,
     /// What hears with the models that stay loaded; empty for this program.
     pub ear: PathBuf,
+    /// Where ElevenLabs answers, that speaks in a call.
+    pub eleven: String,
+    pub openai: String,
+    /// Whether a call asks the service of the agent's account if it answers.
+    pub probe: bool,
     ready: Arc<Mutex<Ready>>,
 }
 
@@ -73,7 +78,7 @@ const MODELS: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/53598
 const PARAKEET: &str = "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/35156454d1a39de06863303dd209fd2bed6ee079";
 /// Thirty seconds of 16 kHz mono, 16 bits, and the header.
 const MAX_WAV: usize = 30 * 16000 * 2 + 44;
-const TRANSCRIBE_LIMIT: Duration = Duration::from_secs(10 * 60);
+pub(crate) const TRANSCRIBE_LIMIT: Duration = Duration::from_secs(10 * 60);
 const DOWNLOAD_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
 const CANCELLED: &str = "cancelado";
 
@@ -100,7 +105,7 @@ impl Voice {
             model("small", "ggml-small-q5_1.bin", "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", 190_085_487),
             model("turbo", "ggml-large-v3-turbo-q5_0.bin", "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", 574_041_195),
         ];
-        Voice { dir, program, models, ear: PathBuf::new(), ready: Default::default() }
+        Voice { dir, program, models, ear: PathBuf::new(), eleven: crate::call::ELEVEN.into(), openai: crate::call::OPENAI.into(), probe: true, ready: Default::default() }
     }
 
     fn model(&self, id: &str) -> Result<&Model, String> {
@@ -399,7 +404,7 @@ impl Drop for Gone {
     }
 }
 
-fn run(command: &mut Command, control: &Control, limit: Duration) -> Result<(), String> {
+pub(crate) fn run(command: &mut Command, control: &Control, limit: Duration) -> Result<(), String> {
     let mut last = String::new();
     let end = process::run(command, control, limit, |line| {
         if !line.trim().is_empty() {
@@ -421,7 +426,7 @@ fn ended(end: End, last: String) -> Result<(), String> {
 
 /// Downloads to a file beside `to`, and only takes its place when it is what
 /// was expected.
-fn fetch(remote: &Remote, to: &Path, control: &Control, count: &mut impl FnMut(u64)) -> Result<(), String> {
+pub(crate) fn fetch(remote: &Remote, to: &Path, control: &Control, count: &mut impl FnMut(u64)) -> Result<(), String> {
     if control.stopped() {
         return Err(CANCELLED.into());
     }
@@ -587,7 +592,7 @@ echo " [Música] Liste os arquivos." > "$out.txt""#;
         let base = serve(vec![("programa", program.clone()), ("um", one.clone()), ("dois", two.clone())]);
         let remote = |file: &str, bytes: &[u8]| Remote { url: format!("{base}/{file}"), sha256: sum(bytes), size: bytes.len() as u64 };
         let model = |id: &str, bytes: &[u8]| Model { id: id.into(), file: format!("{id}.bin"), remote: remote(id, bytes), stays: false };
-        Voice { dir: root.join("voz"), program: remote("programa", &program), models: vec![model("um", &one), model("dois", &two)], ear: PathBuf::new(), ready: Default::default() }
+        Voice { dir: root.join("voz"), program: remote("programa", &program), models: vec![model("um", &one), model("dois", &two)], ear: PathBuf::new(), eleven: crate::call::ELEVEN.into(), openai: crate::call::OPENAI.into(), probe: true, ready: Default::default() }
     }
 
     fn flags(voice: &Voice, key: &str) -> Vec<bool> {
