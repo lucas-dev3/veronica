@@ -1,4 +1,5 @@
 //! A call, as the app makes it: a fake claude writes, a fake ElevenLabs speaks.
+#![cfg(unix)]
 mod common;
 
 use std::io::{Read, Write};

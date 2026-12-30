@@ -3,6 +3,26 @@
 O texto de cada versão é o que o app mostra a quem vai atualizar. Escreva a
 seção `## X.Y.Z` antes de criar a tag: sem ela a versão não é publicada.
 
+## 0.5.0
+
+### Novidades
+
+- Ligação por voz com um agente, no app do Windows e com internet: você fala, ele responde em voz alta e você pode cortar falando por cima. Em Configurações > Voz, escolha quem fala (ElevenLabs, com a sua chave, ou o Kokoro, neste computador) e quem ouve (este computador, OpenAI ou ElevenLabs).
+- Terminal no painel (Ctrl+J), na pasta do agente, com vários terminais, copiar e colar, e a opção de levar um para uma aba.
+- As permissões da Veronica são escolhidas na tela.
+- Os passos do agente aparecem abertos enquanto ele trabalha.
+- Aviso de versão nova do Claude Code, com atualização sem parar os agentes, e botão Atualizar na tela de provedores.
+- Uma skill citada no meio da frase também é carregada.
+
+### Mudou: confira os seus agentes
+
+- A escolha de ferramentas por agente saiu. Todo agente agora tem todas, inclusive os que antes eram limitados. Para tirar ferramentas, escreva nas instruções a linha `Restrições:` com o que ele não pode (ler, escrever, terminal, internet).
+- Agente com acesso total não pede confirmação, mesmo em conversa que veio de outro agente com cautela.
+
+### Correções
+
+- A saída das ferramentas é limitada a 16 KB.
+
 ## 0.4.0
 
 ### Novidades
