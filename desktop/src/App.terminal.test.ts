@@ -4,7 +4,7 @@ import { mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineEvent } from "./lib/client";
 
-const engine = vi.hoisted(() => ({ say: (_: EngineEvent) => {}, sent: [] as { id?: number; method: string; params: Record<string, unknown> }[], viewLoaded: false, next: 0 }));
+const engine = vi.hoisted(() => ({ say: (_: EngineEvent) => {}, sent: [] as { id?: number; method: string; params: Record<string, unknown> }[], viewLoaded: false, next: 0, refuse: "" }));
 
 // Imported for the first time only when the app asks for a terminal.
 vi.mock("./lib/terminal-view", async (real) => {
@@ -28,6 +28,7 @@ vi.mock("./transport", async (real) => {
         const m = JSON.parse(text);
         engine.sent.push(m);
         if (m.id === undefined) return;
+        if (m.method === "terminal.open" && engine.refuse) return line({ type: "response", id: m.id, error: { message: engine.refuse } });
         line({ type: "response", id: m.id, result: m.method === "terminal.open" ? { id: ++engine.next, title: `sh · ${engine.next}` } : {} });
       },
     },
@@ -63,6 +64,7 @@ async function toTab() {
 
 beforeEach(() => {
   engine.sent = [];
+  engine.refuse = "";
   app = mount(App, { target: document.body });
 });
 afterEach(async () => {
@@ -154,5 +156,54 @@ describe("the terminal in the app", () => {
     // Outside it the same key is the app's.
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", ctrlKey: true, bubbles: true }));
     await until(() => asked("terminal.close").length);
+  });
+
+  const panel = () => $("section.terminal:not([hidden])");
+  const ctrlJ = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", ctrlKey: true, bubbles: true }));
+
+  it("TERM-12 closing a terminal in the panel ends its shell", async () => {
+    await open();
+    $('button[aria-label^="Fechar o terminal"]')!.click();
+    await until(() => asked("terminal.close").length);
+    expect(asked("terminal.close")[0].params).toEqual({ id: engine.next });
+    expect($("section.terminal")).toBeNull();
+  });
+
+  it("TERM-06 Ctrl+J hides the panel and keeps the shell", async () => {
+    await open();
+    expect(panel()).not.toBeNull();
+    ctrlJ();
+    await until(() => !panel());
+    expect($("section.terminal")).not.toBeNull();
+    expect(asked("terminal.close")).toEqual([]);
+  });
+
+  it("TERM-01 showing the panel again opens no other terminal", async () => {
+    await open();
+    ctrlJ();
+    await until(() => !panel());
+    ctrlJ();
+    await until(() => panel());
+    $('button[aria-label="Terminal"]')!.click();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(asked("terminal.open")).toHaveLength(1);
+    expect(document.querySelectorAll(".terminal .pick")).toHaveLength(1);
+  });
+
+  it("TERM-08 a shell that does not start says why in a terminal", async () => {
+    await until(() => $('button[aria-label="Terminal"]'));
+    engine.refuse = "spawn: Não foi possível abrir o terminal: sem shell";
+    $('button[aria-label="Terminal"]')!.click();
+    await until(() => $(".terminal .pick.ended"));
+    // One the screen made: the engine has none, so the id is its own.
+    await vi.waitFor(async () => expect(await screen(-1)).toContain("Não foi possível abrir o terminal: sem shell"));
+  });
+
+  it("TERM-13 the refusal of an eleventh terminal is shown", async () => {
+    await open();
+    engine.refuse = "limite: Limite de 10 terminais abertos";
+    $('button[aria-label="Novo terminal"]')!.click();
+    await until(() => document.body.textContent!.includes("Limite de 10 terminais abertos"));
+    expect(document.querySelectorAll(".terminal .pick")).toHaveLength(1);
   });
 });
