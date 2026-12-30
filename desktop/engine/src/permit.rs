@@ -168,13 +168,14 @@ fn exposes(home: &Path, workdir: &Path, input: &Value) -> bool {
     wide(&folder) || hidden(written) || hidden(file.strip_prefix(&folder).unwrap_or(&file))
 }
 
-/// Whether a call waits for the user.
-fn asks(home: &Path, agent: &str, workdir: &Path, careful: bool, name: &str, input: &Value) -> bool {
+/// Whether a call waits for the user. A free agent runs commands and changes
+/// files without asking, whoever the work came from.
+fn asks(home: &Path, agent: &str, workdir: &Path, name: &str, input: &Value) -> bool {
     if name == "attach_file" {
         return exposes(home, workdir, input);
     }
     // get_attachment makes a file: it is decided as write_file is.
-    let gated = matches!(name, "shell" | "start_background" | "write_file" | "edit_file" | "delete_file" | "get_attachment") && (careful || !free(home, agent));
+    let gated = matches!(name, "shell" | "start_background" | "write_file" | "edit_file" | "delete_file" | "get_attachment") && !free(home, agent);
     gated && !rule(workdir, name, input).is_some_and(|(kind, value)| allowed(home, agent, kind, &value))
 }
 
@@ -280,15 +281,13 @@ pub struct Caller<'a> {
     pub home: &'a Path,
     pub agent: &'a str,
     pub workdir: &'a Path,
-    /// What it does now came from who must ask, so it asks too.
-    pub careful: bool,
     pub stop: &'a AtomicBool,
 }
 
 /// The card a call of a tool shows before it runs; None when it does not ask.
-pub fn card_for(home: &Path, agent: &str, workdir: &Path, careful: bool, name: &str, input: &Value) -> Option<Card> {
+pub fn card_for(home: &Path, agent: &str, workdir: &Path, name: &str, input: &Value) -> Option<Card> {
     let keys_there = touches(name) && input["path"].as_str().is_some_and(|p| keys(home, &workdir.join(p)));
-    (!keys_there && asks(home, agent, workdir, careful, name, input)).then(|| card(workdir, name, input))
+    (!keys_there && asks(home, agent, workdir, name, input)).then(|| card(workdir, name, input))
 }
 
 /// The card of a tool of an app; None when it does not ask. What the service
@@ -314,12 +313,12 @@ pub fn app_run(caller: Caller, name: &str, input: &Value, read_only: bool, ask: 
 /// Runs a tool of the agent: asks first when it must, keeps the keys out of
 /// reach and records what happened.
 pub fn run(caller: Caller, name: &str, input: &Value, ask: Question, act: impl FnOnce() -> Option<Result<String, String>>) -> Result<String, String> {
-    let Caller { home, agent, workdir, careful, stop } = caller;
+    let Caller { home, agent, workdir, stop } = caller;
     let touches_keys = || touches(name) && input["path"].as_str().is_some_and(|p| keys(home, &workdir.join(p)));
     let mut refusal = None;
     if touches_keys() {
         refusal = Some(KEYS);
-    } else if asks(home, agent, workdir, careful, name, input) {
+    } else if asks(home, agent, workdir, name, input) {
         let shown = card(workdir, name, input);
         let approved = shown.target.clone();
         if !wait(ask(name, input, shown), stop) {
@@ -382,7 +381,7 @@ mod tests {
                 send.send(answer).unwrap();
                 heard
             };
-            let caller = Caller { home: &home, agent: "ana", workdir: &home, careful: false, stop: &stop };
+            let caller = Caller { home: &home, agent: "ana", workdir: &home, stop: &stop };
             app_run(caller, name, &json!({"t": "x"}), read_only, &question, || {
                 ran.set(ran.get() + 1);
                 Ok("feito".into())

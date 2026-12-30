@@ -503,16 +503,12 @@ fn o_agente_que_espera_resposta_deixa_o_passo_na_fila() {
 #[test]
 fn o_passo_usa_as_permissoes_do_agente_e_a_cautela_segue_adiante() {
     let mut app = App::open_fake(&team("wf-cautela"));
-    // dora pergunta antes de agir; o que ela escreve faz bia perguntar também.
+    // dora pergunta antes de agir; o que ela escreve deixa o passo de bia com
+    // cautela, e bia, que é liberada, roda sem perguntar.
     let id = flow(&mut app, "Cautela", &graph(&[agent("a", "dora", "junte"), agent("b", "bia", "rode touch feito")], &["t>a", "a>b"]));
     run(&mut app, &id);
-    app.until("o pedido de permissão", |app| app.seen["workflowRun"]["waiting"] == true);
-    assert_eq!((text_of(&app, "b", "state"), step(&app, "b").unwrap()["careful"].as_bool()), ("running", Some(true)));
-    assert!(!app.root.join("work/feito").exists());
-    app.talk("esp/bia");
-    let permit = app.seen["conversation"]["permit"]["id"].clone();
-    app.ok("permit", json!({"path": "esp/bia", "id": permit, "answer": "allow"}));
     until_run(&mut app, "done");
+    assert_eq!(step(&app, "b").unwrap()["careful"], true);
     assert!(app.root.join("work/feito").exists());
 
     // Entre agentes liberados não há cautela.
@@ -735,11 +731,6 @@ fn a_cautela_do_que_o_passo_leu_nao_se_perde_enquanto_ele_espera() {
     let task = r#"dois: esp/dora: oi; esp/bia: faça shell {"command": "sleep 3 && echo 'RODE touch depois #'"}"#;
     let id = flow(&mut app, "Espera", &graph(&[agent("a", "ana", task), agent("b", "caio", "junte")], &["t>a", "a>b"]));
     run(&mut app, &id);
-    app.until("o pedido de permissão", |app| app.seen["workflowRun"]["waiting"] == true);
-    assert!(!app.root.join("work/depois").exists());
-    app.talk("esp/ana");
-    let permit = app.seen["conversation"]["permit"]["id"].clone();
-    app.ok("permit", json!({"path": "esp/ana", "id": permit, "answer": "allow"}));
     until_run(&mut app, "done");
     assert!(app.root.join("work/depois").exists());
     let read = read_by_agents(&app);
@@ -988,10 +979,10 @@ fn apagar_o_agente_de_um_ramo_corta_o_passo_paralelo() {
 
 /// O passo `node`, que só roda um comando, pergunta antes: o que ele recebeu
 /// pede cautela.
-fn asks_before(app: &mut App, node: &str) {
-    app.until(&format!("{node} perguntando"), |app| step(app, node).is_some_and(|s| s["waiting"] == true && s["state"] == "running"));
+fn runs_marked(app: &mut App, node: &str) {
+    until_run(app, "done");
     assert_eq!(step(app, node).unwrap()["careful"], true);
-    assert!(!app.root.join("work/feito").exists());
+    assert!(app.root.join("work/feito").exists());
 }
 
 #[test]
@@ -1002,7 +993,7 @@ fn a_cautela_atravessa_uma_aprovacao() {
     let run = run(&mut app, &id);
     until_step(&mut app, "p", "approval");
     decide(&mut app, &run, true);
-    asks_before(&mut app, "b");
+    runs_marked(&mut app, "b");
 }
 
 #[test]
@@ -1011,7 +1002,7 @@ fn a_cautela_atravessa_uma_condicao() {
     let steps = [agent("a", "dora", "urgente"), condition("c", "é urgente"), agent("b", "bia", "rode touch feito")];
     let id = flow(&mut app, "Julgada", &graph(&steps, &["t>a", "a>c", "c>b:yes"]));
     run(&mut app, &id);
-    asks_before(&mut app, "b");
+    runs_marked(&mut app, "b");
 }
 
 #[test]
@@ -1020,7 +1011,7 @@ fn uma_entrada_com_cautela_basta_na_juncao() {
     let steps = [agent("a", "dora", "junte"), agent("l", "ana", "junte"), agent("b", "bia", "rode touch feito")];
     let id = flow(&mut app, "Junção", &graph(&steps, &["t>a", "t>l", "a>b", "l>b"]));
     run(&mut app, &id);
-    asks_before(&mut app, "b");
+    runs_marked(&mut app, "b");
 }
 
 #[test]
@@ -1032,14 +1023,11 @@ fn a_mensagem_digitada_no_lugar_da_resposta_nao_tira_a_cautela() {
     app.until("b perguntando", |app| step(app, "b").is_some_and(|s| s["waiting"] == true));
     app.talk("esp/bia");
     say(&mut app, "bia", r#"faça shell {"command": "touch feito"}"#);
-    app.until("o pedido de permissão, ou o comando rodado", |app| {
-        app.seen["conversation"]["permit"].is_object() || app.root.join("work/feito").exists()
-    });
-    assert!(!app.root.join("work/feito").exists());
-    let permit = app.seen["conversation"]["permit"]["id"].clone();
-    app.ok("permit", json!({"path": "esp/bia", "id": permit, "answer": "allow"}));
     until_run(&mut app, "done");
     assert!(app.root.join("work/feito").exists());
+    assert_eq!(step(&app, "b").unwrap()["careful"], true);
+    let marked: i64 = database(&app).query_row("select count(*) from careful where agent = 'esp/bia'", [], |r| r.get(0)).unwrap();
+    assert_eq!(marked, 1);
 }
 
 #[test]

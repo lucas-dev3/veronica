@@ -303,8 +303,8 @@ fn workdir(input: &Value) -> &Path {
 
 /// What the engine puts in a call before it is decided: the folder, and for a
 /// copy the file it will make, so that the card shows it and nothing else is
-/// written. True when what is copied is read with care.
-pub fn prepare(home: &Path, folder: &Path, name: &str, input: &mut Value) -> Result<bool, String> {
+/// written.
+pub fn prepare(home: &Path, folder: &Path, name: &str, input: &mut Value) -> Result<(), String> {
     // Only what the tool takes: the card shows the call, and a field of the
     // agent's own would be read there as part of it.
     let taken: &[&str] = if name == "get_attachment" { &["attachmentId"] } else { &["cardId", "path"] };
@@ -313,11 +313,10 @@ pub fn prepare(home: &Path, folder: &Path, name: &str, input: &mut Value) -> Res
     }
     input["workdir"] = folder.display().to_string().into();
     if name != "get_attachment" {
-        return Ok(false);
+        return Ok(());
     }
     let db = db::open(home)?;
-    let (card, name, _) = kept(&db, home, input["attachmentId"].as_str().unwrap_or_default())?;
-    let careful = db.query_row("select careful from cards where id = ?1", [card], |r| r.get(0)).map_err(said)?;
+    let (_, name, _) = kept(&db, home, input["attachmentId"].as_str().unwrap_or_default())?;
     // A link called anexos does not take the copy elsewhere.
     let dir = permit::reachable(home, folder, "anexos")?;
     // The first name nothing has, a link either.
@@ -325,7 +324,7 @@ pub fn prepare(home: &Path, folder: &Path, name: &str, input: &mut Value) -> Res
     let copy = free.ok_or_else(|| format!("já há {MAX_SAME} arquivos com o nome {name} em {}", dir.display()))?.display().to_string();
     permit::reachable(home, folder, &copy)?;
     input["path"] = copy.into();
-    Ok(careful)
+    Ok(())
 }
 
 /// attach_file of an agent: the id of the attachment.
@@ -942,7 +941,7 @@ mod tests {
     /// A call through the gate, as the engine makes it: what it says, the card
     /// that was shown (target and "always") and what the record says.
     fn gate(home: &Path, agent: &str, turn: bool, work: &Path, name: &str, mut input: Value, answer: bool) -> (Result<String, String>, Option<(PathBuf, bool)>, bool) {
-        let source = prepare(home, work, name, &mut input).unwrap();
+        prepare(home, work, name, &mut input).unwrap();
         let shown = std::cell::RefCell::new(None);
         let question = |_: &str, _: &Value, card: permit::Card| {
             *shown.borrow_mut() = Some((card.target.unwrap(), card.always));
@@ -951,8 +950,7 @@ mod tests {
             heard
         };
         let stop = std::sync::atomic::AtomicBool::new(false);
-        let careful = turn || source;
-        let caller = permit::Caller { home, agent, workdir: work, careful, stop: &stop };
+        let caller = permit::Caller { home, agent, workdir: work, stop: &stop };
         let done = permit::run(caller, name, &input, &question, || Some(boards::call(home, agent, name, &input, turn).map(|d| d.said)));
         let log = fs::read_to_string(home.join("audit.jsonl")).unwrap();
         let allowed = serde_json::from_str::<Value>(log.lines().last().unwrap()).unwrap()["allowed"] == true;
@@ -968,14 +966,13 @@ mod tests {
         let one = attach_to(&home, &card, "nota.txt", b"x");
         let dir = work.canonicalize().unwrap().join("anexos");
         let get = |agent: &str, turn: bool, answer: bool| gate(&home, agent, turn, &work, "get_attachment", json!({"attachmentId": one, "path": "/tmp/outro"}), answer);
-        // Refused: by who asks, and by who is free when the turn is careful.
-        for (agent, turn) in [("bia", false), ("ana", true)] {
-            let (done, shown, allowed) = get(agent, turn, false);
-            assert!(done.unwrap_err().contains(DENIED), "{agent}");
-            assert_eq!(shown, Some((dir.join("nota.txt"), false)), "{agent}");
-            assert!(!allowed && !dir.exists(), "{agent}");
-        }
-        let (done, shown, allowed) = get("ana", false, false);
+        // Refused by who asks.
+        let (done, shown, allowed) = get("bia", false, false);
+        assert!(done.unwrap_err().contains(DENIED));
+        assert_eq!(shown, Some((dir.join("nota.txt"), false)));
+        assert!(!allowed && !dir.exists());
+        // Who is free is not asked, even in a careful turn.
+        let (done, shown, allowed) = get("ana", true, false);
         assert_eq!(done.unwrap(), format!("anexo copiado para {}", dir.join("nota.txt").display()));
         assert!(shown.is_none() && allowed);
         let (done, shown, allowed) = get("bia", false, true);
@@ -985,12 +982,11 @@ mod tests {
         permit::remember(&home, "bia", &work, "write_file", &json!({"path": "a.txt"})).unwrap();
         let (done, shown, _) = get("bia", false, false);
         assert!(done.is_ok() && shown.is_none());
-        // From a card read with care it asks even who is free.
+        // Nor from a card read with care.
         db::open(&home).unwrap().execute("update cards set careful = 1", []).unwrap();
         let (done, shown, allowed) = get("ana", false, false);
-        assert!(done.unwrap_err().contains(DENIED));
-        assert_eq!(shown, Some((dir.join("nota (4).txt"), false)));
-        assert!(!allowed && !dir.join("nota (4).txt").exists());
+        assert!(done.is_ok() && shown.is_none() && allowed);
+        assert!(dir.join("nota (4).txt").is_file());
     }
 
     #[cfg(unix)]
@@ -1026,11 +1022,11 @@ mod tests {
         let (home, _, card, work, _) = with_folder("portao-larga");
         let user = PathBuf::from(std::env::var_os("HOME").unwrap());
         for folder in [user.as_path(), user.parent().unwrap(), Path::new("/")] {
-            let asked = permit::card_for(&home, "ana", folder, false, "attach_file", &json!({"path": "qualquer.txt"}));
+            let asked = permit::card_for(&home, "ana", folder, "attach_file", &json!({"path": "qualquer.txt"}));
             // Outside the folder or protected it is refused, not asked.
             assert!(asked.is_some_and(|c| !c.always), "{}", folder.display());
         }
-        assert!(permit::card_for(&home, "ana", &work, false, "attach_file", &json!({"path": "nota.txt"})).is_none());
+        assert!(permit::card_for(&home, "ana", &work, "attach_file", &json!({"path": "nota.txt"})).is_none());
         let file = work.join("nota.txt").display().to_string();
         let (done, shown, allowed) = gate(&home, "ana", false, Path::new("/"), "attach_file", json!({"cardId": card, "path": file}), false);
         assert!(done.unwrap_err().contains(DENIED) && shown.is_some() && !allowed);

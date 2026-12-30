@@ -627,7 +627,7 @@ impl Worker {
         let tools = session.options.tools.clone();
         let apps = session.options.apps.clone();
         let (home, agent, ask_user) = (self.home.clone(), self.agent.clone(), self.ask_user.clone());
-        let (careful, from_user, stop, granted) = (self.careful.clone(), self.from_user.clone(), self.stop.clone(), self.granted.clone());
+        let (from_user, stop, granted) = (self.from_user.clone(), self.stop.clone(), self.granted.clone());
         let github = self.tools.github.clone();
         let (turns, turn) = (self.turns.clone(), self.turns.load(Ordering::SeqCst));
         thread::spawn(move || {
@@ -705,8 +705,8 @@ impl Worker {
                             input["minutes"] = background::minutes(&input["minutes"]).into();
                         }
                         // None for one that cannot run: it says why when it does.
-                        let source = if notes::IN_FOLDER.contains(&name.as_str()) { notes::prepare(&home, &workdir, &name, &mut input).ok() } else { Some(false) };
-                        source.and_then(|source| permit::card_for(&home, &agent, &workdir, source || careful.load(Ordering::SeqCst), &name, &input))
+                        let ready = !notes::IN_FOLDER.contains(&name.as_str()) || notes::prepare(&home, &workdir, &name, &mut input).is_ok();
+                        ready.then(|| permit::card_for(&home, &agent, &workdir, &name, &input)).flatten()
                     };
                     if let Some(card) = card {
                         let target = card.target.clone();
@@ -724,7 +724,7 @@ impl Worker {
                         && !edits.is_empty()
                         && edits.iter().all(|(name, _)| has(name))
                         && edits.iter().all(|(name, input)| {
-                            let caller = permit::Caller { home: &home, agent: &agent, workdir: &workdir, careful: careful.load(Ordering::SeqCst), stop: &stop };
+                            let caller = permit::Caller { home: &home, agent: &agent, workdir: &workdir, stop: &stop };
                             permit::run(caller, name, input, &question, || Some(Ok("edição permitida".into()))).is_ok()
                         })
                 }

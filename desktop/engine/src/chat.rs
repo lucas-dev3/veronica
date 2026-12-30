@@ -1237,21 +1237,17 @@ impl Worker {
                 if notes::IN_FOLDER.contains(&name) {
                     // The folder is the engine's to say: what was sent there is dropped.
                     let mut input = input.clone();
-                    let source = match notes::prepare(&home, &workdir, name, &mut input) {
-                        Ok(source) => source,
-                        Err(why) => {
-                            let done = Err(format!("{name}: {why}"));
-                            permit::record(&home, &agent, name, &input, false, &done);
-                            return done;
-                        }
-                    };
+                    if let Err(why) = notes::prepare(&home, &workdir, name, &mut input) {
+                        let done = Err(format!("{name}: {why}"));
+                        permit::record(&home, &agent, name, &input, false, &done);
+                        return done;
+                    }
                     let question = |tool: &str, input: &Value, card: permit::Card| {
                         let (answer, heard) = mpsc::channel();
                         ask_user(Pending { id: claude::uuid(), tool: tool.into(), input: input.clone(), workdir: workdir.clone(), card, answer });
                         heard
                     };
-                    let careful = source || careful.load(Ordering::SeqCst);
-                    let caller = permit::Caller { home: &home, agent: &agent, workdir: &workdir, careful, stop: &stop };
+                    let caller = permit::Caller { home: &home, agent: &agent, workdir: &workdir, stop: &stop };
                     return permit::run(caller, name, &input, &question, || Some(team(name, &input)));
                 }
                 if team::NAMES.contains(&name) || rooms::NAMES.contains(&name) || tasks::NAMES.contains(&name) || memory::NAMES.contains(&name) || boards::NAMES.contains(&name) || name == background::STOP {
@@ -1265,7 +1261,7 @@ impl Worker {
                         ask_user(Pending { id: claude::uuid(), tool: tool.into(), input: input.clone(), workdir: workdir.clone(), card, answer });
                         heard
                     };
-                    let caller = permit::Caller { home: &home, agent: &agent, workdir: &workdir, careful: careful.load(Ordering::SeqCst), stop: &stop };
+                    let caller = permit::Caller { home: &home, agent: &agent, workdir: &workdir, stop: &stop };
                     return permit::app_run(caller, name, input, app.read_only, &question, || match apps_cli::is(&app.app) {
                         true => apps_cli::call(&home, name, input, &workdir, &stop),
                         false => apps::call_same(&home, name, input, &app.revision),
@@ -1350,7 +1346,7 @@ impl Worker {
                         ask_user(Pending { id: claude::uuid(), tool: tool.into(), input: input.clone(), workdir: workdir.clone(), card, answer });
                         heard
                     };
-                    let caller = permit::Caller { home: &home, agent: &agent, workdir: &workdir, careful: careful.load(Ordering::SeqCst), stop: &stop };
+                    let caller = permit::Caller { home: &home, agent: &agent, workdir: &workdir, stop: &stop };
                     // What runs aside is started by the engine, which outlives the turn.
                     let aside = || {
                         (name == background::START).then(|| team(name, &json!({"command": input["command"], "minutes": input["minutes"], "workdir": workdir.display().to_string()})))

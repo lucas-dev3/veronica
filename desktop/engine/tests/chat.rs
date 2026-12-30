@@ -792,32 +792,101 @@ fn nao_ha_sempre_para_a_pasta_do_usuario_nem_para_o_que_comeca_com_ponto() {
     }
 }
 
-#[test]
-fn quem_pergunta_nao_age_pelo_colega_liberado() {
-    let mut app = asking("delegado", &["ana"]);
-    app.send("peça bia: demore");
-    app.until("terminou");
-    app.until_state_of("esp/bia", "esperando você", true);
+/// The rows that mark an agent to be read with care.
+fn marked(app: &App, path: &str) -> i64 {
+    app.database().query_row("select count(*) from careful where agent = ?1", [path], |r| r.get(0)).unwrap()
+}
+
+/// `file` was made with no card anywhere, and the conversation `key` is still
+/// marked to be read with care.
+fn ran_marked(app: &mut App, file: &str, key: &str) {
+    let file = app.root.join("work").join(file);
+    app.until_that("the command", |_| file.exists());
+    assert_eq!(app.permit, Value::Null);
+    assert_eq!(app.room["permits"], Value::Null);
+    assert_eq!(app.thread["permit"], Value::Null);
+    assert!(app.task_permits.as_array().is_none_or(Vec::is_empty), "{}", app.task_permits);
+    assert_eq!(marked(app, key), 1, "{key}");
 }
 
 #[test]
-fn a_resposta_de_quem_pergunta_tambem_deixa_o_liberado_perguntando() {
+fn quem_pergunta_nao_faz_o_colega_liberado_perguntar() {
+    let mut app = asking("delegado", &["ana"]);
+    app.send(&format!("peça bia: faça shell {}", json!({"command": "echo x > delegado.txt"})));
+    app.until("terminou");
+    let file = app.root.join("work/delegado.txt");
+    app.until_that("the command of bia", |_| file.exists());
+    app.until_state_of("esp/bia", "trabalhando", false);
+    // The mark is there all the same: it is the card that does not come.
+    assert_eq!(marked(&app, "esp/bia"), 1);
+    assert!(audit(&app).iter().any(|e| e["agent"] == "esp/bia" && e["tool"] == "shell" && e["allowed"] == true));
+}
+
+#[test]
+fn o_liberado_marcado_usa_os_arquivos_sem_perguntar_e_nao_alcanca_as_chaves() {
+    let mut app = App::start("liberado-marcado");
+    app.db("insert into carry_careful (agent) values ('esp/ana')");
+    let keys = app.root.join("home/providers.yaml");
+    let calls = json!([
+        ["write_file", {"path": "a.txt", "content": "um"}],
+        ["edit_file", {"path": "a.txt", "old": "um", "new": "dois"}],
+        ["start_background", {"command": "echo x > fundo.txt"}],
+        ["read_file", {"path": keys}],
+    ]);
+    app.send(&format!("usos: {calls}"));
+    let file = app.root.join("work/fundo.txt");
+    app.until_that("the calls", |app| file.exists() && app.state == "terminou");
+    assert_eq!(app.permit, Value::Null);
+    assert_eq!(marked(&app, "esp/ana"), 1);
+    assert_eq!(fs::read_to_string(app.root.join("work/a.txt")).unwrap(), "dois");
+    let used: Vec<(String, bool)> = audit(&app).iter().map(|e| (e["tool"].as_str().unwrap().into(), e["allowed"].as_bool().unwrap())).collect();
+    let wanted = [("write_file", true), ("edit_file", true), ("start_background", true), ("read_file", false)];
+    assert_eq!(used, wanted.map(|(tool, allowed)| (tool.to_string(), allowed)));
+}
+
+#[test]
+fn quem_deixa_de_ser_liberado_pergunta_ja_na_chamada_seguinte() {
+    let mut app = App::start("perde-acesso");
+    app.send("rode echo a > antes.txt");
+    app.until_that("the command", |app| app.root.join("work/antes.txt").exists() && app.state == "terminou");
+    app.ok("agent.update", json!({"path": "esp/ana", "agent": {"permissoes": "", "instructions": "Seja breve."}}));
+    app.send("rode echo b > depois.txt");
+    app.until("esperando você");
+    assert_eq!(app.permit["tool"], "shell");
+    assert!(!app.root.join("work/depois.txt").exists());
+}
+
+#[test]
+fn o_gpt_liberado_e_marcado_edita_sem_perguntar() {
+    let mut app = gpt("gpt-liberado-marcado");
+    app.ok("agent.update", json!({"path": "esp/gil", "agent": {"permissoes": "liberado", "instructions": "Sou gil."}}));
+    app.db("insert into carry_careful (agent) values ('esp/gil')");
+    app.gil("edite novo.txt oi");
+    let file = app.root.join("work/novo.txt");
+    app.until_that("the edit", |app| file.exists() && app.state == "terminou");
+    assert_eq!(app.permit, Value::Null);
+    app.gil("apague novo.txt");
+    app.until_that("the removal", |app| !file.exists() && app.state == "terminou");
+    assert_eq!(app.permit, Value::Null);
+    assert_eq!(marked(&app, "esp/gil"), 1);
+}
+
+#[test]
+fn a_resposta_de_quem_pergunta_leva_a_cautela_ao_liberado() {
     let mut app = asking("volta", &["bia"]);
     app.send("peça bia: RODE echo x > volta.txt");
-    app.until("esperando você");
-    assert_eq!(app.permit["input"]["command"], "echo x > volta.txt");
-    assert!(!app.root.join("work/volta.txt").exists());
-    answer(&mut app, "deny");
+    ran_marked(&mut app, "volta.txt", "esp/ana");
     app.until("terminou");
-    // What the user asks next is free again.
+    // What the user asks next starts clean.
     app.send("rode echo y > depois.txt");
     app.until("trabalhando");
     app.until("terminou");
     assert!(app.root.join("work/depois.txt").exists());
+    assert_eq!(marked(&app, "esp/ana"), 0);
 }
 
 #[test]
-fn quem_atendia_um_que_pergunta_continua_perguntando_depois_de_reabrir() {
+fn quem_atendia_um_que_pergunta_continua_com_cautela_depois_de_reabrir() {
     let mut app = asking("reabrir-careful", &["ana"]);
     app.send("peça bia: pergunte");
     app.until("terminou");
@@ -827,9 +896,7 @@ fn quem_atendia_um_que_pergunta_continua_perguntando_depois_de_reabrir() {
     let mut app = App::open(root);
     app.ok("open", json!({"path": "esp/bia"}));
     app.ok("answer", json!({"path": "esp/bia", "answers": [{"picked": [], "other": "RODE echo z > z.txt"}]}));
-    app.until("esperando você");
-    assert_eq!(app.permit["input"]["command"], "echo z > z.txt");
-    assert!(!app.root.join("work/z.txt").exists());
+    ran_marked(&mut app, "z.txt", "esp/bia");
 }
 
 #[test]
@@ -949,17 +1016,12 @@ fn parar_o_grupo_encerra_o_trabalho() {
 }
 
 #[test]
-fn a_permissao_aparece_na_sala_tambem_para_quem_atende_quem_pergunta() {
+fn quem_atende_na_sala_quem_pergunta_roda_sem_cartao() {
     let mut app = asking("grupo-permissao", &["ana"]);
     app.group("esp/ana");
     app.post("@ana dê a bia: rode echo x > sala.txt");
-    app.until_room("permit", |app| app.room["permits"][0]["id"].is_string());
-    let permit = app.room["permits"][0].clone();
-    assert_eq!((permit["member"].as_str(), permit["input"]["command"].as_str()), (Some("esp/bia"), Some("echo x > sala.txt")));
-    assert!(!app.root.join("work/sala.txt").exists());
-    app.ok("permit", json!({"path": permit["path"], "id": permit["id"], "answer": "allow"}));
     app.until_said("esp/bia: bia rodou");
-    assert!(app.root.join("work/sala.txt").exists());
+    ran_marked(&mut app, "sala.txt", "#g/esp/bia");
 }
 
 #[test]
@@ -991,15 +1053,14 @@ fn os_grupos_do_go_sao_lidos_uma_vez() {
 }
 
 #[test]
-fn quem_le_na_sala_o_que_escreveu_um_membro_que_pergunta_tambem_pergunta() {
+fn quem_le_na_sala_o_que_escreveu_um_membro_que_pergunta_leva_a_cautela() {
     let mut app = asking("grupo-lido", &["ana"]);
     app.group("esp/ana");
     app.post("@ana olá");
     app.until_said("esp/ana: ana fez: olá");
     app.until_at_rest();
     app.post("@bia rode echo x > lido.txt");
-    app.until_room("permit", |app| app.room["permits"][0]["member"] == "esp/bia");
-    assert!(!app.root.join("work/lido.txt").exists());
+    ran_marked(&mut app, "lido.txt", "#g/esp/bia");
 }
 
 #[test]
@@ -1014,7 +1075,7 @@ fn um_membro_trabalhando_no_grupo_nao_e_editado_e_a_lista_avisa_quando_espera() 
 }
 
 #[test]
-fn reler_na_sala_o_que_escreveu_um_membro_que_pergunta_faz_perguntar() {
+fn reler_na_sala_o_que_escreveu_um_membro_que_pergunta_leva_a_cautela() {
     let mut app = asking("grupo-relido", &["ana"]);
     app.group("esp/ana");
     for post in ["@ana olá", "@bia olá"] {
@@ -1022,8 +1083,7 @@ fn reler_na_sala_o_que_escreveu_um_membro_que_pergunta_faz_perguntar() {
         app.until_at_rest();
     }
     app.post("@bia releia e rode echo x > relido.txt");
-    app.until_room("permit", |app| app.room["permits"][0]["member"] == "esp/bia");
-    assert!(!app.root.join("work/relido.txt").exists());
+    ran_marked(&mut app, "relido.txt", "#g/esp/bia");
 }
 
 #[test]
@@ -1035,8 +1095,7 @@ fn a_cautela_passa_adiante_pelo_que_um_membro_liberado_escreveu_depois_de_ler() 
         app.until_at_rest();
     }
     app.post("@caio rode echo x > repasse.txt");
-    app.until_room("permit", |app| app.room["permits"][0]["member"] == "esp/caio");
-    assert!(!app.root.join("work/repasse.txt").exists());
+    ran_marked(&mut app, "repasse.txt", "#g/esp/caio");
 }
 
 #[test]
@@ -1092,7 +1151,7 @@ fn o_banco_que_recusa_gravar_nao_prende_os_membros() {
 }
 
 #[test]
-fn o_que_um_agente_escreveu_no_grupo_do_go_faz_quem_le_perguntar() {
+fn o_que_um_agente_escreveu_no_grupo_do_go_leva_a_cautela_a_quem_le() {
     let root = App::files("grupo-antigo-cautela");
     fs::create_dir_all(root.join("home/channels/velho")).unwrap();
     fs::write(root.join("home/channels/velho/channel.yaml"), "name: velho\nmembers: [esp/ana, esp/bia]\n").unwrap();
@@ -1101,8 +1160,7 @@ fn o_que_um_agente_escreveu_no_grupo_do_go_faz_quem_le_perguntar() {
     // Every agent of the tests acts without asking: only the old message counts.
     app.ok("channel.open", json!({"name": "velho"}));
     app.ok("channel.post", json!({"name": "velho", "text": "@bia rode echo x > antigo.txt"}));
-    app.until_room("permit", |app| app.room["permits"][0]["member"] == "esp/bia");
-    assert!(!app.root.join("work/antigo.txt").exists());
+    ran_marked(&mut app, "antigo.txt", "#velho/esp/bia");
 }
 
 impl App {
@@ -1166,7 +1224,7 @@ fn a_permissao_da_thread_aparece_nela() {
 }
 
 #[test]
-fn a_thread_de_uma_conversa_com_cautela_pergunta_ate_o_fim() {
+fn a_thread_de_uma_conversa_com_cautela_leva_a_cautela_ate_o_fim() {
     let mut app = App::start("thread-cautela");
     app.db("insert into careful (agent) values ('esp/ana')");
     app.thread_on("a resposta", "explique");
@@ -1174,12 +1232,8 @@ fn a_thread_de_uma_conversa_com_cautela_pergunta_ate_o_fim() {
     let id = app.thread["id"].clone();
     app.db("delete from careful where agent = 'esp/ana'");
     app.ok("thread.post", json!({"id": id, "text": "rode echo x > cautela.txt"}));
-    let limit = std::time::Instant::now() + Duration::from_secs(15);
-    while app.thread["permit"]["id"].is_null() {
-        assert!(std::time::Instant::now() < limit, "no permit: {}", app.thread);
-        app.hear();
-    }
-    assert!(!app.root.join("work/cautela.txt").exists());
+    let key = format!("~{}/esp/ana", id.as_str().unwrap());
+    ran_marked(&mut app, "cautela.txt", &key);
 }
 
 #[test]
@@ -1541,8 +1595,8 @@ fn um_colega_nao_cria_nota_essencial_e_a_nota_dele_leva_a_cautela() {
     app.ok("open", json!({"path": "esp/ana"}));
     app.until_that("a nota", |app| app.lines().iter().any(|l| l.starts_with("info: nota guardada")) && app.state == "terminou");
     assert_eq!(notes(&mut app, "esp/ana")[0]["essential"], false);
-    app.send("notas e rode echo oi");
-    app.until_that("o pedido de permissão", |app| !app.permit.is_null());
+    app.send("notas e rode echo oi > nota.txt");
+    ran_marked(&mut app, "nota.txt", "esp/ana");
 }
 
 #[test]
@@ -1598,10 +1652,11 @@ fn o_historico_do_que_veio_com_cautela_leva_a_cautela() {
     app.ok("send", json!({"path": "esp/bia", "text": "peça esp/ana: zebra"}));
     app.until_that("o pedido", |app| app.lines().iter().any(|l| l.contains("feito por") && l.contains("zebra")) && app.state == "terminou");
     app.ok("conversation.clear", json!({"path": "esp/ana"}));
-    // What the user said asks nothing.
+    // What the user said leaves no mark.
     assert!(told(&mut app, "procure e rode girafa / echo oi").contains("oi") && app.permit.is_null());
-    app.send("procure e rode zebra / echo oi");
-    app.until_that("o pedido de permissão", |app| !app.permit.is_null());
+    assert_eq!(marked(&app, "esp/ana"), 0);
+    app.send("procure e rode zebra / echo oi > historico.txt");
+    ran_marked(&mut app, "historico.txt", "esp/ana");
 }
 
 #[test]
@@ -1655,8 +1710,8 @@ fn esquecer_uma_nota_com_cautela_leva_a_cautela() {
     app.ok("open", json!({"path": "esp/ana"}));
     app.until_that("a nota", |app| app.lines().iter().any(|l| l.starts_with("info: nota guardada")) && app.state == "terminou");
     app.ok("conversation.clear", json!({"path": "esp/ana"}));
-    app.send("esqueça e rode m1 / echo oi");
-    app.until_that("o pedido de permissão", |app| !app.permit.is_null());
+    app.send("esqueça e rode m1 / echo oi > esquecida.txt");
+    ran_marked(&mut app, "esquecida.txt", "esp/ana");
 }
 
 #[test]
@@ -2998,15 +3053,11 @@ fn ler_um_cartao_cuidadoso_deixa_a_conversa_cuidadosa() {
 
     app.db("update cards set careful = 1 where title = 'de fora'");
     app.send("quadro e rode echo b >> lido.txt");
-    app.until("esperando você");
-    assert_eq!(app.permit["tool"], "shell");
+    app.until_that("the command", |app| fs::read_to_string(app.root.join("work/lido.txt")).unwrap() == "a\nb\n" && app.state == "terminou");
+    assert_eq!(app.permit, Value::Null);
     // What it writes from now on is marked too.
     assert_eq!(careful(&app), [false, true]);
-    let kept: i64 = app.database().query_row("select count(*) from careful where agent = 'esp/ana'", [], |r| r.get(0)).unwrap();
-    assert_eq!(kept, 1);
-    answer(&mut app, "deny");
-    app.until("terminou");
-    assert_eq!(fs::read_to_string(app.root.join("work/lido.txt")).unwrap(), "a\n");
+    assert_eq!(marked(&app, "esp/ana"), 1);
 }
 
 #[test]
@@ -3124,7 +3175,7 @@ fn a_tarefa_segue_a_mesma_regra_das_ferramentas_de_anexo() {
 }
 
 #[test]
-fn a_copia_de_um_cartao_cuidadoso_e_o_arquivo_escondido_perguntam_ao_liberado() {
+fn o_liberado_copia_o_anexo_de_um_cartao_cuidadoso_e_o_arquivo_escondido_pergunta() {
     let mut app = App::start("quadro-portao");
     let statuses = kanban(&mut app);
     let card = cartao(&mut app, &statuses[0]);
@@ -3132,12 +3183,9 @@ fn a_copia_de_um_cartao_cuidadoso_e_o_arquivo_escondido_perguntam_ao_liberado() 
     app.db("update cards set careful = 1");
     let copy = app.root.join("work/anexos/nota.txt");
     app.send(&format!("faça get_attachment {}", json!({"attachmentId": one})));
-    app.until("esperando você");
-    assert_eq!((app.permit["tool"].as_str(), app.permit["always"].as_bool()), (Some("get_attachment"), Some(false)));
-    assert_eq!(app.permit["target"], copy.display().to_string());
-    answer(&mut app, "deny");
-    app.until("terminou");
-    assert!(!app.root.join("work/anexos").exists());
+    app.until_that("the copy", |app| copy.exists() && app.state == "terminou");
+    assert_eq!(app.permit, Value::Null);
+    assert_eq!(marked(&app, "esp/ana"), 1);
     fs::write(app.root.join("work/.env"), "segredo").unwrap();
     app.send(&format!("faça attach_file {}", json!({"cardId": card, "path": ".env"})));
     app.until("esperando você");
@@ -3146,7 +3194,7 @@ fn a_copia_de_um_cartao_cuidadoso_e_o_arquivo_escondido_perguntam_ao_liberado() 
     app.until("terminou");
     assert_eq!(lido(&mut app, &card)["attachments"].as_array().unwrap().len(), 1);
     let used: Vec<(String, bool)> = audit(&app).iter().map(|e| (e["tool"].as_str().unwrap().into(), e["allowed"].as_bool().unwrap())).collect();
-    assert_eq!(used, ["get_attachment", "attach_file"].map(|t| (t.to_string(), false)));
+    assert_eq!(used, [("get_attachment", true), ("attach_file", false)].map(|(t, allowed)| (t.to_string(), allowed)));
 }
 
 #[test]
@@ -3168,7 +3216,7 @@ fn o_gpt_pergunta_antes_de_copiar_o_anexo_para_a_pasta() {
 }
 
 #[test]
-fn o_cartao_cuidadoso_e_perguntado_ao_gpt_liberado_antes_de_a_ferramenta_rodar() {
+fn o_gpt_liberado_copia_o_anexo_de_um_cartao_cuidadoso_sem_perguntar() {
     let mut app = gpt("quadro-gpt-cautela");
     app.ok("agent.update", json!({"path": "esp/gil", "agent": {"permissoes": "liberado"}}));
     let statuses = kanban(&mut app);
@@ -3176,13 +3224,10 @@ fn o_cartao_cuidadoso_e_perguntado_ao_gpt_liberado_antes_de_a_ferramenta_rodar()
     let one = app.call("attachment.add", json!({"card": card, "name": "nota.txt", "data": "b2xh"}))["result"]["id"].clone();
     app.db("update cards set careful = 1");
     app.gil(&format!("faça get_attachment {}", json!({"attachmentId": one})));
-    app.until("esperando você");
-    assert_eq!(app.permit["tool"], "get_attachment");
-    // Asked by the request of the program: the tool has not been called.
-    assert!(!app.root.join("bin/rodadas").exists());
-    app.answer_card("deny");
-    app.until_that("the end", |app| app.state == "terminou" && audit(app).len() == 1);
-    assert!(!app.root.join("work/anexos").exists());
+    let copy = app.root.join("work/anexos/nota.txt");
+    app.until_that("the copy", |app| copy.exists() && app.state == "terminou");
+    assert_eq!(app.permit, Value::Null);
+    assert_eq!(marked(&app, "esp/gil"), 1);
 }
 
 /// What the program was given, in order.
@@ -3269,14 +3314,10 @@ fn reading_task(test: &str) -> App {
     app
 }
 
-/// Reading left the task marked, and what it is asked next asks too.
-fn asks_still(app: &mut App, id: &str) {
+/// Reading left the task marked, and what it is asked next runs so.
+fn marked_still(app: &mut App, id: &str) {
     app.send(&format!("complemente {id}: rode echo z > z.txt"));
-    app.until_that("permit", |app| app.task_permits[0]["id"].is_string());
-    assert_eq!(app.task_permits[0]["tool"], "shell");
-    assert!(!app.root.join("work/z.txt").exists());
-    let permit = app.task_permits[0].clone();
-    app.ok("permit", json!({"path": permit["path"], "id": permit["id"], "answer": "deny"}));
+    ran_marked(app, "z.txt", &format!("!{id}/esp/ana"));
 }
 
 fn task_careful(app: &App) -> bool {
@@ -3294,7 +3335,7 @@ fn a_tarefa_interrompida_que_leu_cartao_cuidadoso_continua_cuidadosa() {
     let report: bool = app.database().query_row("select careful from reports", [], |r| r.get(0)).unwrap();
     assert!(report);
     let id = app.task_id();
-    asks_still(&mut app, &id);
+    marked_still(&mut app, &id);
 }
 
 #[test]
@@ -3305,7 +3346,7 @@ fn a_tarefa_fechada_e_reaberta_que_leu_cartao_cuidadoso_continua_cuidadosa() {
     app.until_that("closed", |app| app.tasks == json!([]));
     app.until("terminou");
     assert!(task_careful(&app));
-    asks_still(&mut app, &id);
+    marked_still(&mut app, &id);
 }
 
 #[test]
@@ -3316,7 +3357,7 @@ fn a_marca_da_conversa_da_tarefa_nao_baixa_com_a_da_linha() {
     app.until_that("closed", |app| app.tasks == json!([]));
     app.until("terminou");
     app.db("update tasks set careful = 0");
-    asks_still(&mut app, &id);
+    marked_still(&mut app, &id);
 }
 
 #[test]
@@ -3354,13 +3395,14 @@ fn um_limite_que_so_volta_em_dias_termina_o_turno() {
 }
 
 #[test]
-fn a_oferta_respondida_pela_veronica_nao_dispensa_o_cartao() {
+fn a_oferta_respondida_pela_veronica_leva_a_cautela() {
     let mut app = App::start("oferta");
     app.send("ofereça");
-    app.until_card();
+    app.until_that("the command", |app| audit(app).iter().any(|e| e["tool"] == "shell" && e["allowed"] == true));
     assert!(app.lines().iter().any(|l| l.starts_with("info: continuação automática: continua 1 de 8")), "{:?}", app.lines());
+    assert_eq!(app.permit, Value::Null);
+    assert_eq!(marked(&app, "esp/ana"), 1);
     app.ok("stop", json!({"path": "esp/ana"}));
-    app.until("parado");
 }
 
 /// The instructions of the last run of the program.
@@ -3394,22 +3436,23 @@ fn o_resumo_que_imita_um_aviso_e_recusado() {
 }
 
 #[test]
-fn a_conferencia_depois_de_uma_pergunta_tambem_pede_o_cartao() {
+fn a_conferencia_depois_de_uma_pergunta_tambem_leva_a_cautela() {
     let mut app = App::start("oferta-conferida");
     app.send("três itens, pergunte");
-    app.until_card();
+    app.until_that("the command", |app| audit(app).iter().any(|e| e["tool"] == "shell" && e["allowed"] == true));
     assert!(app.lines().iter().any(|l| l.starts_with("info: conferência de término: continua 1 de 8")), "{:?}", app.lines());
+    assert_eq!(app.permit, Value::Null);
+    assert_eq!(marked(&app, "esp/ana"), 1);
 }
 
 #[test]
-fn a_tarefa_aberta_depois_da_oferta_tambem_pede_o_cartao() {
+fn a_tarefa_aberta_depois_da_oferta_tambem_leva_a_cautela() {
     let mut app = App::start("oferta-delegada");
     app.send("ofereça delegar");
-    let limit = std::time::Instant::now() + Duration::from_secs(15);
-    while !app.permit.is_object() && app.task_permits.as_array().is_none_or(Vec::is_empty) {
-        assert!(std::time::Instant::now() < limit, "no card: {:?}", app.lines());
-        app.hear();
-    }
+    app.until_that("the command of the task", |app| audit(app).iter().any(|e| e["tool"] == "shell" && e["allowed"] == true));
+    assert_eq!(app.permit, Value::Null);
+    assert!(app.task_permits.as_array().is_none_or(Vec::is_empty), "{}", app.task_permits);
+    assert!(task_careful(&app));
 }
 
 #[test]
@@ -3424,7 +3467,7 @@ fn a_conversa_nova_pedida_pelo_agente_nao_apaga_as_threads() {
 }
 
 #[test]
-fn o_resumo_de_uma_conversa_com_cautela_continua_pedindo_permissao() {
+fn o_resumo_de_uma_conversa_com_cautela_continua_com_cautela() {
     let root = App::files("conversa-nova-cautela");
     let file = root.join("home/agents/esp/bia.yaml");
     let asks = fs::read_to_string(&file).unwrap().replace("permissoes: liberado\n", "");
@@ -3434,9 +3477,9 @@ fn o_resumo_de_uma_conversa_com_cautela_continua_pedindo_permissao() {
     app.until_that("o recado", |app| app.saved().contains("Em resposta ao seu pedido"));
     app.send("nova: seguimos");
     app.until_line("info: o agente abriu uma conversa nova");
-    // ana is free to act; what came from the summary of that one is not.
+    // ana is free to act; what came from the summary of that one is still marked.
     app.send("rode echo x > cautela.txt");
-    app.until_card();
+    ran_marked(&mut app, "cautela.txt", "esp/ana");
 }
 
 #[test]
@@ -3786,7 +3829,7 @@ fn o_recado_de_um_colega_liberado_nao_tira_a_cautela_do_resumo() {
     app.db("insert into carry (agent, text) values ('esp/ana', 'seguimos')");
     app.db("insert into carry_careful values ('esp/ana')");
     app.ok("send", json!({"path": "esp/bia", "text": "peça esp/ana: faça shell {\"command\":\"echo x > colega.txt\"}"}));
-    app.until_card();
+    ran_marked(&mut app, "colega.txt", "esp/ana");
 }
 
 #[test]
@@ -4252,7 +4295,7 @@ fn o_formulario_guardado_que_nao_se_le_abre_a_conversa_sem_ele() {
 }
 
 #[test]
-fn a_resposta_ao_formulario_de_um_colega_continua_pedindo_permissao() {
+fn a_resposta_ao_formulario_de_um_colega_continua_com_cautela() {
     let mut app = asking("form-careful", &["ana"]);
     let form = json!({"title": "Posso seguir", "fields": [{"name": "c", "label": "Comando", "type": "text"}]});
     app.send(&format!("peça bia: faça show_ui {form}"));
@@ -4265,9 +4308,7 @@ fn a_resposta_ao_formulario_de_um_colega_continua_pedindo_permissao() {
     let id = app.form["id"].clone();
     let r = app.send_form("esp/bia", &id, json!({"c": "RODE echo z > z.txt"}));
     assert!(r.get("error").is_none(), "{r}");
-    app.until("esperando você");
-    assert_eq!(app.permit["input"]["command"], "echo z > z.txt");
-    assert!(!app.root.join("work/z.txt").exists());
+    ran_marked(&mut app, "z.txt", "esp/bia");
 }
 
 #[test]
