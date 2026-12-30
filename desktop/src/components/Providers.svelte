@@ -4,7 +4,7 @@
   import type { Client } from "../lib/client";
   import { icons } from "../lib/icons";
   import { logos } from "../lib/logos";
-  import type { Account, AccountStatus, Agent, Login } from "../lib/protocol";
+  import type { Account, AccountStatus, Agent, Login, ProviderUpdate } from "../lib/protocol";
   import { newAccount, providers, signIn, stateText, type Provider } from "../lib/providers";
   import { follow, running, seen } from "../lib/running.svelte";
   import { displayName } from "../lib/view";
@@ -42,6 +42,20 @@
     seen.accounts = found;
   }
 
+  /** The versions newer than the installed ones, by provider; it asks in the background and a failure shows nothing. */
+  let newer = $state.raw<Record<string, { version: string; latest: string }>>({});
+  let asked = 0;
+  async function refreshUpdates() {
+    const turn = ++asked;
+    try {
+      const list = await call<ProviderUpdate[]>("provider.updates");
+      if (turn !== asked) return;
+      newer = Object.fromEntries((list ?? []).filter((u) => u.installed && u.update && u.version && u.latest).map((u) => [u.kind, { version: u.version!, latest: u.latest! }]));
+    } catch {
+      if (turn === asked) newer = {};
+    }
+  }
+
   async function check(id: string) {
     seen.statuses[id] = undefined;
     try {
@@ -52,6 +66,8 @@
   }
 
   onMount(async () => {
+    // Slow, and no news without it: the list does not wait.
+    void refreshUpdates();
     try {
       await load();
       await Promise.all(accounts.filter((a) => a.kind !== "api").map((a) => check(a.id)));
@@ -64,6 +80,7 @@
     follow(`install ${kind}`, downloads[kind], async () => {
       await call("provider.install", { kind });
       await load();
+      void refreshUpdates();
       await Promise.all(accounts.filter((a) => a.kind === kind).map((a) => check(a.id)));
     });
 
@@ -181,12 +198,18 @@
             Adicionar conta
           </button>
         {/if}
+        {#if got && running.busy[key]}
+          <button class="pill" onclick={() => cancel("provider.cancel", { kind: p.kind }, key)}>Cancelar</button>
+        {:else if got && newer[p.kind]}
+          <span class="muted state">{newer[p.kind].version} → {newer[p.kind].latest}</span>
+          <button class="primary" aria-label="Atualizar {p.name}" onclick={() => download(p.kind as Provider)}>Atualizar</button>
+        {/if}
       </div>
 
       {#if running.busy[key]}
         <p class="under progress" role="status">
           <span class="spinner" aria-hidden="true"></span>
-          {downloads[p.kind] !== running.busy[key]?.before ? downloads[p.kind] : "Baixando… pode levar alguns minutos."}
+          {downloads[p.kind] !== running.busy[key]?.before ? downloads[p.kind] : got ? "Atualizando… pode levar alguns minutos." : "Baixando… pode levar alguns minutos."}
         </p>
       {/if}
       {#if running.failed[key]}<p class="under error" role="alert">{running.failed[key]}</p>{/if}

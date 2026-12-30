@@ -189,6 +189,15 @@ export interface Conversation {
   activity?: Activity;
 }
 
+/** What `provider.updates` says of one provider: `update` when a newer version is out. */
+export interface ProviderUpdate {
+  kind: string;
+  installed: boolean;
+  version: string | null;
+  latest: string | null;
+  update: boolean;
+}
+
 export interface FieldError {
   field: string;
   message: string;

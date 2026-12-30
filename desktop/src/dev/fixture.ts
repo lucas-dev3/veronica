@@ -290,10 +290,15 @@ export const fixture: Transport = (() => {
       // Three accounts, one of them asleep; the fixture only reads them.
       if (r.method === "provider.list") return reply([{ kind: "claude-code", installed: true }, { kind: "codex", installed: true }, { kind: "muse", installed: !!window.sessionStorage.getItem("muse") }]);
       if (r.method === "provider.install") {
-        say({ type: "provider", kind: r.params.kind, line: "==> Downloading Muse Code" });
+        say({ type: "provider", kind: r.params.kind, line: r.params.kind === "muse" ? "==> Downloading Muse Code" : "==> Updating Claude Code" });
         // Takes a while, as a download does.
-        setTimeout(() => (window.sessionStorage.setItem("muse", "1"), say({ type: "response", id: r.id })), 4000);
+        setTimeout(() => (window.sessionStorage.setItem(r.params.kind === "muse" ? "muse" : `updated ${r.params.kind}`, "1"), say({ type: "response", id: r.id })), 4000);
         return;
+      }
+      // Claude Code is behind until it is installed again.
+      if (r.method === "provider.updates") {
+        const behind = !window.sessionStorage.getItem("updated claude-code");
+        return reply([{ kind: "claude-code", installed: true, version: behind ? "2.1.0" : "2.1.5", latest: "2.1.5", update: behind }, { kind: "codex", installed: true, version: "0.9.0", latest: null, update: false }]);
       }
       if (r.method === "account.add") {
         const counted = window as { adds?: number };
