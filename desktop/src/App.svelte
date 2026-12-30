@@ -29,6 +29,8 @@
   import FileTab from "./components/FileTab.svelte";
   import WindowControls from "./components/WindowControls.svelte";
   import { createClient, type Client } from "./lib/client";
+  import { learn } from "./lib/skillNames.svelte";
+  import type { Skill } from "./lib/skills";
   import { icons } from "./lib/icons";
   import { prefs, set } from "./lib/prefs.svelte";
   import { byActivity } from "./lib/settings";
@@ -488,6 +490,8 @@
     const room = shownRoom;
     app = initial();
     await client!.start();
+    // The chips of the skills in the messages need the names.
+    client!.call<{ skills: Skill[] }>("skill.list", {}).then((r) => learn(r?.skills ?? []), () => {});
     if (path && !failure) reopen(path);
     if (room && !failure) enter(room);
   }

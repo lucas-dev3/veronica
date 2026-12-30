@@ -1,6 +1,7 @@
 <script lang="ts">
   import { render } from "../lib/markdown";
   import { chips, typedChips, type Person } from "../lib/mentions";
+  import { skillNames } from "../lib/skillNames.svelte";
   import type { Entry } from "../lib/protocol";
   import SentFiles from "./SentFiles.svelte";
   import UiBlocks from "./UiBlocks.svelte";
@@ -12,7 +13,7 @@
 </script>
 
 {#if entry.kind === "user"}
-  {#if entry.text}<div class="said plain">{@html typedChips(entry.text, people)}</div>{/if}
+  {#if entry.text}<div class="said plain">{@html typedChips(entry.text, people, skillNames())}</div>{/if}
   {#if entry.files}<SentFiles files={entry.files} />{/if}
 {:else if entry.kind === "text"}
   {#if entry.text?.trim()}<div class="said">{@html html(entry.text)}</div>{/if}
@@ -41,5 +42,8 @@
   /* Someone called by name, in their colour: a click opens the conversation. */
   .said :global(.mention) { display: inline; padding: 1px 7px; border: 1px solid color-mix(in srgb, var(--own) 50%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--own) 18%, transparent); color: inherit; font: inherit; font-weight: 600; line-height: inherit; white-space: nowrap; cursor: pointer; }
   .said :global(.mention)::before { content: "@"; margin-right: 1px; color: color-mix(in srgb, var(--own) 65%, var(--text)); }
+  /* A skill called by "/name": the same chip as in the box one writes in. */
+  .said :global(.skill) { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: color-mix(in srgb, var(--accent) 70%, var(--text)); font-weight: 600; white-space: nowrap; vertical-align: baseline; }
+  .said :global(.skill i) { width: 1em; height: 1em; background: currentColor; mask: var(--skill-icon) center / contain no-repeat; }
   .said :global(.mention:hover) { background: color-mix(in srgb, var(--own) 34%, transparent); border-color: var(--own); }
 </style>

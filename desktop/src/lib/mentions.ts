@@ -1,3 +1,4 @@
+import { skillChips } from "./skills";
 import { displayName } from "./view";
 
 export interface Person {
@@ -46,14 +47,14 @@ const entities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;
 
 /** The same for what the user wrote, shown as typed: code between backticks,
  * as a part of a file sent along, is left alone. */
-export function typedChips(text: string, people: Person[]): string {
+export function typedChips(text: string, people: Person[], skills: ReadonlySet<string> = new Set()): string {
   return text
     .split(/((`+)[\s\S]*?\2)/)
     .map((part, i) => {
       // Of each three: what is outside, the code, and its backticks.
       if (i % 3 === 2) return "";
       const safe = part.replace(/[&<>"]/g, (c) => entities[c]!);
-      return i % 3 ? safe : chips(safe, people);
+      return i % 3 ? safe : chips(skillChips(safe, skills), people);
     })
     .join("");
 }

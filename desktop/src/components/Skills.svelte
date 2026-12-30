@@ -1,6 +1,7 @@
 <!-- The skills of the library: installing from a folder or GitHub, and removing. -->
 <script lang="ts">
   import { onMount } from "svelte";
+  import { learn } from "../lib/skillNames.svelte";
   import type { Client } from "../lib/client";
   import { plain, plainLine } from "../lib/plain";
   import { icons } from "../lib/icons";
@@ -62,6 +63,7 @@
     try {
       const found = await call<{ skills: Skill[]; omitted: number }>("skill.list", {});
       skills = found.skills;
+      learn(found.skills);
       omitted = found.omitted;
     } catch (e) {
       failed = `Não deu para ler as skills: ${(e as Error).message}`;

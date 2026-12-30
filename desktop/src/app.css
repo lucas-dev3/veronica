@@ -12,6 +12,8 @@
   --edge: light-dark(#0000001f, #ffffff17);
   --text: light-dark(#1b1b1f, #ececee);
   --muted: light-dark(#62646b, #8e9096);
+  /* The mark of a skill in its chip (the sparks of the menu), a mask for the colour of the chip. */
+  --skill-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 3l1.8 5.2L17 10l-5.2 1.8L10 17l-1.8-5.2L3 10l5.2-1.8zM18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z'/%3E%3C/svg%3E");
   --accent: light-dark(#0b7285, #5fd0e0);
   --on-accent: light-dark(#ffffff, #06252b);
   --warn: light-dark(#925200, #ffb04d);

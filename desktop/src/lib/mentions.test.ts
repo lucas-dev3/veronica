@@ -27,4 +27,11 @@ describe("typedChips", () => {
     expect(html).toContain("&lt;img src=x&gt; <button");
     expect(html).toContain("```\n@vendas &lt;b&gt;\n```");
   });
+
+  it("marks a skill called by /name next to a person, and not inside code", () => {
+    const html = typedChips("/resumo @vendas `/resumo`", people, new Set(["resumo"]));
+    expect(html.match(/class="skill"/g)).toHaveLength(1);
+    expect(html).toContain("<i aria-hidden=\"true\"></i>resumo</span> <button");
+    expect(html).toContain("`/resumo`");
+  });
 });
