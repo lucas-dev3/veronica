@@ -7,7 +7,6 @@ use crate::accounts;
 use crate::agents::{self, Saved, BUILTIN};
 use crate::db;
 use crate::permit;
-use crate::tools;
 
 pub const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
@@ -41,14 +40,13 @@ pub fn get(home: &Path, path: &str) -> Result<Value, String> {
     let d = known(home, path)?;
     let saved = if path == BUILTIN { Saved::new() } else { agents::saved(&db::open(home)?, path)? };
     let mut out = json!({
-        "name": d.name, "space": d.space, "tools": null, "mcp": null, "falaComAgentes": null, "confereTermino": null,
+        "name": d.name, "space": d.space, "mcp": null, "falaComAgentes": null, "confereTermino": null,
         "maxChamadas": 0, "gerenciaAgentes": false, "apagaAgentesSemUsuario": false, "gerenciaSemUsuario": false,
     });
     for (app, file) in TEXTS {
         out[*app] = saved.get(*file).and_then(|v| v.as_str()).unwrap_or_default().into();
     }
     for (app, file) in [
-        ("tools", "tools"),
         ("mcp", "mcp"),
         ("falaComAgentes", "fala_com_agentes"),
         ("confereTermino", "confere_termino"),
@@ -85,7 +83,7 @@ fn offered(home: &Path) -> Vec<Value> {
 
 /// form
 pub fn form(home: &Path) -> Value {
-    json!({"models": offered(home), "tools": tools::NAMES, "efforts": EFFORTS})
+    json!({"models": offered(home), "efforts": EFFORTS})
 }
 
 /// model.set

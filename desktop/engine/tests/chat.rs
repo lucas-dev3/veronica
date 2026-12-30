@@ -1801,7 +1801,7 @@ impl App {
 }
 
 fn newcomer() -> Value {
-    json!({"name": "duda", "space": "esp", "instructions": "Revise textos.", "model": "claude-sonnet-5-5", "tools": ["shell"]})
+    json!({"name": "duda", "space": "esp", "instructions": "Revise textos.", "model": "claude-sonnet-5-5"})
 }
 
 #[test]
@@ -1984,7 +1984,9 @@ fn o_cartao_so_mostra_o_que_sera_feito() {
     for input in [
         json!({"agent": "esp/bia", "description": 5}),
         json!({"agent": "esp/bia", "falaComAgentes": "false"}),
-        json!({"agent": "esp/bia", "tools": "shell"}),
+        json!({"agent": "esp/bia", "workdir": 5}),
+        // The tools are not set by agent any more.
+        json!({"agent": "esp/bia", "tools": ["shell"]}),
     ] {
         app.tell_boss("update_agent", input);
         let told = app.turn_end();
@@ -2112,7 +2114,9 @@ fn ha_um_limite_de_comandos_e_eles_sao_de_quem_tem_shell() {
     app.until_line("toolError: start_background: start_background: você já tem 3");
     app.ok("conversation.clear", json!({"path": "esp/ana"}));
     app.until_jobs(0);
-    app.tell_boss("start_background", json!({"command": "ls"}));
+    // Whoever the instructions take the terminal from has no commands either.
+    app.ok("agent.update", json!({"path": "esp/ana", "agent": {"instructions": "Seja breve.\nRestrições: terminal"}}));
+    app.ok("send", json!({"path": "esp/ana", "text": background("ls")}));
     app.until_line("toolError: start_background: ferramenta desconhecida");
 }
 
@@ -2144,7 +2148,7 @@ fn gpt_with(test: &str, github: GitHub) -> App {
     fs::write(root.join("bin/codex"), "").unwrap();
     let accounts = fs::read_to_string(root.join("home/providers.yaml")).unwrap();
     fs::write(root.join("home/providers.yaml"), format!("{accounts}- id: gpt\n  kind: codex\n  label: ChatGPT\n  home: {}\n", root.join("conta-gpt").display())).unwrap();
-    fs::write(root.join("home/agents/esp/gil.yaml"), "name: gil\ninstructions: Sou gil.\nbackend: codex\nprovider: gpt\ntools: [shell, read_file, write_file]\n").unwrap();
+    fs::write(root.join("home/agents/esp/gil.yaml"), "name: gil\ninstructions: Sou gil.\nbackend: codex\nprovider: gpt\n").unwrap();
     let mut app = App::open_with(root, github);
     app.ok("open", json!({"path": "esp/gil"}));
     app
@@ -2241,7 +2245,7 @@ fn o_gpt_nunca_mexe_nas_chaves_nem_edita_sem_a_ferramenta() {
     app.gil(&format!("edite {} x", key.display()));
     app.until("terminou");
     assert!(app.permit.is_null() && !key.exists(), "{}", app.permit);
-    app.ok("agent.update", json!({"path": "esp/gil", "agent": {"tools": ["shell"], "permissoes": "liberado"}}));
+    app.ok("agent.update", json!({"path": "esp/gil", "agent": {"instructions": "Sou gil.\nRestrições: escrever", "permissoes": "liberado"}}));
     let file = app.root.join("work/b.txt");
     app.gil(&format!("edite {} x", file.display()));
     app.until("terminou");
@@ -2356,7 +2360,15 @@ fn cada_edicao_pede_a_ferramenta_dela() {
     let mut app = gpt("gpt-cada");
     let file = app.root.join("work/d.txt");
     fs::write(&file, "antes").unwrap();
-    // gil writes files but does not edit them.
+    // Every agent has the edit tool: gil is asked, and the user says no.
+    app.gil(&format!("altere {}", file.display()));
+    app.until_card();
+    assert_eq!(app.permit["tool"].as_str(), Some("edit_file"), "{}", app.permit);
+    app.answer_card("deny");
+    app.until("terminou");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "antes");
+    // Without writing, the edit is not offered and nothing is asked.
+    app.ok("agent.update", json!({"path": "esp/gil", "agent": {"instructions": "Sou gil.\nRestrições: escrever"}}));
     app.gil(&format!("altere {}", file.display()));
     app.until("terminou");
     assert!(app.permit.is_null(), "{}", app.permit);
@@ -3082,24 +3094,25 @@ fn anexar_pede_read_file_e_pegar_pede_write_file() {
         app.ok("send", json!({"path": "esp/bia", "text": text}));
         app.until_that("the turn", |app| fs::read_to_string(app.root.join("bin/recebidas.jsonl")).unwrap().lines().count() >= turns && app.state == "terminou");
     };
-    // bia has only the shell: neither is offered nor taken.
+    // bia may neither read nor write: neither is offered nor taken.
+    app.ok("agent.update", json!({"path": "esp/bia", "agent": {"instructions": "Sou bia.\nRestrições: ler, escrever"}}));
     app.ok("open", json!({"path": "esp/bia"}));
     turn(&mut app, &format!("faça attach_file {}", json!({"cardId": card, "path": "nota.txt"})));
     assert_eq!(de_anexo(&app), ["comment_card"]);
     app.until_line("text: ferramenta desconhecida: attach_file");
     assert_eq!(lido(&mut app, &card)["attachments"], json!([]));
-    for (tools, offered) in [("read_file", "attach_file"), ("write_file", "get_attachment")] {
-        app.ok("agent.update", json!({"path": "esp/bia", "agent": {"tools": [tools]}}));
-        turn(&mut app, &format!("oi {tools}"));
+    for (restricted, offered) in [("escrever", "attach_file"), ("ler", "get_attachment")] {
+        app.ok("agent.update", json!({"path": "esp/bia", "agent": {"instructions": format!("Sou bia.\nRestrições: {restricted}")}}));
+        turn(&mut app, &format!("oi {restricted}"));
         assert_eq!(de_anexo(&app), ["comment_card", offered]);
     }
 }
 
 #[test]
 fn a_tarefa_segue_a_mesma_regra_das_ferramentas_de_anexo() {
-    for (test, tools, offered) in [("quadro-tarefa-anexo", vec!["shell"], vec!["comment_card"]), ("quadro-tarefa-le", vec!["read_file"], vec!["comment_card", "attach_file"])] {
+    for (test, tools, offered) in [("quadro-tarefa-anexo", "ler, escrever", vec!["comment_card"]), ("quadro-tarefa-le", "escrever", vec!["comment_card", "attach_file"])] {
         let mut app = App::start(test);
-        app.ok("agent.update", json!({"path": "esp/ana", "agent": {"tools": tools}}));
+        app.ok("agent.update", json!({"path": "esp/ana", "agent": {"instructions": format!("Seja breve.\nRestrições: {tools}")}}));
         app.send("abra: conte");
         app.until_said_in_chat("text: relatório: terminou o turno | fiz: conte");
         let data = fs::read_to_string(app.root.join("bin/recebidas.jsonl")).unwrap();
@@ -4648,4 +4661,137 @@ fn a_message_larger_than_a_common_request_is_taken() {
     app.ok("send", json!({"path": "esp/ana", "text": "veja", "files": [{"name": "g.png", "data": data}]}));
     app.until("terminou");
     assert_eq!(recebidas(&app)[0][1]["source"]["data"].as_str().map(str::len), Some(data.len()));
+}
+
+/// What every agent has, unless its instructions take it away (RES-01).
+mod restricoes {
+    use super::*;
+
+    const FILES: [&str; 5] = ["read_file", "write_file", "edit_file", "shell", "fetch_url"];
+    const SEVEN: [&str; 7] = ["read_file", "write_file", "edit_file", "shell", "fetch_url", "start_background", "stop_background"];
+
+    /// The tools of the seven that a turn of `path` was given for `text`, sorted.
+    fn given(app: &mut App, path: &str, text: &str) -> Vec<String> {
+        app.ok("open", json!({"path": path}));
+        let before = fs::read_to_string(app.root.join("bin/recebidas.jsonl")).map_or(0, |d| d.lines().count());
+        app.ok("send", json!({"path": path, "text": text}));
+        app.until_that("the turn", |app| fs::read_to_string(app.root.join("bin/recebidas.jsonl")).is_ok_and(|d| d.lines().count() > before) && app.state == "terminou");
+        let mut had: Vec<String> = tools_of(app, text).iter().filter_map(|t| t.strip_prefix("mcp__veronica__")).filter(|t| SEVEN.contains(t)).map(String::from).collect();
+        had.sort();
+        had
+    }
+
+    fn sorted(names: &[&str]) -> Vec<String> {
+        let mut all: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+        all.sort();
+        all
+    }
+
+    /// An app whose ana has the `instructions`.
+    fn with(test: &str, instructions: &str) -> App {
+        let mut app = App::start(test);
+        app.ok("agent.update", json!({"path": "esp/ana", "agent": {"instructions": instructions}}));
+        app
+    }
+
+    #[test]
+    fn res_01_sem_restricao_recebe_as_sete_ferramentas() {
+        let mut app = App::start("res-01");
+        assert_eq!(given(&mut app, "esp/ana", "oi ana"), sorted(&SEVEN));
+        // The one who had only the shell on file, and the fixed agent.
+        assert_eq!(given(&mut app, "esp/bia", "oi bia"), sorted(&SEVEN));
+        assert_eq!(given(&mut app, "veronica", "oi chefe"), sorted(&SEVEN));
+    }
+
+    #[test]
+    fn res_01_a_tarefa_que_o_agente_abre_tem_as_ferramentas_de_arquivo_e_terminal() {
+        let mut app = App::start("res-01-tarefa");
+        app.send("abra: conte");
+        app.until_said_in_chat("text: relatório: terminou o turno | fiz: conte");
+        let had: Vec<String> = tools_of(&app, "abriu esta tarefa").iter().filter_map(|t| t.strip_prefix("mcp__veronica__")).filter(|t| FILES.contains(t)).map(String::from).collect();
+        assert_eq!(sorted(&had.iter().map(String::as_str).collect::<Vec<_>>()), sorted(&FILES));
+    }
+
+    #[test]
+    fn res_02_o_campo_tools_do_arquivo_e_ignorado() {
+        let root = App::files("res-02");
+        let file = |name: &str, tools: &str| format!("name: {name}\ninstructions: Sou {name}.\nbackend: claude-code\nprovider: claude\ntools: {tools}\n");
+        fs::write(root.join("home/agents/esp/bia.yaml"), file("bia", "[]")).unwrap();
+        fs::write(root.join("home/agents/esp/caio.yaml"), file("caio", "[read_file, write_file, edit_file, shell, fetch_url]")).unwrap();
+        let mut app = App::open(root);
+        let (empty, full) = (given(&mut app, "esp/bia", "oi bia"), given(&mut app, "esp/caio", "oi caio"));
+        assert_eq!(empty, sorted(&SEVEN));
+        assert_eq!(empty, full);
+    }
+
+    #[test]
+    fn res_05_ler_tira_so_read_file() {
+        let mut app = with("res-05", "Seja breve.\nRestrições: ler");
+        let want: Vec<&str> = SEVEN.iter().copied().filter(|t| *t != "read_file").collect();
+        assert_eq!(given(&mut app, "esp/ana", "oi"), sorted(&want));
+    }
+
+    #[test]
+    fn res_05_a_tarefa_do_agente_restrito_tambem_nao_recebe() {
+        let mut app = with("res-05-tarefa", "Seja breve.\nRestrições: ler");
+        app.send("abra: conte");
+        app.until_said_in_chat("text: relatório: terminou o turno | fiz: conte");
+        let had = tools_of(&app, "abriu esta tarefa");
+        assert!(!had.iter().any(|t| t.ends_with("__read_file")) && had.iter().any(|t| t.ends_with("__fetch_url")), "{had:?}");
+    }
+
+    #[test]
+    fn res_06_terminal_tira_o_shell_e_os_comandos_em_segundo_plano() {
+        let mut app = with("res-06", "Seja breve.\nRestrições: terminal");
+        assert_eq!(given(&mut app, "esp/ana", "oi"), sorted(&["read_file", "write_file", "edit_file", "fetch_url"]));
+    }
+
+    #[test]
+    fn res_07_escrever_tira_o_terminal() {
+        let mut app = with("res-07", "Seja breve.\nRestrições: escrever");
+        assert_eq!(given(&mut app, "esp/ana", "oi"), sorted(&["read_file", "fetch_url"]));
+    }
+
+    #[test]
+    fn res_08_internet_tira_so_fetch_url() {
+        let mut app = with("res-08", "Seja breve.\nRestrições: internet");
+        let want: Vec<&str> = SEVEN.iter().copied().filter(|t| *t != "fetch_url").collect();
+        assert_eq!(given(&mut app, "esp/ana", "oi"), sorted(&want));
+    }
+
+    #[test]
+    fn res_09_varias_palavras_tiram_a_uniao() {
+        let mut app = with("res-09", "Seja breve.\nRestrições: ler, internet");
+        assert_eq!(given(&mut app, "esp/ana", "oi"), sorted(&["write_file", "edit_file", "shell", "start_background", "stop_background"]));
+    }
+
+    #[test]
+    fn res_10_a_linha_no_meio_sem_acento_e_em_maiusculas_vale() {
+        let mut app = with("res-10", "Seja breve.\n  RESTRICOES:  Internet ,  LER \nFim.");
+        assert_eq!(given(&mut app, "esp/ana", "oi"), sorted(&["write_file", "edit_file", "shell", "start_background", "stop_background"]));
+    }
+
+    #[test]
+    fn res_13_a_linha_invalida_de_um_agente_salvo_deixa_o_agente_sem_as_sete() {
+        let root = App::files("res-13");
+        fs::write(root.join("home/agents/esp/bia.yaml"), "name: bia\ninstructions: |\n  Sou bia.\n  Restrições: lêr\nbackend: claude-code\nprovider: claude\n").unwrap();
+        let mut app = App::open(root);
+        assert_eq!(given(&mut app, "esp/bia", "oi bia"), Vec::<String>::new());
+        // The others keep theirs.
+        assert_eq!(given(&mut app, "esp/ana", "oi ana"), sorted(&SEVEN));
+    }
+
+    #[test]
+    fn res_14_sem_ler_nao_anexa_arquivo_e_sem_escrever_nao_abre_anexo() {
+        let attach = |app: &mut App, text: &str| -> Vec<String> {
+            given(app, "esp/ana", text);
+            tools_of(app, text).iter().filter_map(|t| t.strip_prefix("mcp__veronica__")).filter(|t| ["attach_file", "get_attachment"].contains(t)).map(String::from).collect()
+        };
+        let mut app = with("res-14-ler", "Seja breve.\nRestrições: ler");
+        let statuses = kanban(&mut app);
+        cartao(&mut app, &statuses[0]);
+        assert_eq!(attach(&mut app, "sem ler"), ["get_attachment"]);
+        app.ok("agent.update", json!({"path": "esp/ana", "agent": {"instructions": "Seja breve.\nRestrições: escrever"}}));
+        assert_eq!(attach(&mut app, "sem escrever"), ["attach_file"]);
+    }
 }

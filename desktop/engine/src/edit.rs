@@ -9,7 +9,7 @@ use crate::agents::{self, Saved, BUILTIN};
 use crate::db::{self, said};
 use crate::model::{EFFORTS, TEXTS};
 use crate::{boards, marks, memory, rooms, tasks, threads, workflows};
-use crate::{accounts, session, tools};
+use crate::{accounts, session};
 
 /// Why a request was refused, and the fields of the form it is about.
 #[derive(Debug, Default)]
@@ -32,7 +32,6 @@ fn refused(fields: Vec<(&'static str, String)>) -> Refusal {
 /// The keys that are not text, and whether false, zero or empty says
 /// something (only then is it kept).
 const OTHERS: &[(&str, &str, bool)] = &[
-    ("tools", "tools", false),
     ("mcp", "mcp", false),
     ("falaComAgentes", "fala_com_agentes", true),
     ("confereTermino", "confere_termino", true),
@@ -61,6 +60,8 @@ fn merge(mut saved: Saved, sent: &Value) -> Saved {
             saved.insert((*file).into(), value.clone());
         }
     }
+    // The tools are not set by agent: what an old file kept is dropped.
+    saved.remove("tools");
     saved
 }
 
@@ -81,13 +82,9 @@ fn exists(db: &Connection, table: &str, path: &str) -> Result<bool, String> {
     Ok(found.is_some())
 }
 
-fn names(value: Option<&Value>) -> Vec<&str> {
-    value.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect()
-}
-
 /// What is wrong with `def` as the agent `name` of `space`, which was at
-/// `was` with the tools `had`.
-fn check(home: &Path, db: &Connection, def: &Saved, space: &str, name: &str, was: Option<&str>, had: &[&str]) -> Result<(), Refusal> {
+/// `was`.
+fn check(home: &Path, db: &Connection, def: &Saved, space: &str, name: &str, was: Option<&str>) -> Result<(), Refusal> {
     let mut wrong = Vec::new();
     let path = join(space, name);
     if !agents::valid_name(name) {
@@ -116,12 +113,10 @@ fn check(home: &Path, db: &Connection, def: &Saved, space: &str, name: &str, was
     if !effort.is_empty() && !EFFORTS.contains(&effort) {
         wrong.push(("effort", format!("esforço desconhecido: {effort:?}")));
     }
-    // Tools of Go that the Beta does not have stay where they already were.
-    if let Some(tool) = names(def.get("tools")).iter().find(|t| !tools::NAMES.contains(t) && !had.contains(t)) {
-        wrong.push(("tools", format!("ferramenta desconhecida {tool:?}")));
-    }
     if text(def, "instructions").trim().is_empty() {
         wrong.push(("instructions", "informe as instruções do agente".into()));
+    } else if let Err(why) = agents::restrictions(text(def, "instructions")) {
+        wrong.push(("instructions", why));
     }
     if wrong.is_empty() {
         Ok(())
@@ -172,7 +167,7 @@ pub fn create(home: &Path, params: &Value) -> Result<(), Refusal> {
     let mut def = merge(Map::new(), sent);
     def.insert("name".into(), name.into());
     let mut db = db::open(home)?;
-    check(home, &db, &def, space, name, None, &[])?;
+    check(home, &db, &def, space, name, None)?;
     db::transaction(&mut db, |tx| agents::save(tx, &join(space, name), &def))?;
     Ok(())
 }
@@ -187,10 +182,9 @@ pub fn update(home: &Path, params: &Value) -> Result<String, Refusal> {
     let (old_space, old_name) = agents::split(path);
     let name = sent["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(old_name);
     let space = sent["space"].as_str().unwrap_or(old_space);
-    let had = names(current.get("tools"));
     let mut def = merge(current.clone(), sent);
     def.insert("name".into(), name.into());
-    check(home, &db, &def, space, name, Some(path), &had)?;
+    check(home, &db, &def, space, name, Some(path))?;
     let new = join(space, name);
     db::transaction(&mut db, |tx| {
         if new != path {

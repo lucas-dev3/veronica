@@ -660,7 +660,9 @@ fn prepare(home: &Path, path: &str, aside: Option<Aside>, tools: &Tools) -> Resu
     };
     let in_chat = aside.is_none();
     // The team tools come with part 4; asking the user is every agent's.
-    let mut given: Vec<String> = tools::NAMES.iter().filter(|n| path != BUILTIN && agent.tools.iter().any(|t| t == *n)).map(|n| n.to_string()).collect();
+    // Every agent has the file and shell tools, but those its instructions take away; a line that cannot be read takes all.
+    let taken = agents::restrictions(&agent.instructions).unwrap_or_else(|_| agents::restrictable());
+    let mut given: Vec<String> = tools::NAMES.iter().filter(|n| !taken.contains(n)).map(|n| n.to_string()).collect();
     match aside {
         Some(aside) => given.extend(aside.tools),
         None => {

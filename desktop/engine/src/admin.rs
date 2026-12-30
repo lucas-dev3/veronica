@@ -24,7 +24,7 @@ Você é a Veronica, chefe de gabinete desta equipe de agentes.\n\
 - Toda mudança na equipe aparece num cartão para o usuário permitir ou negar, e só é aceita num pedido dele. Negada, não insista: pergunte o que mudar.\n\
 - Você não libera um agente para agir sem perguntar; isso o usuário faz no formulário.";
 
-const AGENT_FIELDS: [&str; 11] = ["name", "space", "description", "responsabilidade", "instructions", "model", "provider", "effort", "workdir", "tools", "falaComAgentes"];
+const AGENT_FIELDS: [&str; 10] = ["name", "space", "description", "responsabilidade", "instructions", "model", "provider", "effort", "workdir", "falaComAgentes"];
 
 /// The keys each tool takes; the first is the one it cannot do without.
 fn fields(name: &str) -> Vec<&'static str> {
@@ -56,7 +56,7 @@ pub fn spec(name: &str) -> Option<(&'static str, Value)> {
         "list_team" => "Mostra os agentes, os espaços e os canais da equipe.",
         "get_agent" => "Mostra tudo sobre um agente, inclusive as instruções. \"agent\" é o caminho (espaço/nome).",
         "list_models" => "Lista as contas e os modelos que um agente pode usar. Chame antes de criar um agente.",
-        "create_agent" => "Cria um agente. O usuário confirma num cartão. Escolha o modelo pela função: leve para tarefa simples, mais capaz para raciocínio difícil ou código. \"space\" vazio cria um agente avulso.",
+        "create_agent" => "Cria um agente. O usuário confirma num cartão. Escolha o modelo pela função: leve para tarefa simples, mais capaz para raciocínio difícil ou código. \"space\" vazio cria um agente avulso. Todo agente tem todas as ferramentas; para tirar, ponha nas instruções uma linha \"Restrições: ler, escrever, terminal, internet\" (escrever também tira o terminal).",
         "update_agent" => "Altera um agente; só os campos informados mudam. \"name\" renomeia e \"space\" move, levando a conversa. O usuário confirma num cartão.",
         "delete_agent" => "Exclui um agente. A conversa é mantida, a menos que \"history\" seja true. O usuário confirma num cartão.",
         "create_space" => "Cria um espaço. \"context\" vale para todos os agentes de dentro. O usuário confirma num cartão.",
@@ -71,7 +71,7 @@ pub fn spec(name: &str) -> Option<(&'static str, Value)> {
         .into_iter()
         .map(|field| {
             let shape = match field {
-                "tools" | "members" => json!({"type": "array", "items": {"type": "string"}}),
+                "members" => json!({"type": "array", "items": {"type": "string"}}),
                 "history" | "falaComAgentes" => json!({"type": "boolean"}),
                 _ => json!({"type": "string"}),
             };
@@ -97,7 +97,7 @@ pub fn check(home: &Path, name: &str, input: &Value) -> Result<(), String> {
         return Err(format!("falta o campo {key:?}"));
     }
     let wrong = input.as_object().into_iter().flatten().find(|(key, value)| match key.as_str() {
-        "tools" | "members" => !value.as_array().is_some_and(|all| all.iter().all(Value::is_string)),
+        "members" => !value.as_array().is_some_and(|all| all.iter().all(Value::is_string)),
         "history" | "falaComAgentes" => !value.is_boolean(),
         _ => !value.is_string(),
     });
@@ -105,6 +105,10 @@ pub fn check(home: &Path, name: &str, input: &Value) -> Result<(), String> {
         return Err(format!("o campo {key:?} não tem o tipo certo"));
     }
     let text = |key: &str| input[key].as_str().unwrap_or_default();
+    // A line that cannot be read must not free what the user meant to take.
+    if matches!(name, "create_agent" | "update_agent") {
+        agents::restrictions(text("instructions")).map_err(|why| format!("instructions: {why}"))?;
+    }
     let found = |table: &str, column: &str, value: &str, what: &str| {
         if exists(home, table, column, value)? {
             Ok(())
@@ -190,6 +194,8 @@ pub fn read(home: &Path, name: &str, input: &Value) -> Result<String, String> {
         "get_agent" => {
             let path = input["agent"].as_str().unwrap_or_default();
             let mut def = Value::Object(agents::saved(&db::open(home)?, path)?);
+            // The tools are not kept by agent: what an old file says is not shown.
+            def.as_object_mut().map(|d| d.remove("tools"));
             def["path"] = path.into();
             def
         }
@@ -235,6 +241,38 @@ mod tests {
         for name in ["create_agent", "update_agent"] {
             let refused = check(Path::new("/nada"), name, &json!({"mcp": ["linear"]}));
             assert_eq!(refused.unwrap_err(), "o campo \"mcp\" não é aceito");
+        }
+    }
+
+    mod restricoes {
+        use super::*;
+
+        #[test]
+        fn res_04_as_ferramentas_de_administracao_nao_aceitam_tools() {
+            for name in ["create_agent", "update_agent"] {
+                assert!(!fields(name).contains(&"tools"), "{name}");
+                assert!(!spec(name).unwrap().1["properties"].as_object().unwrap().contains_key("tools"), "{name}");
+                let refused = check(Path::new("/nada"), name, &json!({"tools": ["shell"]}));
+                assert_eq!(refused.unwrap_err(), "o campo \"tools\" não é aceito");
+            }
+        }
+
+        #[test]
+        fn res_11_a_linha_errada_e_recusada_antes_do_cartao() {
+            let input = |instructions: &str| json!({"name": "x", "agent": "x", "model": "m", "instructions": instructions});
+            for name in ["create_agent", "update_agent"] {
+                let mut sent = input("Oi.\nRestrições: voar");
+                if name == "update_agent" {
+                    sent.as_object_mut().unwrap().retain(|k, _| k != "name" && k != "model");
+                } else {
+                    sent.as_object_mut().unwrap().remove("agent");
+                }
+                let refused = check(Path::new("/nada"), name, &sent);
+                assert_eq!(refused.unwrap_err(), "instructions: restrição desconhecida \"voar\": use ler, escrever, terminal ou internet");
+                sent["instructions"] = "Restrições: ler\nrestricoes: internet".into();
+                let refused = check(Path::new("/nada"), name, &sent);
+                assert_eq!(refused.unwrap_err(), "instructions: use uma só linha Restrições");
+            }
         }
     }
 }

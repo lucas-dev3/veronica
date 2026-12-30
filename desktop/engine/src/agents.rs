@@ -31,8 +31,6 @@ pub struct Definition {
     pub fala_com_agentes: Option<bool>,
     /// "liberado" acts without asking; anything else asks.
     pub permissoes: String,
-    #[serde(deserialize_with = "list")]
-    pub tools: Vec<String>,
     /// The apps of the store it may use, by id. One that is not of the catalog
     /// is kept and ignored.
     #[serde(deserialize_with = "list")]
@@ -47,6 +45,46 @@ pub struct Definition {
 
 fn list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
     Ok(Option::deserialize(d)?.unwrap_or_default())
+}
+
+/// The tools a line `Restrições: ler, terminal` of the instructions takes
+/// away, or what is wrong with the lines. The line may be anywhere, begins
+/// (after blanks) with `Restrições:` or `Restricoes:`, in any case.
+pub fn restrictions(instructions: &str) -> Result<Vec<&'static str>, String> {
+    let lines: Vec<String> = instructions
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim_start().to_lowercase();
+            line.strip_prefix("restrições:").or_else(|| line.strip_prefix("restricoes:")).map(str::to_string)
+        })
+        .collect();
+    if lines.len() > 1 {
+        return Err("use uma só linha Restrições".into());
+    }
+    let mut taken: Vec<&'static str> = Vec::new();
+    for word in lines.iter().flat_map(|line| line.split(',')).map(str::trim) {
+        match word {
+            "ler" => taken.push("read_file"),
+            "escrever" => {
+                taken.extend(["write_file", "edit_file", "shell"]);
+                taken.extend(crate::background::NAMES);
+            }
+            "terminal" => {
+                taken.push("shell");
+                taken.extend(crate::background::NAMES);
+            }
+            "internet" => taken.push("fetch_url"),
+            _ => return Err(format!("restrição desconhecida {word:?}: use ler, escrever, terminal ou internet")),
+        }
+    }
+    taken.sort_unstable();
+    taken.dedup();
+    Ok(taken)
+}
+
+/// Every tool a restriction can take away.
+pub fn restrictable() -> Vec<&'static str> {
+    crate::tools::NAMES.iter().copied().chain(crate::background::NAMES).collect()
 }
 
 pub struct Space {
@@ -258,7 +296,12 @@ fn read(db: &Connection, home: &Path, out: &mut Loaded) -> Result<(), String> {
     out.problems = retry(db, home)?;
     for (path, text) in pairs(db, "select path, definition from agents order by path")? {
         match agent(&path, &text) {
-            Ok(d) => out.agents.push(d),
+            Ok(d) => {
+                if let Err(why) = restrictions(&d.instructions) {
+                    out.problems.push(format!("agente {path}: {why}"));
+                }
+                out.agents.push(d)
+            }
             Err(why) => out.problems.push(format!("agente {path}: {why}")),
         }
     }
@@ -284,4 +327,99 @@ pub fn load(home: &Path, all: &[Account]) -> Loaded {
     out.agents.sort_by(|a, b| a.path.cmp(&b.path));
     out.spaces.sort_by(|a, b| a.path.cmp(&b.path));
     out
+}
+
+#[cfg(test)]
+mod restricoes {
+    use super::*;
+
+    const BACKGROUND: [&str; 2] = ["start_background", "stop_background"];
+
+    fn taken(instructions: &str) -> Vec<&'static str> {
+        let mut found = restrictions(instructions).unwrap();
+        found.sort_unstable();
+        found
+    }
+
+    fn sorted(names: &[&'static str]) -> Vec<&'static str> {
+        let mut all = names.to_vec();
+        all.sort_unstable();
+        all
+    }
+
+    #[test]
+    fn res_05_ler_tira_so_read_file() {
+        assert_eq!(taken("Restrições: ler"), ["read_file"]);
+    }
+
+    #[test]
+    fn res_06_terminal_tira_o_shell_e_os_comandos_em_segundo_plano() {
+        assert_eq!(taken("Restrições: terminal"), sorted(&["shell", BACKGROUND[0], BACKGROUND[1]]));
+    }
+
+    #[test]
+    fn res_07_escrever_tira_o_terminal_tambem() {
+        assert_eq!(taken("Restrições: escrever"), sorted(&["write_file", "edit_file", "shell", BACKGROUND[0], BACKGROUND[1]]));
+    }
+
+    #[test]
+    fn res_08_internet_tira_so_fetch_url() {
+        assert_eq!(taken("Restrições: internet"), ["fetch_url"]);
+    }
+
+    #[test]
+    fn res_09_varias_palavras_tiram_a_uniao_sem_repetir() {
+        assert_eq!(taken("Restrições: ler, internet"), ["fetch_url", "read_file"]);
+        assert_eq!(taken("Restrições: escrever, terminal, ler, internet"), sorted(&agents_all()));
+    }
+
+    fn agents_all() -> Vec<&'static str> {
+        restrictable()
+    }
+
+    #[test]
+    fn res_10_a_linha_vale_em_qualquer_posicao_e_em_qualquer_escrita() {
+        let want = ["read_file"];
+        for text in ["Restrições: ler", "Restricoes: ler", "RESTRIÇÕES: LER", "restricoes:ler", "  \tRestrições:   ler  ", "Seja breve.\nRestrições: ler", "Antes.\nRestrições: ler\nDepois.", "Seja breve.\r\nRestrições: ler\r\n"] {
+            assert_eq!(taken(text), want, "{text:?}");
+        }
+        // Only a line that begins with the word is one.
+        for text in ["", "Seja breve.", "Veja a Restrições: ler", "- Restrições: ler", "Restrições ler"] {
+            assert!(taken(text).is_empty(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn res_11_palavra_fora_da_lista_e_erro_e_nunca_libera() {
+        for (text, word) in [("Restrições: voar", "voar"), ("Restrições: ler, escrevr", "escrevr"), ("Restrições: lêr", "lêr"), ("Restrições:", ""), ("Restrições: ler,", ""), ("Restrições: ler terminal", "ler terminal")] {
+            assert_eq!(restrictions(text), Err(format!("restrição desconhecida {word:?}: use ler, escrever, terminal ou internet")), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn res_12_mais_de_uma_linha_e_erro() {
+        for text in ["Restrições: ler\nRestrições: internet", "Restrições: ler\nTexto\nrestricoes: ler"] {
+            assert_eq!(restrictions(text), Err("use uma só linha Restrições".into()), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn res_13_a_linha_invalida_de_um_agente_salvo_entra_nos_problemas() {
+        let home = std::env::temp_dir().join(format!("veronica-restricoes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let db = db::open(&home).unwrap();
+        let saved = |instructions: &str| -> Saved { serde_json::from_value(serde_json::json!({"name": "x", "instructions": instructions})).unwrap() };
+        save(&db, "ruim", &saved("Restrições: voar")).unwrap();
+        save(&db, "dupla", &saved("Restrições: ler\nRestrições: ler")).unwrap();
+        save(&db, "boa", &saved("Restrições: ler")).unwrap();
+        drop(db);
+        let loaded = load(&home, &[]);
+        assert_eq!(
+            loaded.problems,
+            ["agente dupla: use uma só linha Restrições", "agente ruim: restrição desconhecida \"voar\": use ler, escrever, terminal ou internet"]
+        );
+        // Who cannot be read takes all, as the engine asks.
+        assert_eq!(restrictable().len(), 7);
+        let _ = fs::remove_dir_all(&home);
+    }
 }
