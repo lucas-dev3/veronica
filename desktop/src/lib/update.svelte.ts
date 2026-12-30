@@ -5,7 +5,7 @@ import { worthTelling } from "./update";
 /** The version the user said "not now" to is not announced again. */
 const DECLINED = "veronica-update-declined";
 
-export const update = $state({ found: null as Available | null, told: null as Available | null, busy: false, failed: "" });
+export const update = $state({ found: null as Available | null, told: null as Available | null, busy: false, failed: "", showing: false });
 
 /** `asked` is the user pressing the button: only then is a failure news. */
 export async function lookForUpdate(asked = false) {
@@ -19,6 +19,12 @@ export async function lookForUpdate(asked = false) {
     if (asked) update.failed = String((e as Error).message ?? e);
   }
   update.busy = false;
+}
+
+/** Opens the window that tells what the version found brings. */
+export function showUpdate() {
+  update.failed = "";
+  update.showing = true;
 }
 
 export function declineUpdate() {

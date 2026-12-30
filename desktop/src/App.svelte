@@ -18,7 +18,9 @@
   import Room from "./components/Room.svelte";
   import Settings from "./components/Settings.svelte";
   import { voice } from "./lib/voice.svelte";
-  import { declineUpdate, lookForUpdate, update } from "./lib/update.svelte";
+  import { declineUpdate, lookForUpdate, showUpdate, update } from "./lib/update.svelte";
+  import UpdateDialog from "./components/UpdateDialog.svelte";
+  import CloseGuard from "./components/CloseGuard.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import Starter from "./components/Starter.svelte";
   import TabBar from "./components/TabBar.svelte";
@@ -578,6 +580,23 @@
 {/snippet}
 
 <WindowControls />
+<CloseGuard />
+
+{#if update.showing && update.found}
+  <UpdateDialog found={update.found} close={() => (update.showing = false)} />
+{/if}
+
+<!-- At the left, over the list: the view of a link's tab would cover it. -->
+{#if update.told}
+  <aside class="newer" aria-labelledby="newer-title">
+    <b id="newer-title">Nova versão disponível</b>
+    <span class="muted">Veronica {update.told.version} já pode ser instalada.</span>
+    <div>
+      <button class="primary" onclick={() => (showUpdate(), (update.told = null))}>Ver novidades</button>
+      <button class="pill" onclick={declineUpdate}>Agora não</button>
+    </div>
+  </aside>
+{/if}
 
 {#if menu && menuAgent}
   <Menu x={menu.x} y={menu.y} label="Ações de {menuAgent.name}" items={items(menuAgent, menu.moving)} close={() => (menu = null)} />
@@ -840,13 +859,7 @@
       </div>
     </div>
     <footer class="status">
-      {#if update.told && !settings}
-        <div class="newer" role="status">
-          <span>Versão {update.told.version} disponível.</span>
-          <button onclick={() => ((settings = true), (update.told = null))}>Ver em Sobre</button>
-          <button class="later" onclick={declineUpdate}>Agora não</button>
-        </div>
-      {:else if connected}
+      {#if connected}
         <span class="engine"><span class="online"></span>Motor conectado</span>
       {/if}
       <span class="spacer"></span>
@@ -894,9 +907,8 @@
   .status button:hover { background: var(--on-frame); color: var(--text); }
   .engine { display: flex; align-items: center; gap: 8px; }
   .online { width: 7px; height: 7px; border-radius: 4px; background: var(--ok); }
-  .newer { display: flex; align-items: center; gap: 4px; padding-left: 10px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
-  .status .newer button { color: var(--accent); font-weight: 600; }
-  .status .newer .later { color: var(--muted); font-weight: 400; }
+  .newer { position: fixed; left: 64px; bottom: 44px; z-index: 20; width: 264px; display: flex; flex-direction: column; gap: 6px; padding: 14px; background: var(--canvas); border: 1px solid var(--edge); border-radius: 14px; box-shadow: 0 12px 32px light-dark(#00000026, #000a); }
+  .newer div { display: flex; gap: 8px; margin-top: 4px; white-space: nowrap; }
   .work { display: contents; }
   .work[hidden], .sheet[hidden] { display: none; }
   .page { flex: 1; min-width: 0; overflow-y: auto; }

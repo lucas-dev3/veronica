@@ -26,9 +26,33 @@ def folder(signed=True):
     return out
 
 
-def release(out, version="1.2.3"):
+CHANGELOG = """# Novidades
+
+## 1.2.4
+
+- ainda não saiu
+
+## 1.2.3
+
+### Novidades
+
+- tema claro
+
+### Correções
+
+- janela maximizada
+
+## 1.2.2
+
+- antiga
+"""
+
+
+def release(out, version="1.2.3", text=CHANGELOG):
+    changelog = pathlib.Path(tempfile.mkdtemp()) / "CHANGELOG.md"
+    changelog.write_text(text)
     return subprocess.run(
-        [sys.executable, HERE / "app_release.py", out, version, "https://exemplo/v1"],
+        [sys.executable, HERE / "app_release.py", out, version, "https://exemplo/v1", changelog],
         capture_output=True,
         text=True,
     )
@@ -49,6 +73,18 @@ class Release(unittest.TestCase):
         sums = (out / "SHA256SUMS").read_text()
         self.assertIn("  Veronica-macos.dmg\n", sums)
         self.assertNotIn(".sig", sums)
+
+    def test_the_notes_are_the_section_of_the_version_alone(self):
+        out = folder()
+        self.assertEqual(release(out).returncode, 0)
+        notes = json.loads((out / "latest.json").read_text())["notes"]
+        self.assertEqual(notes, "### Novidades\n\n- tema claro\n\n### Correções\n\n- janela maximizada")
+
+    def test_nothing_is_published_without_notes(self):
+        for text in ["# Novidades\n", "## 1.2.3\n\n## 1.2.2\n\n- antiga\n"]:
+            out = folder()
+            self.assertNotEqual(release(out, text=text).returncode, 0)
+            self.assertFalse((out / "latest.json").exists())
 
     def test_nothing_is_published_without_a_signature(self):
         out = folder(signed=False)

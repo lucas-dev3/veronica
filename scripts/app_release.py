@@ -1,7 +1,9 @@
 """Writes what goes beside the installers of a release: latest.json, which the
 app reads to know of a new version, and SHA256SUMS, which install.sh checks.
 
-    app_release.py <folder> <version> <address of the release's files>
+    app_release.py <folder> <version> <address of the release's files> [changelog]
+
+What the app shows as new is the section of the version in CHANGELOG.md.
 """
 
 import hashlib
@@ -21,9 +23,22 @@ UPDATES = {
 }
 
 
-def main(folder, version, base):
+CHANGELOG = pathlib.Path(__file__).resolve().parent.parent / "CHANGELOG.md"
+
+
+def notes_of(version, changelog):
+    """The text under "## <version>", up to the next version."""
+    text = pathlib.Path(changelog).read_text(encoding="utf-8")
+    found = re.search(rf"^## {re.escape(version)}[ \t]*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if not found or not found[1].strip():
+        sys.exit(f"falta escrever a versão {version} no {pathlib.Path(changelog).name}")
+    return found[1].strip()
+
+
+def main(folder, version, base, changelog=CHANGELOG):
     if not re.fullmatch(r"\d{1,6}\.\d{1,6}\.\d{1,6}", version):
         sys.exit(f"versão inválida: {version}")
+    notes = notes_of(version, changelog)
     folder = pathlib.Path(folder)
     platforms = {}
     for platform, name in UPDATES.items():
@@ -39,7 +54,7 @@ def main(folder, version, base):
     (folder / "SHA256SUMS").write_text(sums)
     latest = {
         "version": version,
-        "notes": f"Veronica {version}",
+        "notes": notes,
         "pub_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "platforms": platforms,
     }

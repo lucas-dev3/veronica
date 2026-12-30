@@ -78,6 +78,14 @@ export const updates = {
   revive: async () => location.reload(),
 };
 
+/** Ending the app, which the app's Rust side asks about before doing. */
+export const closing = {
+  onAsk: (fn: () => void) => (inApp ? listen("ask-quit", fn) : Promise.resolve(() => {})),
+  /** The question is on screen: without this, a second try ends the app at once. */
+  heard: async () => (inApp ? invoke<void>("quit_heard") : undefined),
+  quit: async () => (inApp ? invoke<void>("quit_confirmed") : undefined),
+};
+
 /** The folder the user chose, or null. Only the app can ask. */
 export const pickFolder = () => (inApp ? invoke<string | null>("pick_folder") : Promise.resolve(null));
 

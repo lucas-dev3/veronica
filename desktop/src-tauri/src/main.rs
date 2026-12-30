@@ -52,6 +52,8 @@ struct Running {
     start: Arc<AtomicUsize>,
     /// The user's choice: closing the window ends the app.
     close_quits: AtomicBool,
+    /// The page was asked whether to end and has not said it heard.
+    unanswered: AtomicBool,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -305,15 +307,37 @@ fn end(app: AppHandle) {
     });
 }
 
-// Nothing runs yet: leaving asks nothing.
+/// Whether the page is to be asked before ending. Not when an earlier question
+/// was never heard: a page that stopped answering cannot hold the app open.
+fn ask_first(unanswered: &AtomicBool) -> bool {
+    !unanswered.swap(true, Ordering::SeqCst)
+}
+
 fn quit(app: &AppHandle) {
-    end(app.clone());
+    if !ask_first(&app.state::<Running>().unanswered) {
+        return end(app.clone());
+    }
+    // From the tray the window may be hidden, and the question is in it.
+    show(app);
+    if app.emit("ask-quit", ()).is_err() {
+        end(app.clone());
+    }
+}
+
+#[tauri::command]
+fn quit_heard(running: State<'_, Running>) {
+    running.unanswered.store(false, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn quit_confirmed(app: AppHandle) {
+    end(app);
 }
 
 fn main() {
     // Before the window, that is one alone.
     veronica_engine::ear::serve_if_asked();
-    let commands: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![engine_start, engine_send, open_link, set_close_quits, pick_folder, places, set_place, reveal, update::update_check, update::update_install, web::web_tabs, web::web_show, web::web_hide, web::web_close, web::web_go, web::web_load, web::web_address, web::web_reset, window::window_toggle_maximize, window::window_maximized];
+    let commands: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![engine_start, engine_send, open_link, set_close_quits, quit_heard, quit_confirmed, pick_folder, places, set_place, reveal, update::update_check, update::update_install, web::web_tabs, web::web_show, web::web_hide, web::web_close, web::web_go, web::web_load, web::web_address, web::web_reset, window::window_toggle_maximize, window::window_maximized];
     tauri::Builder::default()
         // First: a second launch shows the window instead of a second engine.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
@@ -407,6 +431,16 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_question_never_heard_is_not_asked_again() {
+        let unanswered = AtomicBool::new(false);
+        assert!(ask_first(&unanswered));
+        assert!(!ask_first(&unanswered));
+        // Heard: asked again the next time.
+        unanswered.store(false, Ordering::SeqCst);
+        assert!(ask_first(&unanswered));
+    }
 
     #[test]
     fn an_attachment_is_shown_only_from_inside_the_attachments() {

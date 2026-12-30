@@ -9,8 +9,7 @@
   import type { Agent } from "../lib/protocol";
   import type { Settings } from "../lib/settings";
   import { autostart, appVersion, inApp, places } from "../transport";
-  import { installUpdate, lookForUpdate, update } from "../lib/update.svelte";
-  import Confirm from "./Confirm.svelte";
+  import { lookForUpdate, showUpdate, update } from "../lib/update.svelte";
   import Providers from "./Providers.svelte";
   import Voice from "./Voice.svelte";
 
@@ -227,8 +226,6 @@
       .filter((s) => s.groups.length || own[s.name]?.includes(q));
   });
 
-  /** The version the user is about to confirm. */
-  let installing = $state("");
   let looked = $state(false);
   async function look() {
     await lookForUpdate(true);
@@ -313,11 +310,11 @@
               <div class="update">
                 <b>{update.found ? `Versão ${update.found.version} disponível` : "Atualização"}</b>
                 <span class="muted" role="status">
-                  {update.failed || (update.busy ? "Aguarde…" : update.found ? update.found.notes : looked ? "Você está na última versão." : "Procurar se há uma versão mais nova do app.")}
+                  {update.failed || (update.busy ? "Aguarde…" : update.found ? "Veja as novidades antes de instalar." : looked ? "Você está na última versão." : "Procurar se há uma versão mais nova do app.")}
                 </span>
               </div>
               {#if update.found}
-                <button class="primary" disabled={update.busy} onclick={() => (installing = update.found!.version)}>Atualizar</button>
+                <button class="primary" disabled={update.busy} onclick={showUpdate}>Atualizar</button>
               {:else}
                 <button class="pill" disabled={update.busy} onclick={look}>Procurar</button>
               {/if}
@@ -330,10 +327,6 @@
     </div>
   </div>
 </div>
-
-{#if installing}
-  <Confirm title="Atualizar para a versão {installing}?" text="O app baixa a versão nova, fecha e abre de novo. Os agentes que estiverem trabalhando serão interrompidos." action="Atualizar" run={() => void installUpdate(installing)} close={() => (installing = "")} />
-{/if}
 
 <style>
   .settings { flex: 1; min-width: 0; display: flex; overflow: hidden; }
