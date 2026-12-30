@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { added, allEnded, appKeeps, closed, ended, endText, failed, folderAgent, noTerms, running, toggled } from "./terminals";
+import { added, allEnded, appKeeps, clipboardAction, closed, ended, endText, failed, folderAgent, noTerms, running, selected, toggled } from "./terminals";
 
 const key = (k: string, over: Partial<Record<"ctrlKey" | "metaKey" | "shiftKey" | "altKey", boolean>> = {}) => ({ key: k, ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, ...over });
 
@@ -78,5 +78,26 @@ describe("terminals that fail", () => {
     const after = allEnded(t, stopped);
     expect(after.list.map((x) => x.ended)).toEqual(["fim", stopped]);
     expect(running(after)).toEqual([]);
+  });
+});
+
+describe("several terminals", () => {
+  const two = () => added(added(noTerms, 1, "bash · um"), 2, "bash · dois");
+
+  it("TERM-11 each new terminal is one more of the panel, in front; any can be brought back", () => {
+    expect(two().list.map((x) => x.title)).toEqual(["bash · um", "bash · dois"]);
+    expect(two().active).toBe(2);
+    expect(selected(two(), 1)).toEqual({ ...two(), active: 1 });
+    expect(selected(two(), 9)).toEqual(two());
+  });
+
+  it("TERM-22 Ctrl+Shift+C copies and Ctrl+Shift+V pastes, and only they", () => {
+    expect(clipboardAction(key("C", { shiftKey: true }))).toBe("copy");
+    expect(clipboardAction(key("V", { shiftKey: true }))).toBe("paste");
+    expect(clipboardAction(key("v", { shiftKey: true }))).toBe("paste");
+    expect(clipboardAction(key("c"))).toBeNull();
+    expect(clipboardAction(key("v"))).toBeNull();
+    expect(clipboardAction(key("C", { shiftKey: true, altKey: true }))).toBeNull();
+    expect(clipboardAction(key("C", { shiftKey: true, ctrlKey: false }))).toBeNull();
   });
 });

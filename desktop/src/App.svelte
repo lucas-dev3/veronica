@@ -46,7 +46,7 @@
   import { pageAsks, tabbable, type Page } from "./lib/web";
   import { draftKey, drafts as unsaved } from "./lib/edits.svelte";
   import { refs, under, type Ref } from "./lib/refs.svelte";
-  import { added, allEnded, closed, ended, endText, failed, folderAgent, noTerms, running, toggled } from "./lib/terminals";
+  import { added, allEnded, closed, ended, endText, failed, folderAgent, noTerms, appKeeps, running, selected, toggled } from "./lib/terminals";
 
   let app = $state.raw(initial());
   let failure = $state.raw<Failure | null>(null);
@@ -332,8 +332,9 @@
     document.querySelector<HTMLInputElement>('input[aria-label="Buscar agente"]')?.focus();
   }
 
-  /** Shows the panel, with a terminal in it, and gives it the focus. */
-  async function openTerminal() {
+  /** Shows the panel, with a terminal in it, and gives it the focus. With
+   * `another`, one more, in the folder of the tab in front. */
+  async function openTerminal(another = false) {
     home();
     if (openingTerminal) return;
     openingTerminal = true;
@@ -341,7 +342,7 @@
     try {
       terminalView = await loadTerminalView();
       TerminalPanel = (await loadTerminalPanel()).default;
-      if (terms.list.length) terms = { ...terms, panel: true };
+      if (terms.list.length && !another) terms = { ...terms, panel: true };
       else {
         const agent = folderAgent(tab);
         // The empty panel first: its size is the shell's.
@@ -378,6 +379,12 @@
     terminalView?.dispose(id);
     // A negative one is of the screen alone.
     if (id > 0) void call("terminal.close", { id });
+    void focusTerminal();
+  }
+
+  async function focusTerminal() {
+    await tick();
+    if (terms.panel && terms.active !== null) terminalView?.focus(terms.active);
   }
 
   function shortcut(event: KeyboardEvent) {
@@ -390,6 +397,8 @@
       else void openTerminal();
       return;
     }
+    // In a terminal the other keys are the shell's.
+    if ((event.target as Element).closest?.(".xterm") && !appKeeps(event)) return;
     if (settings || kanban || flows || spending || shelf || shop || !(event.ctrlKey || event.metaKey)) return;
     if (event.key.toLowerCase() === "b" && event.altKey && !event.shiftKey) {
       event.preventDefault();
@@ -924,7 +933,7 @@
             </div>
           {/if}
           {#if TerminalPanel && (terms.list.length || terms.panel)}
-            <TerminalPanel {terms} hide={() => (terms = toggled(terms))} close={closeTerminal} />
+            <TerminalPanel {terms} hide={() => (terms = toggled(terms))} close={closeTerminal} add={() => void openTerminal(true)} select={(id) => ((terms = selected(terms, id)), void focusTerminal())} />
           {/if}
         </main>
       </div>

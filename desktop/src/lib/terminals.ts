@@ -43,6 +43,15 @@ export const toggled = (t: Terms): Terms => ({ ...t, panel: !t.panel });
 /** The agent whose folder a new terminal opens in; none is the user's own folder. */
 export const folderAgent = (tab: { kind: Content["kind"]; path?: string | null } | undefined) => (tab?.kind === "agent" || tab?.kind === "file" || tab?.kind === "source" ? (tab.path ?? undefined) : undefined);
 
+export const selected = (t: Terms, id: number): Terms => (t.list.some((x) => x.id === id) ? { ...t, active: id } : t);
+
+/** Copying and pasting with Shift, so that Ctrl+C stays the shell's. */
+export function clipboardAction(e: { key: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }): "copy" | "paste" | null {
+  if (!e.ctrlKey || !e.shiftKey || e.altKey) return null;
+  const key = e.key.toLowerCase();
+  return key === "c" ? "copy" : key === "v" ? "paste" : null;
+}
+
 /** The keys that stay with the app while a terminal has the focus. */
 export function appKeeps(e: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): boolean {
   if (e.altKey) return false;

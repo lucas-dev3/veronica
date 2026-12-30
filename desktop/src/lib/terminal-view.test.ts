@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
-import { create, dispose, end, instance, write } from "./terminal-view";
+import { attach, create, dispose, end, instance, pressed, write } from "./terminal-view";
 
 const sent = () => vi.fn<(method: string, params: object) => void>();
 
@@ -47,5 +47,44 @@ describe("terminal view", () => {
     instance(4)!.input("x");
     expect(send).not.toHaveBeenCalled();
     dispose(4);
+  });
+
+  const press = (key: string, over: Partial<KeyboardEvent> = {}) => ({ type: "keydown", key, ctrlKey: true, metaKey: false, shiftKey: true, altKey: false, preventDefault: vi.fn(), ...over }) as unknown as KeyboardEvent;
+
+  it("TERM-22 Ctrl+Shift+C copies the selection, and nothing without one", () => {
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const none = { hasSelection: () => false, getSelection: () => "" };
+    const some = { hasSelection: () => true, getSelection: () => "trecho" };
+    expect(pressed(none, press("C"))).toBe(false);
+    expect(copy).not.toHaveBeenCalled();
+    const e = press("C");
+    expect(pressed(some, e)).toBe(false);
+    expect(copy).toHaveBeenCalledExactlyOnceWith("trecho");
+    expect(e.preventDefault).toHaveBeenCalled();
+    pressed(some, press("C", { type: "keyup" }));
+    expect(copy).toHaveBeenCalledOnce();
+    copy.mockRestore();
+  });
+
+  it("TERM-22 Ctrl+Shift+V is left to the webview, which pastes: not sent as a key, not stopped", () => {
+    const e = press("V");
+    expect(pressed({ hasSelection: () => false, getSelection: () => "" }, e)).toBe(false);
+    expect(e.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("TERM-21 the keys of the app go up, the others go to the shell", () => {
+    const term = { hasSelection: () => false, getSelection: () => "" };
+    expect(pressed(term, press("j", { shiftKey: false }))).toBe(false);
+    expect(pressed(term, press("Tab", { shiftKey: false }))).toBe(false);
+    for (const k of ["w", "b", "c"]) expect(pressed(term, press(k, { shiftKey: false }))).toBe(true);
+  });
+
+  it("TERM-22 pasted text reaches the shell", () => {
+    const send = sent();
+    create(5, send);
+    attach(5, document.body.appendChild(document.createElement("div")));
+    instance(5)!.paste("colado");
+    expect(send).toHaveBeenCalledWith("terminal.input", { id: 5, data: "colado" });
+    dispose(5);
   });
 });

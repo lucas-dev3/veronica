@@ -3,7 +3,7 @@
   import type { Terms } from "../lib/terminals";
   import { attach, fit, recolor } from "../lib/terminal-view";
 
-  let { terms, hide, close }: { terms: Terms; hide: () => void; close: (id: number) => void } = $props();
+  let { terms, hide, close, add, select }: { terms: Terms; hide: () => void; close: (id: number) => void; add: () => void; select: (id: number) => void } = $props();
 
   const MIN = 120;
   let wanted = $state(Number(localStorage.getItem("terminal.height")) || 260);
@@ -56,17 +56,20 @@
 <section class="terminal" aria-label="Terminal" hidden={!terms.panel} style:height="{height}px">
   <div class="edge" role="separator" aria-orientation="horizontal" aria-label="Altura do terminal" onpointerdown={drag}></div>
   <header>
-    <span class="title">{active?.title}</span>
-    <span class="actions">
-      {#if active}
-        <button aria-label="Fechar terminal" title="Fechar terminal" onclick={() => close(active.id)}>
-          <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M2 2l6 6M8 2l-6 6" /></svg>
-        </button>
-      {/if}
-      <button aria-label="Esconder painel" title="Esconder painel (Ctrl+J)" onclick={hide}>
-        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4l3 3 3-3" /></svg>
-      </button>
-    </span>
+    <div class="list" role="tablist" aria-label="Terminais">
+      {#each shown as term (term.id)}
+        <div class={["tab", term.id === terms.active && "active"]} role="presentation" onauxclick={(e) => e.button === 1 && close(term.id)}>
+          <button class={["pick", term.ended !== undefined && "ended"]} role="tab" aria-selected={term.id === terms.active} title={term.title} onclick={() => select(term.id)}>{term.title}</button>
+          <button class="icon" aria-label="Fechar o terminal {term.title}" title="Fechar terminal" onclick={() => close(term.id)}>
+            <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M2 2l6 6M8 2l-6 6" /></svg>
+          </button>
+        </div>
+      {/each}
+      <button class="icon" aria-label="Novo terminal" title="Novo terminal" onclick={add}>+</button>
+    </div>
+    <button class="icon" aria-label="Esconder painel" title="Esconder painel (Ctrl+J)" onclick={hide}>
+      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4l3 3 3-3" /></svg>
+    </button>
   </header>
   <div class="screen" bind:this={host}></div>
 </section>
@@ -75,10 +78,14 @@
   .terminal { flex: none; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: var(--canvas); position: relative; z-index: 2; }
   .terminal[hidden] { display: none; }
   .edge { position: absolute; inset: -3px 0 auto 0; height: 7px; cursor: row-resize; touch-action: none; }
-  header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 8px 0 14px; color: var(--muted); font-size: 13px; }
-  .actions { display: flex; gap: 2px; flex: none; }
-  .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  button { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--muted); }
-  button:hover { background: var(--on-frame); color: var(--text); }
+  header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 8px; color: var(--muted); font-size: 13px; }
+  .list { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .tab { flex: 0 1 auto; min-width: 88px; max-width: 220px; height: 26px; display: flex; align-items: center; padding-right: 2px; border-radius: 7px; }
+  .tab.active { background: var(--on-frame); color: var(--text); }
+  button { border: 0; background: none; color: inherit; }
+  .pick { flex: 1; min-width: 0; height: 100%; padding: 0 4px 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pick.ended { text-decoration: line-through; }
+  .icon { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 7px; color: var(--muted); }
+  .icon:hover { background: var(--active); color: var(--text); }
   .screen { flex: 1; min-height: 0; margin: 0 0 4px 14px; overflow: hidden; background: var(--canvas); color: var(--text); }
 </style>

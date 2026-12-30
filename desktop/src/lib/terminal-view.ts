@@ -5,12 +5,25 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { appKeeps } from "./terminals";
+import { appKeeps, clipboardAction } from "./terminals";
 
 type Send = (method: string, params: object) => void;
 type View = { term: Terminal; fit: FitAddon; box: HTMLDivElement; ended?: boolean };
 
 const views = new Map<number, View>();
+
+/** A key with the focus in a terminal: false when xterm must leave it alone. */
+export function pressed(term: Pick<Terminal, "hasSelection" | "getSelection">, e: KeyboardEvent): boolean {
+  const action = clipboardAction(e);
+  if (!action) return !appKeeps(e);
+  if (action === "copy") {
+    e.preventDefault();
+    if (e.type === "keydown" && term.hasSelection()) void navigator.clipboard.writeText(term.getSelection());
+  }
+  // SPEC_DEVIATION: design.md reads the clipboard to paste.
+  // Reason: the webview may not read it; left alone, it pastes on this key itself.
+  return false;
+}
 
 function emulator() {
   const term = new Terminal({
@@ -46,7 +59,7 @@ export function create(id: number, send: Send, size?: { cols: number; rows: numb
   if (size) term.resize(size.cols, size.rows);
   term.onData((data) => views.get(id)?.ended || send("terminal.input", { id, data }));
   term.onResize(({ cols, rows }) => send("terminal.resize", { id, cols, rows }));
-  term.attachCustomKeyEventHandler((e) => !appKeeps(e));
+  term.attachCustomKeyEventHandler((e) => pressed(term, e));
   const box = document.createElement("div");
   box.style.height = "100%";
   views.set(id, { term, fit, box });
