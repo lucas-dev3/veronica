@@ -607,6 +607,31 @@ mod tests {
     }
 
     #[test]
+    fn term_03_sem_agente_ou_sem_a_pasta_abre_na_pasta_pessoal() {
+        let (home, work) = (scratch("home-03"), scratch("pasta-apagada"));
+        let db = crate::db::open(&home).unwrap();
+        let saved: crate::agents::Saved = serde_json::from_value(json!({"name": "bia", "instructions": "i", "workdir": work.display().to_string()})).unwrap();
+        crate::agents::save(&db, "bia", &saved).unwrap();
+        drop(db);
+        std::fs::remove_dir(&work).unwrap();
+        let own = PathBuf::from(std::env::var_os("HOME").unwrap());
+        assert_eq!(folder(&home, Some("bia")), own);
+        assert_eq!(folder(&home, Some("ninguem")), own);
+        assert_eq!(folder(&home, None), own);
+    }
+
+    #[test]
+    fn term_08_o_shell_que_nao_abre_diz_o_motivo_e_nao_ocupa_vaga() {
+        let mut terminals = Terminals::new();
+        let (say, _heard) = mpsc::channel();
+        let none: Vec<String> = Vec::new();
+        let refused = terminals.start(&scratch("sem-shell"), (Path::new("/nao/existe/sh"), &none), size(80, 24), say).err().unwrap();
+        let why = refused.strip_prefix("spawn: Não foi possível abrir o terminal: ").expect(&refused);
+        assert!(!why.is_empty());
+        assert!(terminals.open.is_empty());
+    }
+
+    #[test]
     fn term_04_o_ambiente_tem_um_shell_que_existe() {
         let (program, _) = shell();
         assert!(program.is_file(), "{}", program.display());

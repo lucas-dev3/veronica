@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { added, appKeeps, closed, endText, folderAgent, noTerms, toggled } from "./terminals";
+import { added, allEnded, appKeeps, closed, ended, endText, failed, folderAgent, noTerms, running, toggled } from "./terminals";
 
 const key = (k: string, over: Partial<Record<"ctrlKey" | "metaKey" | "shiftKey" | "altKey", boolean>> = {}) => ({ key: k, ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, ...over });
 
@@ -55,5 +55,28 @@ describe("closing terminals", () => {
     expect(endText(7)).toBe("Processo encerrado (código 7)");
     expect(endText(0)).toBe("Processo encerrado (código 0)");
     expect(endText(null)).toBe("Processo encerrado");
+  });
+});
+
+describe("terminals that fail", () => {
+  const stopped = "O motor parou; o terminal foi encerrado.";
+
+  it("TERM-08 a shell that did not open is a terminal of the screen alone, already ended", () => {
+    const t = failed(noTerms, "Não foi possível abrir o terminal: x");
+    expect(t).toEqual({ list: [{ id: -1, title: "Terminal", place: "panel", ended: "Não foi possível abrir o terminal: x" }], active: -1, panel: true });
+    expect(failed(t, "y").active).toBe(-2);
+  });
+
+  it("TERM-09 a terminal that ended is marked, the others are not", () => {
+    const t = ended(added(added(noTerms, 1, "um"), 2, "dois"), 1, "fim");
+    expect(t.list.map((x) => x.ended)).toEqual(["fim", undefined]);
+  });
+
+  it("TERM-10 the engine stopping ends every terminal still open, and only those", () => {
+    const t = ended(added(added(noTerms, 1, "um"), 2, "dois"), 1, "fim");
+    expect(running(t)).toEqual([2]);
+    const after = allEnded(t, stopped);
+    expect(after.list.map((x) => x.ended)).toEqual(["fim", stopped]);
+    expect(running(after)).toEqual([]);
   });
 });

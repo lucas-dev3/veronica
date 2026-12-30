@@ -3,13 +3,29 @@
 
 import type { Content } from "./tabs";
 
-export type Term = { id: number; title: string; place: "panel" | "tab" };
+/** `ended` is the line it was left with: nothing more is typed to it. */
+export type Term = { id: number; title: string; place: "panel" | "tab"; ended?: string };
 export type Terms = { list: Term[]; panel: boolean; active: number | null };
 
 export const noTerms: Terms = { list: [], panel: false, active: null };
 
 /** A terminal the engine opened: in the panel, in front. */
 export const added = (t: Terms, id: number, title: string): Terms => ({ list: [...t.list, { id, title, place: "panel" }], active: id, panel: true });
+
+/** A shell that did not open: a terminal of the screen alone, to say why. Its
+ * id is negative, never one of the engine's. */
+export function failed(t: Terms, text: string): Terms {
+  const id = Math.min(0, ...t.list.map((x) => x.id)) - 1;
+  return { list: [...t.list, { id, title: "Terminal", place: "panel", ended: text }], active: id, panel: true };
+}
+
+export const ended = (t: Terms, id: number, text: string): Terms => ({ ...t, list: t.list.map((x) => (x.id === id ? { ...x, ended: text } : x)) });
+
+/** The ids of the terminals whose shell still runs. */
+export const running = (t: Terms) => t.list.filter((x) => x.ended === undefined).map((x) => x.id);
+
+/** The engine stopped, and the shells with it. */
+export const allEnded = (t: Terms, text: string): Terms => ({ ...t, list: t.list.map((x) => (x.ended === undefined ? { ...x, ended: text } : x)) });
 
 /** The last terminal of the panel takes the panel with it. */
 export function closed(t: Terms, id: number): Terms {

@@ -44,7 +44,7 @@
   import { pageAsks, tabbable, type Page } from "./lib/web";
   import { draftKey, drafts as unsaved } from "./lib/edits.svelte";
   import { refs, under, type Ref } from "./lib/refs.svelte";
-  import { added, closed, endText, folderAgent, noTerms, toggled } from "./lib/terminals";
+  import { added, allEnded, closed, ended, endText, failed, folderAgent, noTerms, running, toggled } from "./lib/terminals";
 
   let app = $state.raw(initial());
   let failure = $state.raw<Failure | null>(null);
@@ -353,9 +353,19 @@
       await tick();
       terminalView.focus(terms.active!);
     } catch (e) {
-      if (!terms.list.length) terms = noTerms;
       // The engine says first what kind of refusal it is.
-      notice = (e as Error).message.replace(/^(limite|spawn): /, "");
+      const why = (e as Error).message;
+      if (why.startsWith("spawn: ") && terminalView) {
+        const text = why.slice("spawn: ".length);
+        terms = failed(terms, text);
+        terminalView.create(terms.active!, client!.tell);
+        terminalView.end(terms.active!, text);
+        await tick();
+        terminalView.focus(terms.active!);
+      } else {
+        if (!terms.list.length) terms = noTerms;
+        notice = why.replace(/^limite: /, "");
+      }
     } finally {
       openingTerminal = false;
     }
@@ -364,7 +374,8 @@
   function closeTerminal(id: number) {
     terms = closed(terms, id);
     terminalView?.dispose(id);
-    void call("terminal.close", { id });
+    // A negative one is of the screen alone.
+    if (id > 0) void call("terminal.close", { id });
   }
 
   function shortcut(event: KeyboardEvent) {
@@ -610,7 +621,10 @@
             const ack = (bytes: number) => client!.tell("terminal.ack", { id: m.id, bytes });
             return terminalView ? terminalView.write(m.id, m.data, m.bytes, ack) : ack(m.bytes);
           }
-          if (m.type === "terminal.end") return terminalView?.end(m.id, endText(m.code));
+          if (m.type === "terminal.end") {
+            terms = ended(terms, m.id, endText(m.code));
+            return terminalView?.end(m.id, endText(m.code));
+          }
           if (m.type === "hello") connected = true;
           const before = app;
           app = reduce(app, m);
@@ -627,6 +641,13 @@
           // An engine that never came up is told by the screen alone.
           if (f && connected && prefs.sounds) play("erro", prefs.tones.erro);
           failure = f;
+          // The shells went with the engine. They stay on the screen, to be
+          // read once it is back.
+          // SPEC_DEVIATION: design.md removes them when the engine restarts.
+          // Reason: the window is hidden until then, so TERM-10's line would never be seen.
+          const stopped = "O motor parou; o terminal foi encerrado.";
+          for (const id of running(terms)) terminalView?.end(id, stopped);
+          terms = allEnded(terms, stopped);
         },
       );
       await start();
