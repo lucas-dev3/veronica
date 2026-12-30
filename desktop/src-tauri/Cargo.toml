@@ -28,6 +28,11 @@ veronica-engine = { path = "../engine" }
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 tauri = { version = "2", features = ["unstable"] }
 
+# The window's true place under WSLg (src/window.rs). Both already come with Tauri.
+[target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle = "0.6"
+x11-dl = "2"
+
 [profile.release]
 codegen-units = 1
 lto = true
