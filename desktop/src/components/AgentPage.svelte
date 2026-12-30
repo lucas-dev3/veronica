@@ -45,16 +45,13 @@
 
   const blank: AgentDefinition = {
     name: "", space: "", description: "", responsabilidade: "", instructions: "", provider: "", backend: "",
-    model: "", effort: "", tools: [], workdir: "", mcp: null, falaComAgentes: null, confereTermino: null,
+    model: "", effort: "", workdir: "", mcp: null, falaComAgentes: null, confereTermino: null,
     maxChamadas: 0, gerenciaAgentes: false, apagaAgentesSemUsuario: false, gerenciaSemUsuario: false,
     avatar: "", avatarCor: "", permissoes: "",
   };
-  const toolNames: Record<string, string> = {
-    read_file: "Ler arquivos", write_file: "Escrever arquivos", edit_file: "Editar arquivos", shell: "Comandos", fetch_url: "Internet",
-  };
 
   let def = $state<AgentDefinition | null>(null);
-  let options = $state.raw<FormOptions>({ models: [], tools: [], efforts: [] });
+  let options = $state.raw<FormOptions>({ models: [], efforts: [] });
   let apps = $state.raw<App[]>([]);
   let errors = $state.raw<FieldError[]>([]);
   let failed = $state("");
@@ -81,7 +78,7 @@
   const pick = (m: { provider: string; backend: string; model: string }) => ({ provider: m.provider, backend: m.backend, model: m.model });
   const model = $derived(def && (def.model || def.provider) ? id(def) : "");
   const of = (field: string) => errors.filter((e) => e.field === field).map((e) => e.message).join(" ");
-  const shownFields = ["name", "space", "description", "responsabilidade", "provider", "model", "effort", "tools", "mcp", "instructions", "workdir", "permissoes"];
+  const shownFields = ["name", "space", "description", "responsabilidade", "provider", "model", "effort", "mcp", "instructions", "workdir", "permissoes"];
   const title = $derived(def?.name || "Novo agente");
 
   const recent = $derived(tasks.filter((t) => t.agent === path));
@@ -164,11 +161,6 @@
   function chooseModel(e: Event) {
     const m = options.models.find((m) => id(m) === (e.currentTarget as HTMLSelectElement).value);
     if (m) void change(pick(m));
-  }
-
-  function toggle(tool: string) {
-    const tools = def!.tools ?? [];
-    void change({ tools: tools.includes(tool) ? tools.filter((t) => t !== tool) : [...tools, tool] });
   }
 
   const addApp = (app: string) => change({ mcp: [...marked, app] });
@@ -306,6 +298,7 @@
             agents={colleagues}
             {skills}
           />
+          <p class="muted small">Para tirar ferramentas: Restrições: ler, escrever, terminal, internet</p>
           {@render error("instructions")}
         </section>
 
@@ -407,12 +400,6 @@
 
         <details>
           <summary>Todas as configurações</summary>
-          <h3>Ferramentas</h3>
-          <p class="muted small">Nenhuma marcada usa o padrão do agente.</p>
-          {#each options.tools as tool}
-            <label><input type="checkbox" checked={def.tools?.includes(tool) ?? false} onchange={() => toggle(tool)} />{toolNames[tool] ?? tool}</label>
-          {/each}
-          {@render error("tools")}
           <h3>Término</h3>
           <label><input type="checkbox" checked={def.confereTermino !== false} onchange={(e) => change({ confereTermino: e.currentTarget.checked })} />Conferir se o pedido foi terminado</label>
           <p class="muted small">Se parar no meio, o agente continua sozinho. Cada resposta custa uma chamada a mais ao modelo.</p>

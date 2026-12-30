@@ -2,15 +2,15 @@
 // The page of an agent against an engine that answers from here.
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it } from "vitest";
-import type { Client } from "../lib/client";
+import { RpcError, type Client } from "../lib/client";
 import AgentPage from "./AgentPage.svelte";
 
 const calls: [string, any][] = [];
 const client = {
   call: async (method: string, params: any) => {
     calls.push([method, params]);
-    if (method === "form") return { models: [{ provider: "c", backend: "claude-code", model: "m1", label: "Conta · m1" }], tools: ["shell"], efforts: ["low"] };
-    if (method === "agent.get") return { name: "ana", space: "", instructions: "faça", mcp: ["linear"], tools: null };
+    if (method === "form") return { models: [{ provider: "c", backend: "claude-code", model: "m1", label: "Conta · m1" }], efforts: ["low"] };
+    if (method === "agent.get") return { name: "ana", space: "", instructions: "faça", mcp: ["linear"] };
     if (method === "app.list")
       return [
         { id: "linear", name: "Linear", state: "connected", reason: "" },
@@ -115,5 +115,28 @@ describe("the page of an agent", () => {
     expect(sent("agent.update")).toEqual([]);
     await press("Criar agente");
     expect(sent("agent.create")[0].agent).toMatchObject({ name: "bia", instructions: "ajude", mcp: ["linear"], model: "m1", provider: "c" });
+  });
+
+  it("RES-04 a página do agente não mostra escolha de ferramentas", async () => {
+    await open("ana");
+    expect(document.body.textContent).not.toContain("Ferramentas");
+    expect(document.body.textContent).not.toContain("Ler arquivos");
+    expect(document.querySelectorAll('input[type="checkbox"]').length).toBe(1); // only "Conferir se o pedido foi terminado"
+    expect(document.body.textContent).toContain("Para tirar ferramentas: Restrições: ler, escrever, terminal, internet");
+  });
+
+  it("RES-04 o erro da linha Restrições aparece no campo das instruções", async () => {
+    await open("ana");
+    const failing = client.call;
+    client.call = async (method: string, params: any) => {
+      if (method === "agent.update") throw new RpcError('restrição desconhecida "voar": use ler, escrever, terminal ou internet', [{ field: "instructions", message: 'restrição desconhecida "voar": use ler, escrever, terminal ou internet' }]);
+      return failing(method, params);
+    };
+    await press("Editar");
+    await type("Instruções", "Restrições: voar");
+    await press("Salvar");
+    expect(document.querySelector("section")!.parentElement!.textContent).toContain('restrição desconhecida "voar"');
+    expect(document.querySelector('[role="alert"].banner')).toBeNull();
+    client.call = failing;
   });
 });

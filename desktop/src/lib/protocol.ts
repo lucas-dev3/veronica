@@ -391,7 +391,6 @@ export interface AgentDefinition {
   backend: string;
   model: string;
   effort: string;
-  tools: string[] | null;
   workdir: string;
   mcp: string[] | null;
   falaComAgentes: boolean | null;
@@ -417,7 +416,6 @@ export interface Model {
 
 export interface FormOptions {
   models: Model[];
-  tools: string[];
   efforts: string[];
 }
 

@@ -401,7 +401,7 @@ export const fixture: Transport = (() => {
         return;
       }
       if (r.method === "form") {
-        return reply({ ...(session.responses["5"].result as object), tools: ["edit_file", "fetch_url", "read_file", "shell", "write_file"], efforts: ["low", "medium", "high"], models: ["sonnet", "opus"].flatMap((model) => ["claude", "claude-2"].map((provider) => ({ provider, backend: "claude-code", model, label: model }))) });
+        return reply({ ...(session.responses["5"].result as object), efforts: ["low", "medium", "high"], models: ["sonnet", "opus"].flatMap((model) => ["claude", "claude-2"].map((provider) => ({ provider, backend: "claude-code", model, label: model }))) });
       }
       if (r.method === "agent.get") return reply(session.responses["7"].result); // any agent's definition
       if (r.method === "agent.create") {

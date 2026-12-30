@@ -1,5 +1,5 @@
-<!-- Starts a conversation from the empty window: who, with which model and
-     tools, and the first message. -->
+<!-- Starts a conversation from the empty window: who, with which model, and
+     the first message. -->
 <script lang="ts">
   import { prefs } from "../lib/prefs.svelte";
   import { sends } from "../lib/settings";
@@ -28,10 +28,6 @@
     view,
   }: { agents: Agent[]; favorites: string[]; client: Client; send: (path: string, text: string, files: File[]) => Promise<string>; drafts: Map<string, string>; visit: (where: Visit) => void; view: (agent: string, file: Viewed) => void } = $props();
 
-  const toolNames: Record<string, string> = {
-    read_file: "Ler arquivos", write_file: "Escrever arquivos", edit_file: "Editar arquivos", shell: "Comandos", fetch_url: "Internet",
-  };
-
   let chosen = $state(localStorage.getItem("starter.agent"));
   // With a favorite, the window is theirs: the choice is only among favorites.
   const offered = $derived(starters(agents, favorites));
@@ -42,7 +38,7 @@
   // svelte-ignore state_referenced_locally (the map is one for the whole app)
   let text = $state(drafts.get("") ?? "");
   $effect(() => void drafts.set("", text));
-  let open = $state<"agent" | "model" | "tools" | null>(null);
+  let open = $state<"agent" | "model" | null>(null);
   let search = $state("");
   let options = $state.raw<FormOptions | null>(null);
   let definition = $state.raw<AgentDefinition | null>(null);
@@ -54,7 +50,6 @@
   let error = $state("");
 
   const found = $derived(offered.filter((a) => a.path.toLowerCase().includes(search.trim().toLowerCase())));
-  const tools = $derived(definition?.tools ?? []);
 
   onMount(async () => {
     try {
@@ -83,7 +78,7 @@
     error = "";
   }
 
-  // Model and tools belong to the agent: changing them here saves them in it.
+  // The model belongs to the agent: changing them here saves them in it.
   async function change(changes: Partial<AgentDefinition>) {
     if (!definition || busy) return;
     busy = true;
@@ -201,27 +196,6 @@
               {/each}
             </div>
             <p class="muted">Fica salvo no agente.</p>
-          </div>
-        {/if}
-      </div>
-
-      <div class="pick">
-        <button type="button" class="chip" aria-expanded={open === "tools"} onclick={() => toggle("tools")}>
-          <span>{tools.length ? `${tools.length} ferramenta${tools.length > 1 ? "s" : ""}` : "Ferramentas padrão"}</span>
-          {@render caret()}
-        </button>
-        {#if open === "tools"}
-          <div class="menu">
-            <div class="options">
-              {#each options.tools as tool (tool)}
-                {const on = $derived(tools.includes(tool))}
-                <button type="button" class="option" aria-pressed={on} disabled={busy} onclick={() => change({ tools: on ? tools.filter((t) => t !== tool) : [...tools, tool] })}>
-                  <span class="text"><b>{toolNames[tool] ?? tool}</b></span>
-                  {@render check(on)}
-                </button>
-              {/each}
-            </div>
-            <p class="muted">Fica salvo no agente. Nenhuma marcada usa o padrão dele.</p>
           </div>
         {/if}
       </div>
