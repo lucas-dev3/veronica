@@ -60,6 +60,10 @@ impl App {
     }
 
     fn start_full(root: &Path, installer: Vec<String>, verifier: Vec<String>, pace: u32) -> App {
+        App::start_all(root, installer, verifier, pace, None)
+    }
+
+    fn start_all(root: &Path, installer: Vec<String>, verifier: Vec<String>, pace: u32, releases: Option<String>) -> App {
         let home = root.join("home");
         fs::create_dir_all(&home).unwrap();
         let tools = Tools {
@@ -74,6 +78,7 @@ impl App {
             pace,
             github: Default::default(),
             apps: None,
+            releases,
             voice: Default::default(),
         };
         let (say, lines) = mpsc::channel();
@@ -681,4 +686,205 @@ fn download_nao_conferido_nao_e_executado() {
     app.add("g", "codex");
     app.call("account.usage", json!({"id": "g"})).unwrap();
     assert_eq!(lines_of(root.join("asked-codex")), 0);
+}
+
+/// A site that says `version` to whoever asks, and where it is.
+fn releases(version: &'static str) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/latest", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut stream = stream;
+            let _ = stream.read(&mut [0; 1024]);
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{version}", version.len());
+        }
+    });
+    url
+}
+
+/// An app whose Claude Code is installed and says it is `version`.
+fn with_claude(name: &str, version: &str, releases: Option<String>) -> App {
+    let root = scratch(name);
+    let claude = program(&root, "claude");
+    fake(&claude, &format!("echo '{version} (Claude Code)'"), &format!("echo {version} (Claude Code)"));
+    App::start_all(&root, vec!["instalar".into()], vec![], 1, releases)
+}
+
+fn claude_of(list: &Value) -> &Value {
+    list.as_array().unwrap().iter().find(|p| p["kind"] == "claude-code").unwrap()
+}
+
+#[test]
+fn versao_nova_do_claude_code_pode_ser_atualizada() {
+    let mut app = with_claude("versao-nova", "2.0.9", Some(releases("2.1.0\n")));
+    let list = app.call("provider.updates", json!({})).unwrap();
+    let claude = claude_of(&list);
+    assert_eq!((claude["version"].as_str(), claude["latest"].as_str(), claude["update"].as_bool()), (Some("2.0.9"), Some("2.1.0"), Some(true)), "{list}");
+    // The others are not installed here, or have no place that tells the latest.
+    assert!(list.as_array().unwrap().iter().filter(|p| p["kind"] != "claude-code").all(|p| p["update"] == false && p["latest"].is_null()), "{list}");
+}
+
+#[test]
+fn versao_igual_ou_mais_nova_na_maquina_nao_pede_atualizar() {
+    for (name, here) in [("versao-igual", "2.1.0"), ("versao-a-frente", "2.2.0"), ("versao-dezena", "2.10.0")] {
+        let mut app = with_claude(name, here, Some(releases("2.1.0")));
+        let list = app.call("provider.updates", json!({})).unwrap();
+        assert_eq!(claude_of(&list)["update"], false, "{name}: {list}");
+    }
+    // 2.10.0 is newer than 2.9.0: the numbers are compared, not the text.
+    let mut app = with_claude("versao-numeros", "2.9.0", Some(releases("2.10.0")));
+    assert_eq!(claude_of(&app.call("provider.updates", json!({})).unwrap())["update"], true);
+}
+
+#[test]
+fn sem_resposta_do_site_ou_sem_instalar_nao_oferece_atualizar() {
+    // A port nobody listens on.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/latest", closed.local_addr().unwrap());
+    drop(closed);
+    let mut app = with_claude("sem-site", "2.0.0", Some(url));
+    let list = app.call("provider.updates", json!({}));
+    let claude = claude_of(list.as_ref().unwrap()).clone();
+    assert_eq!((claude["update"].as_bool(), claude["latest"].is_null(), claude["version"].as_str()), (Some(false), true, Some("2.0.0")));
+    // Not installed: nothing to update, nothing asked.
+    let mut app = App::start(&scratch("sem-claude"), vec![]);
+    let list = app.call("provider.updates", json!({})).unwrap();
+    assert_eq!((claude_of(&list)["installed"].as_bool(), claude_of(&list)["update"].as_bool()), (Some(false), Some(false)));
+}
+
+/// Updating a provider that is installed.
+#[cfg(unix)]
+mod atualizar {
+    use super::*;
+
+    /// A Claude Code that says `version`.
+    fn old(root: &Path, version: &str) -> PathBuf {
+        let claude = program(root, "claude");
+        fake(&claude, &format!("echo '{version} (Claude Code)'"), "");
+        claude
+    }
+
+    fn installer(root: &Path, body: &str) -> Vec<String> {
+        let file = root.join("i");
+        fake(&file, body, "");
+        vec![file.to_str().unwrap().into()]
+    }
+
+    fn version_of(claude: &Path) -> String {
+        let out = std::process::Command::new(claude).arg("--version").output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    /// The text of what the chat said while a message went through.
+    fn chat_said(app: &mut App, text: &str) -> String {
+        app.add("c", "claude-code");
+        app.agent(json!({"name": "ana", "instructions": "i", "backend": "claude-code", "provider": "c"}));
+        app.call("open", json!({"path": "ana"})).unwrap();
+        let sent = app.send("send", json!({"path": "ana", "text": text}));
+        app.answer(sent);
+        let mut said = String::new();
+        let limit = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < limit {
+            let Ok(line) = app.lines.recv_timeout(Duration::from_millis(300)) else { break };
+            said.push_str(&line);
+        }
+        said
+    }
+
+    #[test]
+    fn durante_a_atualizacao_continua_instalado_e_o_chat_nao_e_recusado() {
+        let root = scratch("atualiza-durante");
+        let claude = old(&root, "2.0.0");
+        let go = root.join("pode");
+        let body = format!("echo Baixando\nwhile [ ! -f '{}' ]; do sleep 0.1; done\nprintf '#!/bin/sh\\necho 2.1.0 \\(Claude Code\\)\\n' > '{}'\nchmod +x '{}'", go.display(), claude.display(), claude.display());
+        let mut app = App::start(&root, installer(&root, &body));
+        let update = app.send("provider.install", json!({"kind": "claude-code"}));
+        app.until(|m| m["type"] == "provider" && m["line"] == "Baixando");
+        // Downloading the new one: the old one is still the program.
+        assert!(claude_installed(&mut app));
+        assert_eq!(version_of(&claude), "2.0.0 (Claude Code)");
+        let said = chat_said(&mut app, "oi");
+        assert!(!said.contains("baixe o Claude Code"), "{said}");
+        fs::write(&go, "").unwrap();
+        app.answer(update);
+        assert!(claude_installed(&mut app));
+        assert_eq!(version_of(&claude), "2.1.0 (Claude Code)");
+    }
+
+    #[test]
+    fn atualizacao_que_falha_deixa_o_programa_antigo_instalado() {
+        let root = scratch("atualiza-falha");
+        let claude = old(&root, "2.0.0");
+        // It breaks what is there, and then fails.
+        let mut app = App::start(&root, installer(&root, &format!("echo parcial > '{}'\nexit 3", claude.display())));
+        let why = app.call("provider.install", json!({"kind": "claude-code"})).unwrap_err();
+        assert!(why.contains("falhou"), "{why}");
+        assert!(claude_installed(&mut app));
+        assert_eq!(version_of(&claude), "2.0.0 (Claude Code)");
+        assert!(!claude.with_extension("anterior").exists() && !root.join("bin/claude.anterior").exists());
+    }
+
+    #[test]
+    fn atualizacao_cancelada_deixa_o_programa_antigo_instalado() {
+        let root = scratch("atualiza-cancela");
+        let claude = old(&root, "2.0.0");
+        let body = format!("echo Baixando\nrm -f '{}'\nsleep 30", claude.display());
+        let mut app = App::start(&root, installer(&root, &body));
+        let update = app.send("provider.install", json!({"kind": "claude-code"}));
+        app.until(|m| m["type"] == "provider" && m["line"] == "Baixando");
+        app.call("provider.cancel", json!({"kind": "claude-code"})).unwrap();
+        assert!(app.answer(update)["error"]["message"].as_str().unwrap().contains("cancelado"));
+        assert!(claude_installed(&mut app));
+        assert_eq!(version_of(&claude), "2.0.0 (Claude Code)");
+    }
+
+    #[test]
+    fn atualizacao_que_nao_confere_volta_ao_programa_antigo() {
+        let root = scratch("atualiza-confere");
+        let claude = old(&root, "2.0.0");
+        let new = installer(&root, &format!("printf '#!/bin/sh\\necho 9.9.9\\n' > '{}'", claude.display()));
+        let mut app = App::start_checked(&root, new, refuses(&root));
+        assert!(app.call("provider.install", json!({"kind": "claude-code"})).is_err());
+        assert!(claude_installed(&mut app));
+        assert_eq!(version_of(&claude), "2.0.0 (Claude Code)");
+        assert!(!root.join("bin/claude.nao-verificado").exists());
+    }
+
+    #[test]
+    fn link_para_a_versao_antiga_volta_se_a_atualizacao_falha() {
+        let root = scratch("atualiza-link");
+        let (v1, v2) = (root.join("versoes/2.0.0"), root.join("versoes/2.1.0"));
+        fake(&v1, "echo '2.0.0 (Claude Code)'", "");
+        fake(&v2, "echo '2.1.0 (Claude Code)'", "");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        let claude = program(&root, "claude");
+        std::os::unix::fs::symlink(&v1, &claude).unwrap();
+        // The installer points the link at the new one, and then fails.
+        let mut app = App::start(&root, installer(&root, &format!("ln -sf '{}' '{}'\nexit 3", v2.display(), claude.display())));
+        assert!(app.call("provider.install", json!({"kind": "claude-code"})).is_err());
+        assert_eq!(fs::read_link(&claude).unwrap(), v1);
+        assert!(claude_installed(&mut app));
+        // And one that works leaves the link where the installer put it.
+        let mut app = App::start(&root, installer(&root, &format!("ln -sf '{}' '{}'", v2.display(), claude.display())));
+        app.call("provider.install", json!({"kind": "claude-code"})).unwrap();
+        assert_eq!(fs::read_link(&claude).unwrap(), v2);
+    }
+
+    #[test]
+    fn a_primeira_instalacao_continua_sem_contar_ate_terminar() {
+        let root = scratch("atualiza-primeira");
+        let claude = program(&root, "claude");
+        let body = format!("echo Baixando\nsleep 2\nprintf '#!/bin/sh\\necho 2.0.0\\n' > '{}'\nchmod +x '{}'", claude.display(), claude.display());
+        fs::create_dir_all(claude.parent().unwrap()).unwrap();
+        let mut app = App::start(&root, installer(&root, &body));
+        assert!(!claude_installed(&mut app));
+        let first = app.send("provider.install", json!({"kind": "claude-code"}));
+        app.until(|m| m["type"] == "provider");
+        assert!(!claude_installed(&mut app));
+        let said = chat_said(&mut app, "oi");
+        assert!(said.contains("baixe o Claude Code"), "{said}");
+        app.answer(first);
+        assert!(claude_installed(&mut app));
+    }
 }

@@ -1644,7 +1644,7 @@ mod tests {
     #[test]
     fn o_pensamento_fica_ate_vir_outro() {
         let home = std::env::temp_dir().join(format!("veronica-chat-thought-{}", std::process::id()));
-        let tools = Tools { claude: "nao".into(), codex: "nao".into(), muse: "nao".into(), adapter: "nao".into(), gemini: "nao".into(), installers: Default::default(), verifiers: Default::default(), marks: home.clone(), pace: 1, github: Default::default(), apps: None, voice: Default::default() };
+        let tools = Tools { claude: "nao".into(), codex: "nao".into(), muse: "nao".into(), adapter: "nao".into(), gemini: "nao".into(), installers: Default::default(), verifiers: Default::default(), marks: home.clone(), pace: 1, github: Default::default(), apps: None, releases: None, voice: Default::default() };
         let mut live = Live::start(home, "ana".into(), tools, Arc::new(|_, _| Ok(String::new())), Arc::new(|_| {}), |_| {});
         let mut after = |report| {
             live.heard(report);
@@ -1664,7 +1664,7 @@ mod tests {
     #[test]
     fn com_mensagem_na_fila_a_pergunta_ja_nao_espera() {
         let home = std::env::temp_dir().join(format!("veronica-chat-live-{}", std::process::id()));
-        let tools = Tools { claude: "nao".into(), codex: "nao".into(), muse: "nao".into(), adapter: "nao".into(), gemini: "nao".into(), installers: Default::default(), verifiers: Default::default(), marks: home.clone(), pace: 1, github: Default::default(), apps: None, voice: Default::default() };
+        let tools = Tools { claude: "nao".into(), codex: "nao".into(), muse: "nao".into(), adapter: "nao".into(), gemini: "nao".into(), installers: Default::default(), verifiers: Default::default(), marks: home.clone(), pace: 1, github: Default::default(), apps: None, releases: None, voice: Default::default() };
         let mut live = Live::start(home, "ana".into(), tools, Arc::new(|_, _| Ok(String::new())), Arc::new(|_| {}), |_| {});
         live.waiting.push("outra coisa".into());
         live.heard(Report::End(End::Done(Some(Asked::Questions(vec![Default::default()]))), false));

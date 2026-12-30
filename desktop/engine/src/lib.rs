@@ -82,7 +82,7 @@ const MAX_REQUEST: usize = 4 << 20;
 const MAX_UPLOAD: usize = 15 << 20;
 /// How long a new conversation waits for its agent to be free.
 const NEW_CHAT_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
-const SLOW: &[&str] = &["code.status", "code.view", "code.diff", "code.file", "code.folder", "code.save", "code.branches", "code.switch", "code.branch", "code.commit", "code.push", "code.pull", "code.open", "provider.install", "account.check", "account.login", "account.usage", "skill.inspect", "app.connect", "app.save", "draft.refine", "draft.suggest", "draft.starters", "voice.install", "voice.transcribe"];
+const SLOW: &[&str] = &["code.status", "code.view", "code.diff", "code.file", "code.folder", "code.save", "code.branches", "code.switch", "code.branch", "code.commit", "code.push", "code.pull", "code.open", "provider.install", "provider.updates", "account.check", "account.login", "account.usage", "skill.inspect", "app.connect", "app.save", "draft.refine", "draft.suggest", "draft.starters", "voice.install", "voice.transcribe"];
 
 /// What the Go engine does and this one does not yet.
 const LATER: &[&str] = &[
@@ -1721,6 +1721,15 @@ impl Server {
             let (method, params) = (method.to_string(), params.clone());
             thread::spawn(move || {
                 let result = code::request(&home, &method, &params).map(Some);
+                let _ = back.send(Event::Done { id, job: String::new(), result });
+            });
+            return Ok(());
+        }
+        // Asks the maker's site: nothing else waits for it.
+        if method == "provider.updates" {
+            let (tools, back) = (self.tools.clone(), self.back.clone());
+            thread::spawn(move || {
+                let result = Ok(Some(tools.updates(&Control::default())));
                 let _ = back.send(Event::Done { id, job: String::new(), result });
             });
             return Ok(());

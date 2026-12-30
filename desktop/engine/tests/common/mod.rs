@@ -68,6 +68,7 @@ impl App {
             pace: 1000,
             github: Default::default(),
             apps: None,
+            releases: None,
             voice: Default::default(),
         };
         App::start(root, |home, out| Engine::start_with(home, "t".into(), tools, out))

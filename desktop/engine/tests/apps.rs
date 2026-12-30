@@ -63,6 +63,7 @@ impl App {
             pace: 1,
             github: Default::default(),
             apps: Some(service.url.clone()),
+            releases: None,
             voice: Default::default(),
         };
         let (say, lines) = mpsc::channel();

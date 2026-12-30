@@ -79,6 +79,7 @@ impl App {
             pace: 1000,
             github,
             apps: None,
+            releases: None,
             voice: Default::default(),
         };
         let (say, lines) = mpsc::channel();

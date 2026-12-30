@@ -13,6 +13,60 @@ use serde_json::{json, Value};
 use crate::accounts::{self, Account};
 use crate::process::{self, Control, End};
 
+/// The first word that is a version `x.y.z`: its numbers and its text.
+fn numbers(text: &str) -> Option<(Vec<u64>, String)> {
+    text.split_whitespace().find_map(|word| {
+        let core = word.split(['-', '+']).next()?;
+        let parts: Vec<u64> = core.split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+        (parts.len() == 3).then(|| (parts, core.to_string()))
+    })
+}
+
+/// Whether version `out` is newer than `have`.
+fn newer(out: &str, have: &str) -> bool {
+    matches!((numbers(out), numbers(have)), (Some(out), Some(have)) if out.0 > have.0)
+}
+
+/// The program that was there before an update: a link to point again, or a
+/// copy to put back.
+struct Kept {
+    program: PathBuf,
+    target: Option<PathBuf>,
+    copy: Option<PathBuf>,
+}
+
+impl Kept {
+    fn drop_copy(self) {
+        if let Some(copy) = self.copy {
+            let _ = fs::remove_file(copy);
+        }
+    }
+
+    /// The update did not work: the old program is the one that runs.
+    fn restore(self) {
+        let moved = |program: &Path| {
+            let mut aside = program.as_os_str().to_owned();
+            aside.push(".nao-verificado");
+            PathBuf::from(aside)
+        };
+        // What the check put aside is not kept either.
+        let _ = fs::remove_file(moved(&self.program));
+        if let Some(target) = &self.target {
+            if fs::read_link(&self.program).ok().as_ref() == Some(target) && self.program.is_file() {
+                return;
+            }
+            let _ = fs::remove_file(&self.program);
+            #[cfg(unix)]
+            let _ = std::os::unix::fs::symlink(target, &self.program);
+            #[cfg(windows)]
+            let _ = std::os::windows::fs::symlink_file(target, &self.program);
+        } else if let Some(copy) = &self.copy {
+            let _ = fs::remove_file(&self.program);
+            let _ = fs::rename(copy, &self.program);
+        }
+    }
+}
+
 /// Where the connector of codex is kept.
 fn connector(data: &std::path::Path) -> PathBuf {
     data.join("codex-acp/node_modules/@agentclientprotocol/codex-acp/dist/index.js")
@@ -40,6 +94,8 @@ const SIGNERS: [&str; 4] = ["O=\"Anthropic, PBC\"", "O=\"OpenAI OpCo, LLC\"", "O
 // The file and the signer come by the environment: nothing is quoted into
 // the command. muse.cmd is a script; the program beside it is what is signed.
 const VERIFY: &str = "$f = $env:VERONICA_FILE; if ($f -like '*.cmd') { $d = Split-Path $f; $f = Join-Path $d ('muse-bin-' + (Get-Content -LiteralPath (Join-Path $d '.muse-version') -Raw).Trim() + '.exe') }; $s = Get-AuthenticodeSignature -LiteralPath $f; if ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject.Contains($env:VERONICA_SIGNER)) { exit 0 }; exit 1";
+/// Where Claude Code's makers say which version is the latest.
+const RELEASES: &str = "https://downloads.claude.ai/claude-code-releases/latest";
 const INSTALL_LIMIT: Duration = Duration::from_secs(20 * 60);
 const LOGIN_LIMIT: Duration = Duration::from_secs(15 * 60);
 const CHECK_LIMIT: Duration = Duration::from_secs(60);
@@ -67,6 +123,9 @@ pub struct Tools {
     /// Where the apps' services are in the tests, on 127.0.0.1; none is the
     /// real ones.
     pub apps: Option<String>,
+    /// Where the latest version of Claude Code is told, in the tests; none is
+    /// the real one.
+    pub releases: Option<String>,
     /// What turns speech into text.
     pub voice: crate::voice::Voice,
 }
@@ -90,6 +149,7 @@ impl Tools {
                 marks: local.join("veronica-beta-conferir"),
                 pace: 1,
                 apps: None,
+                releases: None,
                 voice: crate::voice::Voice::at(local.join(r"veronica-beta\voz")),
                 installers: [
                     script("https://claude.ai/install.ps1"),
@@ -108,7 +168,7 @@ impl Tools {
             let bin = var("HOME").join(".local/bin");
             // Only Claude Code's: the official installer.
             let claude = ["bash", "-c", "set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash"].map(String::from).to_vec();
-            Tools { claude: bin.join("claude"), codex: bin.join("codex"), muse: bin.join("muse"), adapter: connector(&var("HOME").join(".local/state/veronica-beta")), gemini: gemini_program(&var("HOME").join(".local/state/veronica-beta")), installers: [claude, Vec::new(), Vec::new(), gemini_installer(&var("HOME").join(".local/state/veronica-beta"))], verifiers: Default::default(), marks: var("HOME").join(".local/state/veronica-beta"), pace: 1, github: Default::default(), apps: None, voice: crate::voice::Voice::at(var("HOME").join(".local/state/veronica-beta/voz")) }
+            Tools { claude: bin.join("claude"), codex: bin.join("codex"), muse: bin.join("muse"), adapter: connector(&var("HOME").join(".local/state/veronica-beta")), gemini: gemini_program(&var("HOME").join(".local/state/veronica-beta")), installers: [claude, Vec::new(), Vec::new(), gemini_installer(&var("HOME").join(".local/state/veronica-beta"))], verifiers: Default::default(), marks: var("HOME").join(".local/state/veronica-beta"), pace: 1, github: Default::default(), apps: None, releases: None, voice: crate::voice::Voice::at(var("HOME").join(".local/state/veronica-beta/voz")) }
         }
     }
 
@@ -135,6 +195,49 @@ impl Tools {
         KINDS.iter().map(|k| json!({"kind": k, "installed": self.installed(k)})).collect::<Vec<_>>().into()
     }
 
+    /// What is installed and what is out, for each provider the app can
+    /// update: the version, the latest, and whether the latest is newer. A
+    /// provider without a place that tells its latest version, or one that
+    /// does not answer, has no latest and no update.
+    pub fn updates(&self, control: &Control) -> Value {
+        KINDS
+            .iter()
+            .enumerate()
+            .map(|(at, kind)| {
+                let installed = self.installed(kind);
+                let version = if installed { self.version(kind, control) } else { None };
+                let latest = if installed && !self.installers[at].is_empty() { self.latest(kind) } else { None };
+                let update = matches!((&version, &latest), (Some(have), Some(out)) if newer(out, have));
+                json!({"kind": kind, "installed": installed, "version": version, "latest": latest, "update": update})
+            })
+            .collect::<Vec<_>>()
+            .into()
+    }
+
+    /// The version the installed program says it is.
+    fn version(&self, kind: &str, control: &Control) -> Option<String> {
+        let mut command = Command::new(self.program(kind)?);
+        command.arg("--version");
+        let mut said = String::new();
+        match process::run(&mut command, control, CHECK_LIMIT, |text| said.push_str(&format!("{text}\n"))) {
+            Ok(End::Done(Some(0))) => numbers(&said).map(|(_, text)| text),
+            _ => None,
+        }
+    }
+
+    /// The latest version its maker publishes; only Claude Code tells it.
+    /// Gemini is held at the version that was tried, and the others have no
+    /// public place to ask.
+    fn latest(&self, kind: &str) -> Option<String> {
+        if kind != "claude-code" {
+            return None;
+        }
+        let url = self.releases.clone().unwrap_or_else(|| RELEASES.into());
+        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).max_redirects(3).build().into();
+        let body = agent.get(&url).call().ok()?.body_mut().read_to_string().ok()?;
+        numbers(&body).map(|(_, text)| text)
+    }
+
     pub fn install(&self, kind: &str, control: &Control, mut line: impl FnMut(&str)) -> Result<(), String> {
         let at = KINDS.iter().position(|k| *k == kind).ok_or("provedor desconhecido")?;
         let (program, args) = self.installers[at].split_first().ok_or("este programa o app não baixa aqui; instale pelo terminal")?;
@@ -144,11 +247,17 @@ impl Tools {
         for name in ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME"] {
             command.env_remove(name);
         }
+        // An update keeps the program that is there in use, and gets it back if
+        // anything goes wrong; only a first download waits behind its mark.
+        let update = self.installed(kind);
+        let kept = if update { self.keep(kind) } else { None };
         // Stays if anything goes wrong, even the app dying: then nothing runs.
         let mark = self.mark(kind);
-        fs::create_dir_all(&self.marks)
-            .and_then(|()| fs::write(&mark, ""))
-            .map_err(|e| format!("não deu para preparar o download: {e}"))?;
+        if !update {
+            fs::create_dir_all(&self.marks)
+                .and_then(|()| fs::write(&mark, ""))
+                .map_err(|e| format!("não deu para preparar o download: {e}"))?;
+        }
         let mut last = Vec::new();
         let ran = process::run(&mut command, control, INSTALL_LIMIT, |text| {
             let text = text.trim();
@@ -162,18 +271,36 @@ impl Tools {
         });
         // Whatever happened, what is there is checked before it counts.
         let there = self.program(kind).is_some_and(Path::is_file);
-        if there {
-            self.verify(at)?;
-        }
+        let checked = if there { self.verify(at) } else { Ok(()) };
         let _ = fs::remove_file(&mark);
         let why = || last.join(" ");
-        match ran? {
+        let done = checked.and_then(|()| match ran? {
             End::Done(Some(0)) if there => Ok(()),
             End::Done(Some(0)) => Err(format!("o instalador terminou, mas o programa não apareceu. {}", why())),
             End::Done(_) => Err(format!("o instalador falhou: {}", why())),
             End::Stopped => Err("download cancelado".into()),
             End::TimedOut => Err("o instalador demorou demais; tente de novo".into()),
+        });
+        match (&done, kept) {
+            // The new one stays; the old one's copy is not needed.
+            (Ok(()), Some(old)) => old.drop_copy(),
+            (Err(_), Some(old)) => old.restore(),
+            _ => {}
         }
+        done
+    }
+
+    /// What it takes to put the program that is there back.
+    fn keep(&self, kind: &str) -> Option<Kept> {
+        let program = self.program(kind)?.to_path_buf();
+        if let Ok(target) = fs::read_link(&program) {
+            return Some(Kept { program, target: Some(target), copy: None });
+        }
+        let mut copy = program.as_os_str().to_owned();
+        copy.push(".anterior");
+        let copy = PathBuf::from(copy);
+        fs::copy(&program, &copy).ok()?;
+        Some(Kept { program, target: None, copy: Some(copy) })
     }
 
     /// What was just installed is only used when it is its maker's.
@@ -348,6 +475,23 @@ mod tests {
         let osc = "\u{1b}]8;;https://claude.ai/a?b=1\u{7}https://claude.ai/a?b=1\u{1b}]8;;\u{7}";
         assert_eq!(link(osc).as_deref(), Some("https://claude.ai/a?b=1"));
         assert_eq!(link("local server on http://localhost:1455."), None);
+    }
+
+    #[test]
+    fn a_versao_e_a_primeira_palavra_x_y_z() {
+        assert_eq!(numbers("2.1.30 (Claude Code)").unwrap().1, "2.1.30");
+        assert_eq!(numbers("claude 0.74.1-beta.2\n").unwrap().0, [0, 74, 1]);
+        assert_eq!(numbers("2.1.0\n").unwrap().1, "2.1.0");
+        for text in ["", "<html>erro</html>", "v2.1", "2.1", "1.2.x"] {
+            assert!(numbers(text).is_none(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn so_o_que_e_mais_novo_conta_e_pelos_numeros() {
+        assert!(newer("2.1.1", "2.1.0") && newer("2.10.0", "2.9.9") && newer("3.0.0", "2.99.99"));
+        assert!(!newer("2.1.0", "2.1.0") && !newer("2.0.9", "2.1.0"));
+        assert!(!newer("erro", "2.1.0") && !newer("2.1.0", "erro"));
     }
 }
 
