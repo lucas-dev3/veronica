@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { added, allEnded, appKeeps, clipboardAction, closed, ended, endText, failed, folderAgent, noTerms, running, selected, toggled } from "./terminals";
+import { added, allEnded, appKeeps, clipboardAction, closed, ended, endText, failed, folderAgent, noTerms, running, selected, toggled, inPanel, moved } from "./terminals";
 
 const key = (k: string, over: Partial<Record<"ctrlKey" | "metaKey" | "shiftKey" | "altKey", boolean>> = {}) => ({ key: k, ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, ...over });
 
@@ -99,5 +99,32 @@ describe("several terminals", () => {
     expect(clipboardAction(key("v"))).toBeNull();
     expect(clipboardAction(key("C", { shiftKey: true, altKey: true }))).toBeNull();
     expect(clipboardAction(key("C", { shiftKey: true, ctrlKey: false }))).toBeNull();
+  });
+});
+
+describe("terminal in a tab", () => {
+  const two = () => added(added(noTerms, 1, "um"), 2, "dois");
+
+  it("TERM-16 moving to a tab takes it out of the panel, which keeps the other in front", () => {
+    const t = moved(two(), 2, "tab");
+    expect(t.list.map((x) => [x.id, x.place])).toEqual([[1, "panel"], [2, "tab"]]);
+    expect([t.active, t.panel]).toEqual([1, true]);
+  });
+
+  it("TERM-16 the panel with nothing left in it goes away, and the terminal stays", () => {
+    const t = moved(added(noTerms, 1, "um"), 1, "tab");
+    expect([t.list.length, t.active, t.panel]).toEqual([1, null, false]);
+    expect(inPanel(t)).toBe(false);
+  });
+
+  it("TERM-17 moving back shows it in the panel, in front", () => {
+    const t = moved(moved(two(), 1, "tab"), 1, "panel");
+    expect([t.list[0].place, t.active, t.panel]).toEqual(["panel", 1, true]);
+    expect(inPanel(t)).toBe(true);
+  });
+
+  it("TERM-18 closing one that is in a tab leaves the panel as it was", () => {
+    const t = closed(moved(two(), 2, "tab"), 2);
+    expect([t.list.map((x) => x.id), t.active, t.panel]).toEqual([[1], 1, true]);
   });
 });

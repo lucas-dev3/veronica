@@ -8,10 +8,10 @@ const startImports = (file: string) => [...named[file].matchAll(/^\s*import (?!t
 
 describe("terminal loading", () => {
   // The two parts that only an import() may bring.
-  const lazy = ["lib/terminal-view.ts", "components/TerminalPanel.svelte"];
+  const lazy = ["lib/terminal-view.ts", "components/TerminalPanel.svelte", "components/TerminalTab.svelte"];
 
   it("TERM-20 nothing loaded at the start brings the emulator or the panel", () => {
-    const bring = Object.keys(named).filter((f) => !lazy.includes(f) && startImports(f).some((from) => /@xterm\/|\/terminal-view$|\/TerminalPanel\.svelte$/.test(from)));
+    const bring = Object.keys(named).filter((f) => !lazy.includes(f) && startImports(f).some((from) => /@xterm\/|\/terminal-view$|\/Terminal(Panel|Tab)\.svelte$/.test(from)));
     expect(bring).toEqual([]);
   });
 

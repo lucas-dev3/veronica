@@ -40,13 +40,13 @@
   import { displayName, see, type Seen, type Visit } from "./lib/view";
   import type { Agent, Failure } from "./lib/protocol";
   import { initial, open, openRoom, reduce } from "./lib/state";
-  import { activate, activeTab, closeTab, cycleTab, dropAgent, follow, finishForm, newTab, noTabs, openAgent, openChannel, openFile, openForm, openSource, openWeb, renameAgent, type Tabs } from "./lib/tabs";
+  import { activate, activeTab, closeTab, cycleTab, dropAgent, follow, finishForm, newTab, noTabs, openAgent, openChannel, openFile, openForm, openSource, openTerminalTab, openWeb, renameAgent, terminalTab, type Tabs } from "./lib/tabs";
   import { appTransport, inApp, onShown, openLink, setCloseQuits, setTheme, web } from "./transport";
   import { noHistory, step, visit as arrive, type Place, type View } from "./lib/history";
   import { pageAsks, tabbable, type Page } from "./lib/web";
   import { draftKey, drafts as unsaved } from "./lib/edits.svelte";
   import { refs, under, type Ref } from "./lib/refs.svelte";
-  import { added, allEnded, closed, ended, endText, failed, folderAgent, noTerms, appKeeps, running, selected, toggled } from "./lib/terminals";
+  import { added, allEnded, closed, ended, endText, failed, folderAgent, noTerms, appKeeps, inPanel, moved, running, selected, toggled } from "./lib/terminals";
 
   let app = $state.raw(initial());
   let failure = $state.raw<Failure | null>(null);
@@ -81,6 +81,8 @@
   // And the terminal, with its emulator.
   const loadTerminalPanel = () => import("./components/TerminalPanel.svelte");
   const loadTerminalView = () => import("./lib/terminal-view");
+  const loadTerminalTab = () => import("./components/TerminalTab.svelte");
+  let TerminalTab = $state.raw<Awaited<ReturnType<typeof loadTerminalTab>>["default"]>();
   let terminalView: Awaited<ReturnType<typeof loadTerminalView>> | undefined;
   let terms = $state.raw(noTerms);
   // In the page as soon as it is here: the focus goes to a terminal already drawn.
@@ -342,7 +344,7 @@
     try {
       terminalView = await loadTerminalView();
       TerminalPanel = (await loadTerminalPanel()).default;
-      if (terms.list.length && !another) terms = { ...terms, panel: true };
+      if (inPanel(terms) && !another) terms = { ...terms, panel: true };
       else {
         const agent = folderAgent(tab);
         // The empty panel first: its size is the shell's.
@@ -366,7 +368,7 @@
         await tick();
         terminalView.focus(terms.active!);
       } else {
-        if (!terms.list.length) terms = noTerms;
+        if (!inPanel(terms)) terms = { ...terms, panel: false };
         notice = why.replace(/^limite: /, "");
       }
     } finally {
@@ -375,10 +377,25 @@
   }
 
   function closeTerminal(id: number) {
+    const tab = terminalTab(tabs, id);
     terms = closed(terms, id);
+    if (tab) go(closeTab(tabs, tab.id));
     terminalView?.dispose(id);
     // A negative one is of the screen alone.
     if (id > 0) void call("terminal.close", { id });
+    if (!tab) void focusTerminal();
+  }
+
+  async function toTab(id: number) {
+    TerminalTab = (await loadTerminalTab()).default;
+    terms = moved(terms, id, "tab");
+    go(openTerminalTab(tabs, id));
+  }
+
+  function toPanel(id: number) {
+    const tab = terminalTab(tabs, id);
+    terms = moved(terms, id, "panel");
+    if (tab) go(closeTab(tabs, tab.id));
     void focusTerminal();
   }
 
@@ -420,6 +437,8 @@
   /** Closes a tab, asking before what was written in it is lost. */
   function shut(id: number) {
     const closing = tabs.list.find((x) => x.id === id);
+    // Its tab is all there is of it on the screen: the shell ends with it.
+    if (closing?.kind === "terminal") return closeTerminal(Number(closing.path));
     const key = closing?.kind === "source" && closing.part === "files" ? draftKey(closing.path, closing.file) : undefined;
     if (!key || !unsaved[key]) return go(closeTab(tabs, id));
     asking = {
@@ -759,6 +778,7 @@
         close={shut}
         add={() => (home(), add())}
         terminal={() => void openTerminal()}
+        terminals={terms.list}
       />
     </header>
     <div class="body">
@@ -911,6 +931,13 @@
             {#key tab.path}
               <Room room={app.room} channel={app.channels.find((c) => c.name === tab.path)} agents={app.agents} {call} {drafts} marks={app.marks[`#${app.room.name}`] ?? []} client={client!} />
             {/key}
+          {:else if tab?.kind === "terminal"}
+            {const term = $derived(terms.list.find((x) => String(x.id) === tab.path))}
+            {#if TerminalTab && term}
+              {#key tab.id}
+                <TerminalTab {term} move={() => toPanel(term.id)} />
+              {/key}
+            {/if}
           {:else if tab?.kind === "file"}
             {#key tab.id}
               <FileTab client={client!} path={tab.path} file={tab.file} />
@@ -933,7 +960,7 @@
             </div>
           {/if}
           {#if TerminalPanel && (terms.list.length || terms.panel)}
-            <TerminalPanel {terms} hide={() => (terms = toggled(terms))} close={closeTerminal} add={() => void openTerminal(true)} select={(id) => ((terms = selected(terms, id)), void focusTerminal())} />
+            <TerminalPanel {terms} hide={() => (terms = toggled(terms))} close={closeTerminal} add={() => void openTerminal(true)} select={(id) => ((terms = selected(terms, id)), void focusTerminal())} move={(id) => void toTab(id)} />
           {/if}
         </main>
       </div>

@@ -43,6 +43,16 @@ export const toggled = (t: Terms): Terms => ({ ...t, panel: !t.panel });
 /** The agent whose folder a new terminal opens in; none is the user's own folder. */
 export const folderAgent = (tab: { kind: Content["kind"]; path?: string | null } | undefined) => (tab?.kind === "agent" || tab?.kind === "file" || tab?.kind === "source" ? (tab.path ?? undefined) : undefined);
 
+/** Between the panel and a tab: the same terminal, shell and all. */
+export function moved(t: Terms, id: number, place: Term["place"]): Terms {
+  const list = t.list.map((x) => (x.id === id ? { ...x, place } : x));
+  if (place === "panel") return { list, active: id, panel: true };
+  const left = list.filter((x) => x.place === "panel");
+  return { list, active: t.active === id ? (left.at(-1)?.id ?? null) : t.active, panel: t.panel && left.length > 0 };
+}
+
+export const inPanel = (t: Terms) => t.list.some((x) => x.place === "panel");
+
 export const selected = (t: Terms, id: number): Terms => (t.list.some((x) => x.id === id) ? { ...t, active: id } : t);
 
 /** Copying and pasting with Shift, so that Ctrl+C stays the shell's. */

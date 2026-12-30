@@ -17,13 +17,15 @@
     close,
     add,
     terminal,
-  }: { tabs: Tabs; pages: Record<number, Page>; agents: Agent[]; select: (id: number) => void; close: (id: number) => void; add: () => void; terminal: () => void } = $props();
+    terminals = [],
+  }: { tabs: Tabs; pages: Record<number, Page>; agents: Agent[]; select: (id: number) => void; close: (id: number) => void; add: () => void; terminal: () => void; terminals?: { id: number; title: string }[] } = $props();
 
   let strip: HTMLDivElement;
 
   const agentOf = (tab: Tab) => (tab.kind === "agent" ? agents.find((a) => a.path === tab.path) : undefined);
   const title = (tab: Tab) => {
     if (tab.kind === "empty") return "Nova aba";
+    if (tab.kind === "terminal") return terminals.find((t) => String(t.id) === tab.path)?.title ?? "Terminal";
     if (tab.kind === "web") return pages[tab.id]?.title || hostOf(pages[tab.id]?.url ?? tab.path);
     if (tab.kind === "form") return tab.path ? `Editar ${tab.path}` : "Novo agente";
     if (tab.kind === "channel") return displayName(tab.path);
@@ -49,6 +51,9 @@
           {#if agent}<Avatar path={agent.path} name={agent.name} size={20} avatar={agent.avatar} avatarColor={agent.avatarCor} state={agent.state} dot={false} />{/if}
           {#if tab.kind === "web"}
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" /></svg>
+          {/if}
+          {#if tab.kind === "terminal"}
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7l5 5-5 5M13 17h6" /></svg>
           {/if}
           {#if tab.kind === "source"}
             <FileIcon path={tab.file} />

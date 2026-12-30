@@ -87,4 +87,22 @@ describe("terminal view", () => {
     expect(send).toHaveBeenCalledWith("terminal.input", { id: 5, data: "colado" });
     dispose(5);
   });
+
+  it("TERM-16 the same terminal goes from one place to another with what it had", async () => {
+    create(6, sent());
+    const panel = document.body.appendChild(document.createElement("div"));
+    const tab = document.body.appendChild(document.createElement("div"));
+    const term = instance(6);
+    attach(6, panel);
+    const box = panel.firstElementChild;
+    write(6, "antes", 5, () => {});
+    attach(6, tab);
+    expect(panel.childElementCount).toBe(0);
+    expect(tab.firstElementChild).toBe(box);
+    attach(6, panel);
+    expect(panel.firstElementChild).toBe(box);
+    expect(instance(6)).toBe(term);
+    await vi.waitFor(() => expect(term!.buffer.active.getLine(0)!.translateToString(true)).toBe("antes"));
+    dispose(6);
+  });
 });

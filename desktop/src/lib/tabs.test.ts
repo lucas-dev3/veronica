@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeTab, closeTab, dropAgent, renameAgent, finishForm, newTab, noTabs, openAgent, openForm, openChannel, type Tabs, follow, cycleTab, openWeb, openSource, openFile } from "./tabs";
+import { activeTab, closeTab, dropAgent, renameAgent, finishForm, newTab, noTabs, openAgent, openForm, openChannel, type Tabs, follow, cycleTab, openWeb, openSource, openFile, openTerminalTab, terminalTab } from "./tabs";
 
 const shown = (t: Tabs) => t.list.map((x) => (x.kind === "empty" ? "vazia" : `${x.kind}:${x.path}`));
 
@@ -123,5 +123,22 @@ describe("an attachment's tab", () => {
     const t = openFile(openAgent(noTabs, "a"), "a", { name: "t.png", id: "1" });
     expect(renameAgent(t, "a", "b").list.map((x) => (x as { path: string }).path)).toEqual(["b", "b"]);
     expect(dropAgent(t, "a").list).toEqual([]);
+  });
+});
+
+describe("the tab of a terminal", () => {
+  it("TERM-16 it opens beside the others, once", () => {
+    const one = openTerminalTab(openAgent(noTabs, "ana"), 7);
+    expect(one.list.map((x) => x.kind)).toEqual(["agent", "terminal"]);
+    expect(activeTab(one)).toMatchObject({ kind: "terminal", path: "7" });
+    expect(openTerminalTab(one, 7)).toEqual(one);
+    expect(openTerminalTab(one, 8).list).toHaveLength(3);
+  });
+
+  it("TERM-18 the tab of a terminal is found by its id, and an agent gone leaves it", () => {
+    const t = openTerminalTab(openAgent(noTabs, "7"), 7);
+    expect(terminalTab(t, 7)?.kind).toBe("terminal");
+    expect(terminalTab(t, 9)).toBeUndefined();
+    expect(dropAgent(t, "7").list.map((x) => x.kind)).toEqual(["terminal"]);
   });
 });

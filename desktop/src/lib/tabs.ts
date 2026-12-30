@@ -7,7 +7,7 @@ import type { Source } from "./code";
  * (`blob`). */
 export type Viewed = { name: string; id?: string; blob?: Blob };
 
-export type Content = { kind: "file"; path: string; file: Viewed } | { kind: "agent"; path: string } | { kind: "form"; path: string | null } | { kind: "channel"; path: string } | { kind: "web"; path: string } | ({ kind: "source"; path: string } & Source) | { kind: "empty" };
+export type Content = { kind: "file"; path: string; file: Viewed } | { kind: "agent"; path: string } | { kind: "form"; path: string | null } | { kind: "channel"; path: string } | { kind: "web"; path: string } | { kind: "terminal"; path: string } | ({ kind: "source"; path: string } & Source) | { kind: "empty" };
 export type Tab = Content & { id: number };
 export type Tabs = { list: Tab[]; active: number | null; next: number };
 
@@ -58,6 +58,9 @@ export const openWeb = (t: Tabs, url: string) => show(t, { kind: "web", path: ur
 export const openSource = (t: Tabs, path: string, source: Source) => show(t, { kind: "source", path, ...source });
 /** An attachment of a message to the agent. */
 export const openFile = (t: Tabs, path: string, file: Viewed) => show(t, { kind: "file", path, file });
+/** A terminal taken out of the panel: path is its id. */
+export const openTerminalTab = (t: Tabs, id: number) => show(t, { kind: "terminal", path: String(id) });
+export const terminalTab = (t: Tabs, id: number) => t.list.find((x) => x.kind === "terminal" && x.path === String(id));
 export const newTab = (t: Tabs) => show(t, { kind: "empty" });
 
 export function closeTab(t: Tabs, id: number): Tabs {
