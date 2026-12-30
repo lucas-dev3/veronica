@@ -47,6 +47,11 @@ export function createClient(transport: Transport, onMessage: (m: Message) => vo
   }
 
   return {
+    /** What has no answer: the keys, the size and the acks of a terminal. */
+    tell(method: string, params: object) {
+      // An engine that stopped is told of by `onFailure`.
+      transport.send(JSON.stringify({ method, params })).catch(() => {});
+    },
     async start() {
       fail("o motor foi reiniciado");
       await transport.start(receive);

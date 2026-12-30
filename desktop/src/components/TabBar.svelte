@@ -16,7 +16,8 @@
     select,
     close,
     add,
-  }: { tabs: Tabs; pages: Record<number, Page>; agents: Agent[]; select: (id: number) => void; close: (id: number) => void; add: () => void } = $props();
+    terminal,
+  }: { tabs: Tabs; pages: Record<number, Page>; agents: Agent[]; select: (id: number) => void; close: (id: number) => void; add: () => void; terminal: () => void } = $props();
 
   let strip: HTMLDivElement;
 
@@ -71,6 +72,9 @@
     {/each}
   </div>
   <button class="add" aria-label="Nova aba" title="Nova aba" onclick={add}>+</button>
+  <button class="term" aria-label="Terminal" title="Terminal (Ctrl+J)" onclick={terminal}>
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7l5 5-5 5M13 17h6" /></svg>
+  </button>
 </div>
 
 <style>
@@ -90,4 +94,6 @@
   .x:hover { background: var(--active); color: var(--text); }
   .add { width: 30px; height: 30px; flex: none; border-radius: 9px; color: var(--muted); font-size: 19px; }
   .add:hover { background: var(--on-frame); color: var(--text); }
+  .term { width: 30px; height: 30px; flex: none; margin-left: auto; display: grid; place-items: center; border-radius: 9px; color: var(--muted); }
+  .term:hover { background: var(--on-frame); color: var(--text); }
 </style>

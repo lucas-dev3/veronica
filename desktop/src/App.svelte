@@ -1,7 +1,7 @@
 <script lang="ts">
   import { payload } from "./lib/files";
   import { MediaQuery } from "svelte/reactivity";
-  import { onMount, untrack, flushSync } from "svelte";
+  import { onMount, untrack, flushSync, tick } from "svelte";
   import AgentPage from "./components/AgentPage.svelte";
   import Apps from "./components/Apps.svelte";
   import Boards from "./components/Boards.svelte";
@@ -44,6 +44,7 @@
   import { pageAsks, tabbable, type Page } from "./lib/web";
   import { draftKey, drafts as unsaved } from "./lib/edits.svelte";
   import { refs, under, type Ref } from "./lib/refs.svelte";
+  import { added, folderAgent, noTerms, toggled } from "./lib/terminals";
 
   let app = $state.raw(initial());
   let failure = $state.raw<Failure | null>(null);
@@ -75,6 +76,14 @@
   const loadCodeBar = () => import("./components/CodeSidebar.svelte");
   const loadSource = () => import("./components/SourceTab.svelte");
   const loadFlows = () => import("./components/Workflows.svelte");
+  // And the terminal, with its emulator.
+  const loadTerminalPanel = () => import("./components/TerminalPanel.svelte");
+  const loadTerminalView = () => import("./lib/terminal-view");
+  let terminalView: Awaited<ReturnType<typeof loadTerminalView>> | undefined;
+  let terms = $state.raw(noTerms);
+  // In the page as soon as it is here: the focus goes to a terminal already drawn.
+  let TerminalPanel = $state.raw<Awaited<ReturnType<typeof loadTerminalPanel>>["default"]>();
+  let openingTerminal = false;
   // So is what was spent.
   let spending = $state(false);
   // The library, which stays in place once opened: what was typed is in it.
@@ -137,7 +146,7 @@
   let codeWidth = $state(Number(localStorage.getItem("code.width")) || CODE);
   let codeTurn = $state.raw<{ path: string; id: string } | null>(null);
   // It shows the project of the agent whose tab is in front.
-  const codePath = $derived(tab?.kind === "agent" || tab?.kind === "file" || tab?.kind === "source" ? tab.path : undefined);
+  const codePath = $derived(folderAgent(tab));
   const codeAgent = $derived(app.agents.find((a) => a.path === codePath));
   function resizeCode(width: number) {
     codeWidth = width;
@@ -321,7 +330,47 @@
     document.querySelector<HTMLInputElement>('input[aria-label="Buscar agente"]')?.focus();
   }
 
+  /** Shows the panel, with a terminal in it, and gives it the focus. */
+  async function openTerminal() {
+    home();
+    if (openingTerminal) return;
+    openingTerminal = true;
+    notice = "";
+    try {
+      terminalView = await loadTerminalView();
+      TerminalPanel = (await loadTerminalPanel()).default;
+      if (terms.list.length) terms = { ...terms, panel: true };
+      else {
+        const agent = folderAgent(tab);
+        // The empty panel first: its size is the shell's.
+        terms = { ...terms, panel: true };
+        await tick();
+        const size = terminalView.measure(document.querySelector<HTMLElement>("section.terminal .screen")!);
+        const { id, title } = await client!.call<{ id: number; title: string }>("terminal.open", { agent, ...size });
+        terminalView.create(id, client!.tell, size);
+        terms = added(terms, id, title);
+      }
+      await tick();
+      terminalView.focus(terms.active!);
+    } catch (e) {
+      if (!terms.list.length) terms = noTerms;
+      // The engine says first what kind of refusal it is.
+      notice = (e as Error).message.replace(/^(limite|spawn): /, "");
+    } finally {
+      openingTerminal = false;
+    }
+  }
+
   function shortcut(event: KeyboardEvent) {
+    // Before the rest: the terminal is asked for from any section.
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "j") {
+      event.preventDefault();
+      if (event.repeat || !connected) return;
+      const inSight = terms.panel && !(settings || kanban || flows || spending || shelf || shop);
+      if (inSight) terms = toggled(terms);
+      else void openTerminal();
+      return;
+    }
     if (settings || kanban || flows || spending || shelf || shop || !(event.ctrlKey || event.metaKey)) return;
     if (event.key.toLowerCase() === "b" && event.altKey && !event.shiftKey) {
       event.preventDefault();
@@ -550,6 +599,11 @@
       client = createClient(
         transport,
         (m) => {
+          // A terminal's output comes by the thousands and changes nothing else.
+          if (m.type === "terminal") {
+            const ack = (bytes: number) => client!.tell("terminal.ack", { id: m.id, bytes });
+            return terminalView ? terminalView.write(m.id, m.data, m.bytes, ack) : ack(m.bytes);
+          }
           if (m.type === "hello") connected = true;
           const before = app;
           app = reduce(app, m);
@@ -663,6 +717,7 @@
         select={(id) => (home(), go(activate(tabs, id)))}
         close={shut}
         add={() => (home(), add())}
+        terminal={() => void openTerminal()}
       />
     </header>
     <div class="body">
@@ -835,6 +890,9 @@
                 <p class="muted">Ainda não há agentes. Crie o primeiro no botão + da lista.</p>
               {/if}
             </div>
+          {/if}
+          {#if TerminalPanel && (terms.list.length || terms.panel)}
+            <TerminalPanel {terms} hide={() => (terms = toggled(terms))} />
           {/if}
         </main>
       </div>

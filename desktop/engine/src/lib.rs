@@ -48,6 +48,7 @@ mod skills_github;
 mod skills_install;
 mod tasks;
 mod team;
+mod terminal;
 mod threads;
 mod tools;
 mod ui;
@@ -164,6 +165,7 @@ impl Engine {
                 team: Default::default(),
                 new_chats: Default::default(),
                 background: Default::default(),
+                terminals: terminal::Terminals::new(),
             };
             // What was working when the app closed is told, not run again.
             let recovered = answers::recover(&server.home).and_then(|()| tasks::recover(&server.home)).and_then(|()| background::recover(&server.home)).and_then(|()| workflows::recover(&server.home));
@@ -231,6 +233,7 @@ impl Engine {
             server.close_chats();
             server.background.close();
             server.stop_jobs();
+            drop(std::mem::take(&mut server.terminals));
         });
         Engine { say, thread }
     }
@@ -277,6 +280,7 @@ struct Server {
     /// The new conversations asked and not opened yet: summary and when.
     new_chats: std::collections::HashMap<String, (String, Instant)>,
     background: background::Background,
+    terminals: terminal::Terminals,
 }
 
 fn shown_permit(p: &Pending) -> Value {
@@ -1660,6 +1664,9 @@ impl Server {
         }
         match serde_json::from_str::<Request>(line) {
             Err(e) => self.respond(0, Err(format!("pedido ilegível: {e}"))),
+            // What the terminals are given and told comes by the thousands and
+            // without a request to answer: no response, and nothing to push.
+            Ok(r) if self.terminal_traffic(&r.method, &r.params) => {}
             Ok(r) => {
                 let result = if SLOW.contains(&r.method.as_str()) {
                     match self.start_job(r.id, &r.method, &r.params) {
@@ -1673,6 +1680,18 @@ impl Server {
                 self.respond(r.id, result);
             }
         }
+    }
+
+    /// terminal.input, terminal.resize and terminal.ack: whether it was one.
+    fn terminal_traffic(&mut self, method: &str, params: &Value) -> bool {
+        let Some(id) = params["id"].as_u64() else { return method.starts_with("terminal.") && method != "terminal.open" && method != "terminal.close" };
+        match method {
+            "terminal.input" => self.terminals.input(id, params["data"].as_str().unwrap_or_default()),
+            "terminal.resize" => self.terminals.resize(id, terminal::Size::of(params)),
+            "terminal.ack" => self.terminals.ack(id, params["bytes"].as_u64().unwrap_or_default() as usize),
+            _ => return false,
+        }
+        true
     }
 
     fn open(&mut self, path: &str) -> Result<Option<Value>, String> {
@@ -1932,6 +1951,15 @@ impl Server {
 
     fn handle(&mut self, method: &str, params: &Value) -> Result<Option<Value>, String> {
         match method {
+            "terminal.open" => {
+                let agent = params["agent"].as_str().filter(|a| !a.is_empty());
+                let opened = self.terminals.open(&self.home, agent, terminal::Size::of(params), self.back.clone())?;
+                Ok(Some(json!({"id": opened.id, "title": opened.title})))
+            }
+            "terminal.close" => {
+                self.terminals.close(params["id"].as_u64().unwrap_or_default());
+                Ok(None)
+            }
             "code.enabled" => code::switch(&self.home, params["value"].as_bool()).map(Some),
             "list" => {
                 self.sent.agents.clear(); // sent again

@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { added, appKeeps, folderAgent, noTerms, toggled } from "./terminals";
+
+const key = (k: string, over: Partial<Record<"ctrlKey" | "metaKey" | "shiftKey" | "altKey", boolean>> = {}) => ({ key: k, ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, ...over });
+
+describe("terminals", () => {
+  it("TERM-01 the new terminal is in the panel, in front, with the panel open", () => {
+    const t = added(noTerms, 7, "bash · obra");
+    expect(t).toEqual({ list: [{ id: 7, title: "bash · obra", place: "panel" }], active: 7, panel: true });
+  });
+
+  it("TERM-01 hiding and showing keep the terminals", () => {
+    const hidden = toggled(added(noTerms, 7, "bash"));
+    expect(hidden.panel).toBe(false);
+    expect(toggled(hidden)).toEqual(added(noTerms, 7, "bash"));
+  });
+
+  it("TERM-02 the folder asked for is the agent's on an agent, file or code tab", () => {
+    for (const kind of ["agent", "file", "source"] as const) expect(folderAgent({ kind, path: "time/ana" })).toBe("time/ana");
+  });
+
+  it("TERM-02 any other tab asks for no agent", () => {
+    for (const kind of ["channel", "form", "web", "empty"] as const) expect(folderAgent({ kind, path: "x" })).toBeUndefined();
+    expect(folderAgent(undefined)).toBeUndefined();
+  });
+
+  it("TERM-01 Ctrl+J and Ctrl+Tab stay with the app", () => {
+    expect(appKeeps(key("j"))).toBe(true);
+    expect(appKeeps(key("J"))).toBe(true);
+    expect(appKeeps(key("Tab"))).toBe(true);
+    expect(appKeeps(key("Tab", { shiftKey: true }))).toBe(true);
+  });
+
+  it("TERM-04 the other keys go to the shell", () => {
+    for (const k of ["w", "b", "c", "d", "l"]) expect(appKeeps(key(k))).toBe(false);
+    expect(appKeeps(key("j", { ctrlKey: false }))).toBe(false);
+    expect(appKeeps(key("j", { altKey: true }))).toBe(false);
+    expect(appKeeps(key("Tab", { ctrlKey: false }))).toBe(false);
+  });
+});
