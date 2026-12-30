@@ -29,15 +29,31 @@ const current = () => (inApp ? getCurrentWindow() : null);
 /** The app draws its own title bar. In the browser the buttons do nothing. */
 export const windowControls = {
   minimize: () => void current()?.minimize(),
-  toggleMaximize: () => void current()?.toggleMaximize(),
+  /** By the app's Rust side (window.rs): under WSLg the system's maximizing breaks the window. */
+  toggleMaximize: () => void (inApp && invoke("window_toggle_maximize")),
   close: () => void current()?.close(),
   /** Tells whether the window is maximized, now and after each resize. */
   async onMaximized(fn: (maximized: boolean) => void) {
     const win = current();
     if (!win) return () => {};
-    const check = async () => fn(await win.isMaximized());
+    const check = async () => fn(await invoke<boolean>("window_maximized"));
     await check();
     return win.onResized(check);
+  },
+  /**
+   * A double click on the title bar maximizes through the app, before
+   * Tauri's own listener asks the system for it.
+   */
+  onTitleDoubleClick() {
+    if (!inApp) return () => {};
+    const taken = (e: MouseEvent) => {
+      if (e.button !== 0 || e.detail !== 2 || !(e.target instanceof Element) || !e.target.hasAttribute("data-tauri-drag-region")) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      windowControls.toggleMaximize();
+    };
+    window.addEventListener("mousedown", taken, true);
+    return () => window.removeEventListener("mousedown", taken, true);
   },
 };
 

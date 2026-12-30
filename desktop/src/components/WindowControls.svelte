@@ -6,7 +6,11 @@
 
   onMount(() => {
     const stop = win.onMaximized((value) => (maximized = value));
-    return () => void stop.then((fn) => fn());
+    const untitle = win.onTitleDoubleClick();
+    return () => {
+      untitle();
+      void stop.then((fn) => fn());
+    };
   });
 </script>
 

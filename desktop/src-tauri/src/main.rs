@@ -4,6 +4,7 @@
 
 mod update;
 mod web;
+mod window;
 
 use std::fs;
 use std::net::IpAddr;
@@ -312,7 +313,7 @@ fn quit(app: &AppHandle) {
 fn main() {
     // Before the window, that is one alone.
     veronica_engine::ear::serve_if_asked();
-    let commands: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![engine_start, engine_send, open_link, set_close_quits, pick_folder, places, set_place, reveal, update::update_check, update::update_install, web::web_tabs, web::web_show, web::web_hide, web::web_close, web::web_go, web::web_load, web::web_address, web::web_reset];
+    let commands: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![engine_start, engine_send, open_link, set_close_quits, pick_folder, places, set_place, reveal, update::update_check, update::update_install, web::web_tabs, web::web_show, web::web_hide, web::web_close, web::web_go, web::web_load, web::web_address, web::web_reset, window::window_toggle_maximize, window::window_maximized];
     tauri::Builder::default()
         // First: a second launch shows the window instead of a second engine.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
@@ -323,6 +324,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(Running::default())
+        .manage(window::Maximizing::default())
         // The commands are the main window's alone: never of the one that
         // shows other people's sites.
         .invoke_handler(move |invoke| {
