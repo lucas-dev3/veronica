@@ -45,7 +45,7 @@
 
 <style>
   p { margin: 0; padding: 16px; }
-  .diff { min-width: max-content; padding: 4px 0; font-family: ui-monospace, "Cascadia Code", monospace; font-size: 12.5px; line-height: 19px; tab-size: 4; font-variant-ligatures: none; }
+  .diff { min-width: max-content; padding: 4px 0; font-family: ui-monospace, "Cascadia Code", var(--emoji), monospace; font-size: 12.5px; line-height: 19px; tab-size: 4; font-variant-ligatures: none; }
   .line { display: flex; }
   .n { width: 4ch; flex: none; padding-right: 4px; text-align: right; color: var(--muted); user-select: none; }
   .sign { width: 16px; flex: none; text-align: center; user-select: none; }

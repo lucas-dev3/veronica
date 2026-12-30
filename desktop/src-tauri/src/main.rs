@@ -337,6 +337,13 @@ fn quit_confirmed(app: AppHandle) {
 fn main() {
     // Before the window, that is one alone.
     veronica_engine::ear::serve_if_asked();
+    // WSLg gives X no graphics card, and WebKit would compose the page by
+    // software: each change of screen costs three times the processor.
+    // Without composing, it paints the page straight.
+    #[cfg(target_os = "linux")]
+    if window::wsl() && std::env::var_os("GDK_BACKEND").is_some_and(|backend| backend == "x11") && std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+    }
     let commands: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![engine_start, engine_send, open_link, set_close_quits, quit_heard, quit_confirmed, pick_folder, places, set_place, reveal, update::update_check, update::update_install, web::web_tabs, web::web_show, web::web_hide, web::web_close, web::web_go, web::web_load, web::web_address, web::web_reset, window::window_toggle_maximize, window::window_maximized];
     tauri::Builder::default()
         // First: a second launch shows the window instead of a second engine.

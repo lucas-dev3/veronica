@@ -102,7 +102,7 @@
 <style>
   .editor { height: 100%; min-height: 0; }
   .editor :global(.cm-editor) { height: 100%; font-size: 13px; outline: none; }
-  .editor :global(.cm-scroller) { font-family: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace; line-height: 1.5; font-variant-ligatures: none; }
+  .editor :global(.cm-scroller) { font-family: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, var(--emoji), monospace; line-height: 1.5; font-variant-ligatures: none; }
   .editor :global(.cm-gutters) { border-right: 0; }
   .editor :global(.cm-lineNumbers .cm-gutterElement) { min-width: 3ch; padding: 0 4px 0 8px; }
   .editor :global(.cm-foldGutter .cm-gutterElement) { padding: 0 2px; }

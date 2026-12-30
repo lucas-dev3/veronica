@@ -28,6 +28,9 @@ fn is_wsl(release: &str) -> bool {
 }
 
 #[cfg(target_os = "linux")]
+pub use wslg::here as wsl;
+
+#[cfg(target_os = "linux")]
 mod wslg {
     use std::os::raw::{c_int, c_uint, c_ulong};
     use std::ptr;
@@ -79,9 +82,16 @@ mod wslg {
             Some((PhysicalPosition::new(x, y), PhysicalSize::new(width, height)))
         }
 
-        fn put(&self, (position, size): Place) {
+        /// One step toward a place: the size, then where. WSLg does not move
+        /// the window when both are asked at once.
+        fn step(&self, (position, size): Place) {
+            let now = self.place();
             unsafe {
-                (self.lib.XMoveResizeWindow)(self.display, self.window, position.x, position.y, size.width, size.height);
+                if now.is_none_or(|now| now.1 != size) {
+                    (self.lib.XResizeWindow)(self.display, self.window, size.width, size.height);
+                } else {
+                    (self.lib.XMoveWindow)(self.display, self.window, position.x, position.y);
+                }
                 (self.lib.XFlush)(self.display);
             }
         }
@@ -116,7 +126,11 @@ mod wslg {
         }
         window.maximize()?;
         let grown = wait(1200, || window.is_maximized().unwrap_or(false) && seen.place().is_some_and(|now| now.1 != before.1));
-        let area = seen.place();
+        // The last of the sizes it goes through, not the first.
+        let mut area = seen.place();
+        while wait(120, || seen.place() != area) {
+            area = seen.place();
+        }
         window.unmaximize()?;
         wait(1200, || !window.is_maximized().unwrap_or(true) && seen.place().is_some_and(|now| now.1 == before.1));
         match area {
@@ -149,9 +163,14 @@ mod wslg {
         };
         // WSLg at times drops what is asked while it still settles from
         // something before, or undoes it late: asked again until it holds.
-        for _ in 0..8 {
-            seen.put(place);
-            if wait(200, || seen.place() == Some(place)) && !wait(250, || seen.place() != Some(place)) {
+        let limit = Instant::now() + Duration::from_millis(3000);
+        while Instant::now() < limit {
+            if seen.place() != Some(place) {
+                seen.step(place);
+                // Each step is given its time: asked over and over, nothing is done.
+                let sized = seen.place().is_some_and(|now| now.1 == place.1);
+                wait(250, || seen.place().is_some_and(|now| if sized { now == place } else { now.1 == place.1 }));
+            } else if !wait(250, || seen.place() != Some(place)) {
                 break;
             }
         }
