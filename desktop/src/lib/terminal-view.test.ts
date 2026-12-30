@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
-import { create, dispose, instance, write } from "./terminal-view";
+import { create, dispose, end, instance, write } from "./terminal-view";
 
 const sent = () => vi.fn<(method: string, params: object) => void>();
 
@@ -34,5 +34,18 @@ describe("terminal view", () => {
     instance(3)!.resize(100, 30);
     expect(send).toHaveBeenCalledWith("terminal.resize", { id: 3, cols: 100, rows: 30 });
     dispose(3);
+  });
+
+  it("TERM-09 a shell that ended shows the line after its output and takes no more keys", async () => {
+    const send = sent();
+    create(4, send);
+    write(4, "tchau", 5, () => {});
+    end(4, "Processo encerrado (código 3)");
+    const line = (n: number) => instance(4)!.buffer.active.getLine(n)?.translateToString(true);
+    await vi.waitFor(() => expect(line(1)).toBe("Processo encerrado (código 3)"));
+    expect(line(0)).toBe("tchau");
+    instance(4)!.input("x");
+    expect(send).not.toHaveBeenCalled();
+    dispose(4);
   });
 });

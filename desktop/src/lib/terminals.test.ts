@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { added, appKeeps, folderAgent, noTerms, toggled } from "./terminals";
+import { added, appKeeps, closed, endText, folderAgent, noTerms, toggled } from "./terminals";
 
 const key = (k: string, over: Partial<Record<"ctrlKey" | "metaKey" | "shiftKey" | "altKey", boolean>> = {}) => ({ key: k, ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, ...over });
 
@@ -36,5 +36,24 @@ describe("terminals", () => {
     expect(appKeeps(key("j", { ctrlKey: false }))).toBe(false);
     expect(appKeeps(key("j", { altKey: true }))).toBe(false);
     expect(appKeeps(key("Tab", { ctrlKey: false }))).toBe(false);
+  });
+});
+
+describe("closing terminals", () => {
+  const two = () => added(added(noTerms, 1, "um"), 2, "dois");
+
+  it("TERM-15 closing the last terminal of the panel hides it", () => {
+    expect(closed(added(noTerms, 1, "um"), 1)).toEqual(noTerms);
+  });
+
+  it("TERM-12 closing one of two keeps the panel, with the other in front", () => {
+    expect(closed(two(), 2)).toEqual({ list: [{ id: 1, title: "um", place: "panel" }], active: 1, panel: true });
+    expect(closed(two(), 1).active).toBe(2);
+  });
+
+  it("TERM-09 the line of a shell that ended says the code", () => {
+    expect(endText(7)).toBe("Processo encerrado (código 7)");
+    expect(endText(0)).toBe("Processo encerrado (código 0)");
+    expect(endText(null)).toBe("Processo encerrado");
   });
 });

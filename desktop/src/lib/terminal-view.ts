@@ -8,7 +8,7 @@ import "@xterm/xterm/css/xterm.css";
 import { appKeeps } from "./terminals";
 
 type Send = (method: string, params: object) => void;
-type View = { term: Terminal; fit: FitAddon; box: HTMLDivElement };
+type View = { term: Terminal; fit: FitAddon; box: HTMLDivElement; ended?: boolean };
 
 const views = new Map<number, View>();
 
@@ -44,7 +44,7 @@ export function measure(host: HTMLElement): { cols: number; rows: number } | und
 export function create(id: number, send: Send, size?: { cols: number; rows: number }) {
   const { term, fit } = emulator();
   if (size) term.resize(size.cols, size.rows);
-  term.onData((data) => send("terminal.input", { id, data }));
+  term.onData((data) => views.get(id)?.ended || send("terminal.input", { id, data }));
   term.onResize(({ cols, rows }) => send("terminal.resize", { id, cols, rows }));
   term.attachCustomKeyEventHandler((e) => !appKeeps(e));
   const box = document.createElement("div");
@@ -60,6 +60,16 @@ export function write(id: number, data: string, bytes: number, ack: (bytes: numb
   // Nobody will draw it: the shell is not left waiting.
   if (!view) return ack(bytes);
   view.term.write(data, () => ack(bytes));
+}
+
+/** The shell is gone: the line says so, after its output, and no key is sent. */
+export function end(id: number, text: string) {
+  const view = views.get(id);
+  if (!view) return;
+  view.ended = true;
+  view.term.options.cursorBlink = false;
+  // And the cursor goes: nothing is typed there.
+  view.term.write(`\r\n${text}\r\n\x1b[?25l`);
 }
 
 export function attach(id: number, host: HTMLElement) {

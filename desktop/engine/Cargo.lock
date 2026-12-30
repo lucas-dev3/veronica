@@ -974,6 +974,7 @@ dependencies = [
  "croner",
  "getrandom 0.4.4",
  "html-escape",
+ "libc",
  "libloading",
  "portable-pty",
  "ring",

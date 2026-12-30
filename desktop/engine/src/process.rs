@@ -189,7 +189,7 @@ impl Drop for Running {
 /// with the app, however the app ends.
 #[cfg(windows)]
 pub(crate) mod tie {
-    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::io::{AsRawHandle, RawHandle};
     use std::process::Child;
 
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
@@ -215,6 +215,11 @@ pub(crate) mod tie {
 
     impl Tie {
         pub fn new(child: &Child) -> Option<Tie> {
+            Tie::from_handle(child.as_raw_handle())
+        }
+
+        /// `process` is the handle of a running program.
+        pub fn from_handle(process: RawHandle) -> Option<Tie> {
             // SAFETY: no name and no attributes; the handle is closed on drop.
             let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
             if job.is_null() {
@@ -223,7 +228,7 @@ pub(crate) mod tie {
             let tie = Tie(job);
             // SAFETY: both handles are live.
             let held = limit(job, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
-                && unsafe { AssignProcessToJobObject(job, child.as_raw_handle()) } != 0;
+                && unsafe { AssignProcessToJobObject(job, process) } != 0;
             held.then_some(tie)
         }
 

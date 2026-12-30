@@ -389,6 +389,7 @@ export type Message =
   | ({ type: "login"; id: string } & Login)
   | { type: "app"; id: string; url: string }
   | { type: "terminal"; id: number; data: string; bytes: number }
+  | { type: "terminal.end"; id: number; code: number | null }
   | { type: "response"; id: number; result?: unknown; error?: { message: string; fields?: FieldError[] } };
 
 export interface AgentDefinition {

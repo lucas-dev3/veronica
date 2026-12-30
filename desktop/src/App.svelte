@@ -44,7 +44,7 @@
   import { pageAsks, tabbable, type Page } from "./lib/web";
   import { draftKey, drafts as unsaved } from "./lib/edits.svelte";
   import { refs, under, type Ref } from "./lib/refs.svelte";
-  import { added, folderAgent, noTerms, toggled } from "./lib/terminals";
+  import { added, closed, endText, folderAgent, noTerms, toggled } from "./lib/terminals";
 
   let app = $state.raw(initial());
   let failure = $state.raw<Failure | null>(null);
@@ -361,6 +361,12 @@
     }
   }
 
+  function closeTerminal(id: number) {
+    terms = closed(terms, id);
+    terminalView?.dispose(id);
+    void call("terminal.close", { id });
+  }
+
   function shortcut(event: KeyboardEvent) {
     // Before the rest: the terminal is asked for from any section.
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "j") {
@@ -604,6 +610,7 @@
             const ack = (bytes: number) => client!.tell("terminal.ack", { id: m.id, bytes });
             return terminalView ? terminalView.write(m.id, m.data, m.bytes, ack) : ack(m.bytes);
           }
+          if (m.type === "terminal.end") return terminalView?.end(m.id, endText(m.code));
           if (m.type === "hello") connected = true;
           const before = app;
           app = reduce(app, m);
@@ -892,7 +899,7 @@
             </div>
           {/if}
           {#if TerminalPanel && (terms.list.length || terms.panel)}
-            <TerminalPanel {terms} hide={() => (terms = toggled(terms))} />
+            <TerminalPanel {terms} hide={() => (terms = toggled(terms))} close={closeTerminal} />
           {/if}
         </main>
       </div>
