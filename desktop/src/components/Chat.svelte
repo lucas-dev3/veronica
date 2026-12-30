@@ -42,6 +42,7 @@
   import type { CodeView } from "../lib/code";
   import ThreadPanel from "./ThreadPanel.svelte";
   import Tools from "./Tools.svelte";
+  import { lastTools } from "../lib/trace";
   import Turn from "./Turn.svelte";
   import Suggestions from "./Suggestions.svelte";
   import Welcome from "./Welcome.svelte";
@@ -357,7 +358,7 @@
       {/snippet}
       {#if block.kind === "tools"}
         <Turn head={v.head} at={v.at} name={said} {face}>
-          <Tools items={block.items} />
+          <Tools items={block.items} live={working && i === lastTools(list)} />
           {const turn = $derived(block.items.find((e) => e.code)?.code)}
           {#if turn}{@render changed(turn)}{/if}
         </Turn>

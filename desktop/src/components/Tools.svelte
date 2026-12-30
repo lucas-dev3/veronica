@@ -4,10 +4,17 @@
 <script lang="ts">
   import { prefs } from "../lib/prefs.svelte";
   import type { Entry } from "../lib/protocol";
+  import { traceOpen } from "../lib/trace";
   import { stepTime, took, toolSteps, toolsSummary, type Step } from "../lib/view";
   import Icon from "./Icon.svelte";
 
-  let { items }: { items: Entry[] } = $props();
+  let { items, live = false }: { items: Entry[]; live?: boolean } = $props();
+  // Closed by the person during the work: it stays so until the turn ends.
+  let closed = $state(false);
+  $effect(() => {
+    if (!live) closed = false;
+  });
+  const open = $derived(traceOpen(live, prefs.openSteps, closed));
   const steps = $derived(toolSteps(items));
   const s = $derived(toolsSummary(items));
   const has = (step: Step) => !!(step.full || step.result || step.error);
@@ -32,7 +39,7 @@
   {/if}
 {/snippet}
 
-<details class="trace" open={prefs.openSteps}>
+<details class="trace" {open} ontoggle={(e) => live && !e.currentTarget.open && (closed = true)}>
   <summary class="row head" title={s.title}>
     <svg class="mark" width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
       {#each dots as lit, i}<rect x={(i % 3) * 5} y={Math.floor(i / 3) * 5} width="4" height="4" rx="0.5" opacity={lit} />{/each}
