@@ -4,6 +4,7 @@ app reads to know of a new version, and SHA256SUMS, which install.sh checks.
     app_release.py <folder> <version> <address of the release's files> [changelog]
 
 What the app shows as new is the section of the version in CHANGELOG.md.
+The Mac may be missing: run again with its files in the folder to add it.
 """
 
 import hashlib
@@ -42,6 +43,8 @@ def main(folder, version, base, changelog=CHANGELOG):
     folder = pathlib.Path(folder)
     platforms = {}
     for platform, name in UPDATES.items():
+        if platform.startswith("darwin") and not (folder / name).is_file():
+            continue
         signature = folder / (name + ".sig")
         if not (folder / name).is_file() or not signature.is_file():
             sys.exit(f"falta {name} ou a assinatura")

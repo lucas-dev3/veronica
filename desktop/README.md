@@ -227,8 +227,10 @@ não é enviado sozinho.
 O workflow "App" gera o `.exe` (Windows), o AppImage (Linux) e o `.dmg` (Mac).
 Uma tag `app-vX.Y.Z` publica a versão; o app instalado avisa num card e a
 oferece também em Configurações, Sobre (`src-tauri/src/update.rs`). Só as
-versões publicadas procuram atualização. Antes da tag, escreva a seção
-`## X.Y.Z` no [CHANGELOG.md](../CHANGELOG.md): é o texto que o app mostra.
+versões publicadas procuram atualização. O Mac compila à parte e entra na
+versão quando termina: até lá ela sai só com Windows e Linux. Antes da tag,
+escreva a seção `## X.Y.Z` no [CHANGELOG.md](../CHANGELOG.md): é o texto que o
+app mostra.
 
 As atualizações são assinadas. Uma vez, no repositório, crie o segredo
 `TAURI_SIGNING_PRIVATE_KEY` com o conteúdo de

@@ -86,6 +86,34 @@ class Release(unittest.TestCase):
             self.assertNotEqual(release(out, text=text).returncode, 0)
             self.assertFalse((out / "latest.json").exists())
 
+    def test_a_version_goes_out_before_the_mac_and_takes_it_later(self):
+        out = folder()
+        mac = [out / NAMES[2], out / (NAMES[2] + ".sig"), out / "Veronica-macos.dmg"]
+        kept = {file: file.read_text() for file in mac}
+        for file in mac:
+            file.unlink()
+        done = release(out)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        latest = json.loads((out / "latest.json").read_text())
+        self.assertEqual(sorted(latest["platforms"]), ["linux-x86_64", "windows-x86_64"])
+        for file, text in kept.items():
+            file.write_text(text)
+        self.assertEqual(release(out).returncode, 0)
+        latest = json.loads((out / "latest.json").read_text())
+        self.assertIn("darwin-aarch64", latest["platforms"])
+        self.assertIn("  Veronica-macos.dmg\n", (out / "SHA256SUMS").read_text())
+
+    def test_windows_and_linux_are_not_optional(self):
+        for name in NAMES[:2]:
+            out = folder()
+            (out / name).unlink()
+            self.assertNotEqual(release(out).returncode, 0)
+
+    def test_a_mac_package_without_signature_is_refused(self):
+        out = folder()
+        (out / (NAMES[2] + ".sig")).unlink()
+        self.assertNotEqual(release(out).returncode, 0)
+
     def test_nothing_is_published_without_a_signature(self):
         out = folder(signed=False)
         done = release(out)
