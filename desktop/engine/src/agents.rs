@@ -12,6 +12,8 @@ use crate::db::{self, said};
 /// The agent that comes with veronica; it has no file.
 pub const BUILTIN: &str = "veronica";
 const BUILTIN_MODEL: &str = "claude-sonnet-5-5";
+/// Where the permission of the fixed agent is kept: it has no definition.
+pub const BUILTIN_PERMISSION: &str = "builtin_permissoes";
 const MAX_DEPTH: usize = 4;
 
 #[derive(Deserialize, Default, Clone)]
@@ -277,6 +279,7 @@ fn builtin(db: Option<&Connection>, all: &[Account]) -> Definition {
     let default = || {
         ["claude-code", "api"].iter().find_map(|k| accounts::default_of(all, k)).map(|a| (a, BUILTIN_MODEL.to_string()))
     };
+    d.permissoes = db.and_then(|db| db::value(db, BUILTIN_PERMISSION).ok().flatten()).unwrap_or_default();
     if let Some((account, model)) = chosen.or_else(default) {
         d.provider = account.id.clone();
         d.backend = account.kind.clone();

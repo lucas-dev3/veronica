@@ -61,7 +61,7 @@ pub fn get(home: &Path, path: &str) -> Result<Value, String> {
     }
     out["liberados"] = permit::rules(home, path)?.into();
     if path == BUILTIN {
-        for (key, value) in [("description", d.description), ("responsabilidade", d.responsabilidade), ("provider", d.provider), ("backend", d.backend), ("model", d.model)] {
+        for (key, value) in [("description", d.description), ("responsabilidade", d.responsabilidade), ("provider", d.provider), ("backend", d.backend), ("model", d.model), ("permissoes", d.permissoes)] {
             out[key] = value.into();
         }
     }

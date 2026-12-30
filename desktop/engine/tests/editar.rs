@@ -245,3 +245,26 @@ mod restricoes {
         assert_eq!(app.ok("agent.get", json!({"path": "ana"}))["instructions"], "Ajude.\n  RESTRICOES: Ler , Internet");
     }
 }
+
+#[test]
+fn na_agente_fixa_so_as_permissoes_mudam() {
+    let mut app = start("permissoes-da-fixa");
+    let liberado = |app: &App| {
+        let all = app.seen["agents"]["agents"].as_array().unwrap().clone();
+        all.iter().find(|a| a["path"] == "veronica").unwrap()["liberado"] == true
+    };
+    let set = |app: &mut App, value: &str| app.ok("agent.update", json!({"path": "veronica", "agent": {"permissoes": value}}));
+    set(&mut app, "liberado");
+    assert_eq!(liberado(&app), true);
+    assert_eq!(app.ok("agent.get", json!({"path": "veronica"}))["permissoes"], "liberado");
+    let root = app.root.clone();
+    drop(app);
+    let mut app = App::open(&root);
+    assert_eq!(liberado(&app), true);
+    set(&mut app, "");
+    assert_eq!(liberado(&app), false);
+    for sent in [json!({"permissoes": "liberado", "description": "x"}), json!({"permissoes": "tudo"}), json!({})] {
+        app.error("agent.update", json!({"path": "veronica", "agent": sent}));
+    }
+    assert_eq!(liberado(&app), false);
+}

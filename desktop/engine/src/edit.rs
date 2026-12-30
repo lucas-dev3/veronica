@@ -172,11 +172,23 @@ pub fn create(home: &Path, params: &Value) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// Of the fixed agent only the user's permission changes.
+fn permit_builtin(home: &Path, sent: &Value) -> Result<String, Refusal> {
+    let only = sent.as_object().filter(|s| s.len() == 1).and_then(|s| s.get("permissoes"));
+    match only.and_then(Value::as_str) {
+        Some(value @ ("" | "liberado")) => db::put(&db::open(home)?, agents::BUILTIN_PERMISSION, value)?,
+        _ => fixed(BUILTIN)?,
+    }
+    Ok(BUILTIN.into())
+}
+
 /// agent.update: returns where the agent is now.
 pub fn update(home: &Path, params: &Value) -> Result<String, Refusal> {
     let path = params["path"].as_str().unwrap_or_default();
     let sent = &params["agent"];
-    fixed(path)?;
+    if path == BUILTIN {
+        return permit_builtin(home, sent);
+    }
     let mut db = db::open(home)?;
     let current = agents::saved(&db, path)?;
     let (old_space, old_name) = agents::split(path);

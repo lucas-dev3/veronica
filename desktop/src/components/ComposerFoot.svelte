@@ -16,15 +16,15 @@
   let saving = $state(false);
   let root: HTMLDivElement;
 
-  // The built-in one has no files and is not edited.
+  // The built-in one has no files: only what it may do is chosen.
   const editable = $derived(!!agent && !agent.fixed);
-  const path = $derived(editable ? agent!.path : "");
+  const path = $derived(agent?.path ?? "");
 
   $effect(() => {
     const at = path;
     workdir = error = "";
     open = null;
-    if (!at) return;
+    if (!at || !editable) return;
     client.call<AgentDefinition>("agent.get", { path: at }).then(
       (saved) => at === path && (workdir = saved.workdir),
       (e) => (error = (e as Error).message),
@@ -85,7 +85,7 @@
   {#if error}<span class="error" role="alert">{error}</span>{/if}
   <span class="spacer"></span>
   {#if agent}<LimitMeter path={agent.path} {client} {busy} />{/if}
-  {#if editable}
+  {#if agent}
     <div class="pick">
       <button type="button" class="chip" aria-expanded={open === "access"} title={accessHint(agent)} disabled={busy || saving} onclick={() => toggle("access")}>
         <span class={["dot", agent?.liberado && "free"]}></span><span>{access(agent)}</span>{@render caret()}
@@ -97,8 +97,6 @@
         </div>
       {/if}
     </div>
-  {:else}
-    <span class="chip still" title={accessHint(agent)}><span class={["dot", agent?.liberado && "free"]}></span>{access(agent)}</span>
   {/if}
 </div>
 
