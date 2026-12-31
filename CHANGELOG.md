@@ -3,6 +3,22 @@
 O texto de cada versão é o que o app mostra a quem vai atualizar. Escreva a
 seção `## X.Y.Z` antes de criar a tag: sem ela a versão não é publicada.
 
+## 0.6.0
+
+### Novidades
+
+- ElevenLabs entra por login no navegador, sem precisar de chave: botão Conectar em Configurações > Voz. A chave continua valendo quando não há login.
+- A Veronica configura a ligação por você pela conversa: diz como está, troca quem ouve e quem fala, instala a voz local e conecta o ElevenLabs. Mudanças pedem a sua confirmação.
+- Arraste o terminal até a barra de cima para abri-lo em uma aba.
+
+### Mudou
+
+- Em contas do Claude, a conferência de término de cada resposta usa o Haiku, e não mais o modelo do agente.
+
+### Correções
+
+- Quando a chave do ElevenLabs é recusada, o app diz o motivo.
+
 ## 0.5.0
 
 ### Novidades
