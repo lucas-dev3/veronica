@@ -999,6 +999,8 @@ impl Worker {
                 Err(cut) => Err(cut),
             };
         }
+        // It only classifies: the cheap model does, whatever the agent runs on.
+        let options = Options { model: "haiku".into(), ..options };
         let (say, said) = mpsc::channel();
         let (home, agent, account) = (self.home.clone(), self.agent.clone(), account.to_string());
         thread::spawn(move || {

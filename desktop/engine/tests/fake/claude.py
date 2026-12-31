@@ -14,7 +14,7 @@ def arg(name):
 if "--system-prompt" in args and arg("--system-prompt").startswith("Você confere"):
     read = sys.stdin.read()
     with open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "conferencias.jsonl"), "a") as log:
-        log.write(json.dumps({"input": read}) + "\n")
+        log.write(json.dumps({"args": args, "input": read}) + "\n")
     half = "três itens" in read and "três feitos" not in read
     print(json.dumps({"type": "result", "subtype": "success", "result": "CONTINUAR\nfaltam dois" if half else "FEITO",
                       "usage": {"input_tokens": 5, "output_tokens": 1}}))
