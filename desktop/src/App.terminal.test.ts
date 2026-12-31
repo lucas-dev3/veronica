@@ -206,4 +206,33 @@ describe("the terminal in the app", () => {
     await until(() => document.body.textContent!.includes("Limite de 10 terminais abertos"));
     expect(document.querySelectorAll(".terminal .pick")).toHaveLength(1);
   });
+
+  /** Press on the terminal's name in the panel, go to `y`, let go over `under`. */
+  function dragTo(under: () => Element | null, y: number) {
+    const pick = $(".terminal .pick")!;
+    const at = (type: string, clientY: number) => pick.dispatchEvent(new PointerEvent(type, { button: 0, pointerId: 1, clientX: 100, clientY, bubbles: true }));
+    document.elementFromPoint = () => under();
+    at("pointerdown", 500);
+    at("pointermove", y);
+    at("pointerup", y);
+  }
+
+  it("TERM-23 dragging a terminal onto the top bar makes it a tab", async () => {
+    await open();
+    dragTo(() => $("header.top"), 10);
+    await until(() => tabNamed());
+    expect($(".terminal .pick")).toBeNull();
+    expect($("header.top.drop")).toBeNull();
+    expect(asked("terminal.close")).toEqual([]);
+    expect(asked("terminal.open")).toHaveLength(1);
+  });
+
+  it("TERM-23 let go anywhere else it stays in the panel, and a click moves nothing", async () => {
+    await open();
+    dragTo(() => $("section.terminal .screen"), 400);
+    dragTo(() => $("header.top"), 502);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(tabNamed()).toBeNull();
+    expect($(".terminal .pick")).not.toBeNull();
+  });
 });
