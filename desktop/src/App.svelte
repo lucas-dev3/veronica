@@ -656,6 +656,8 @@
             return terminalView?.end(m.id, endText(m.code));
           }
           if (m.type === "call") return receive(m);
+          // A login no page asked for: nobody else would open it.
+          if (m.type === "app" && m.open) openLink(m.url, false).catch((e) => (notice = String(e)));
           if (m.type === "hello") connected = true;
           const before = app;
           app = reduce(app, m);

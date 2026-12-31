@@ -99,6 +99,7 @@ const info: Record<string, [category: string, about: string]> = {
   gh: ["Desenvolvimento", "O gh, com o login que já existe"],
   glab: ["Desenvolvimento", "O glab, com o login que já existe"],
   sentry: ["Observabilidade", "Erros e desempenho das suas aplicações"],
+  elevenlabs: ["Produtividade", "A voz da ligação com os agentes, sem chave"],
   grafana: ["Observabilidade", "Painéis, métricas, logs e alertas"],
   datadog: ["Observabilidade", "Métricas, logs, traces e monitores"],
   kafka: ["Dados", "Tópicos, mensagens e grupos de consumo"],
@@ -110,7 +111,7 @@ const titles: Record<string, string> = {
   canva: "Canva", miro: "Miro", linear: "Linear", vercel: "Vercel", netlify: "Netlify",
   supabase: "Supabase", neon: "Neon", stripe: "Stripe", zapier: "Zapier", meta: "Meta Ads",
   github: "GitHub", gitlab: "GitLab", gh: "GitHub CLI", glab: "GitLab CLI",
-  sentry: "Sentry", grafana: "Grafana", datadog: "Datadog", kafka: "Kafka",
+  sentry: "Sentry", elevenlabs: "ElevenLabs", grafana: "Grafana", datadog: "Datadog", kafka: "Kafka",
 };
 
 /** The app and the tool of a call named `<app>__<tool>`; null for the rest. */
@@ -154,6 +155,8 @@ const prompts: Record<string, [string, string, string]> = {
   gitlab: ["Quais merge requests esperam a minha revisão?", "Resuma as issues abertas do projeto.", "Por que o último pipeline falhou?"],
   gh: ["Revise o último pull request deste repositório.", "Por que a última execução do Actions falhou?", "Abra um pull request do meu branch atual."],
   glab: ["Revise o último merge request deste projeto.", "Por que o último pipeline falhou?", "Abra um merge request do meu branch atual."],
+  // Asked of Veronica: the app gives no tools to the agents.
+  elevenlabs: ["Configure a ligação para falar com a voz da ElevenLabs.", "Quais vozes eu posso usar na ligação?", "Troque a voz da ligação."],
   sentry: ["Quais erros novos apareceram hoje?", "Explique o erro mais frequente desta semana.", "Em que versão este problema começou?"],
   grafana: ["Há algum alerta disparado agora?", "Mostre o uso de CPU e memória da última hora.", "Procure erros nos logs de hoje."],
   datadog: ["Quais monitores estão em alerta?", "Procure erros nos logs da última hora.", "Qual serviço está mais lento hoje?"],

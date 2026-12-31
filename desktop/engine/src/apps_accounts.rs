@@ -35,7 +35,8 @@ pub fn base(id: &str) -> &str {
 /// Whether the app takes more than one account: the programs of the computer
 /// have one login, and a server of the user's own is added again instead.
 pub fn takes(app: &str) -> bool {
-    apps::find(app).is_ok() || servers::FORMS.iter().any(|f| f.0 == app)
+    // The call speaks with one login of ElevenLabs.
+    app != apps::ELEVENLABS && (apps::find(app).is_ok() || servers::FORMS.iter().any(|f| f.0 == app))
 }
 
 fn rows_where(db: &Connection, filter: &str, value: &str) -> Result<Vec<Row>, String> {

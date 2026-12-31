@@ -27,13 +27,13 @@ impl Call {
 type Maker = Box<dyn FnMut(&str) -> Result<Vec<u8>, String> + Send>;
 
 /// What makes the sound of a sentence, with the voice chosen.
-fn maker(voice: &Voice, config: call::Config) -> Maker {
+fn maker(home: std::path::PathBuf, voice: &Voice, config: call::Config) -> Maker {
     if config.local() {
         let mut mouth = Mouth::new(voice.clone());
         return Box::new(move |text| mouth.speak(&config.local_voice, text));
     }
     let url = voice.eleven.clone();
-    Box::new(move |text| call::speak(&url, &config, text))
+    Box::new(move |text| call::speak(&home, &url, &config, text))
 }
 
 impl Server {
@@ -44,11 +44,14 @@ impl Server {
                 let config = call::config(&self.home);
                 let speaker = if config.local() { "kokoro" } else { "eleven" };
                 let ears = if config.hears_here() { "local" } else { config.ears.as_str() };
+                let login = apps::elevenlabs_logged(&self.home);
+                let chosen = if login && config.voice.is_empty() { call::DEFAULT_VOICE } else { config.voice.as_str() };
                 Ok(Some(json!({
-                    "speaker": speaker, "ears": ears,
+                    "speaker": speaker, "ears": ears, "login": login,
                     "key": !config.key.is_empty(), "openaiKey": !config.openai_key.is_empty(),
-                    "voice": config.voice, "localVoice": config.local_voice,
+                    "voice": chosen, "localVoice": config.local_voice,
                     "installed": mouth::installed(&self.tools.voice), "size": mouth::size(),
+                    "installing": self.jobs.contains_key("call install"), "error": self.unheard,
                 })))
             }
             "call.choose" => {
@@ -87,7 +90,7 @@ impl Server {
                     return Err("escolha a voz em Configurações, Voz".into());
                 }
                 let (back, of) = (self.back.clone(), path.clone());
-                let speaker = Speaker::start(maker(&self.tools.voice, config), move |mut said| {
+                let speaker = Speaker::start(maker(self.home.clone(), &self.tools.voice, config), move |mut said| {
                     said["type"] = "call".into();
                     said["path"] = of.clone().into();
                     let _ = back.send(Event::Say(said));
@@ -136,8 +139,32 @@ impl Server {
     fn can_speak(&self, config: &call::Config) -> bool {
         match config.local() {
             true => mouth::installed(&self.tools.voice),
-            false => !config.key.is_empty() && !config.voice.is_empty(),
+            false => apps::elevenlabs_logged(&self.home) || (!config.key.is_empty() && !config.voice.is_empty()),
         }
+    }
+
+    /// How the call is set up, with the voices there are to choose.
+    pub(super) fn report_call(&mut self, answer: std::sync::mpsc::Sender<Result<String, String>>) {
+        let status = self.on_call("call.status", &Value::Null);
+        let (config, url) = (call::config(&self.home), self.tools.voice.eleven.clone());
+        let login = apps::elevenlabs_logged(&self.home);
+        thread::spawn(move || {
+            let _ = answer.send(status.map(|status| {
+                let mut status = status.unwrap_or_default();
+                let auth = match (config.key.is_empty(), login) {
+                    (false, _) => Some(call::Auth::Key(&config.key)),
+                    (true, true) => Some(call::Auth::Public),
+                    (true, false) => None,
+                };
+                if let Some(auth) = auth {
+                    match call::voices(&url, auth) {
+                        Ok(voices) => status["voices"] = json!(voices),
+                        Err(why) => status["voicesError"] = why.into(),
+                    }
+                }
+                status.to_string()
+            }));
+        });
     }
 
     /// What may go to the network or take long, on a thread of its own.
@@ -175,7 +202,7 @@ impl Server {
                     let checked = match (key.is_empty(), openai) {
                         (true, _) => Ok(Vec::new()),
                         (false, true) => call::accepts(&voice.openai, &key).map(|()| Vec::new()),
-                        (false, false) => call::voices(&voice.eleven, &key),
+                        (false, false) => call::voices(&voice.eleven, call::Auth::Key(&key)),
                     };
                     checked.and_then(|voices| {
                         if openai {
@@ -190,7 +217,11 @@ impl Server {
                         Ok(Some(json!({ "voices": voices })))
                     })
                 }
-                "call.voices" => call::voices(&voice.eleven, &config.key).map(|voices| Some(json!({ "voices": voices }))),
+                "call.voices" => {
+                    // A login cannot list the account's: those everyone has.
+                    let auth = if config.key.is_empty() && apps::elevenlabs_logged(&home) { call::Auth::Public } else { call::Auth::Key(&config.key) };
+                    call::voices(&voice.eleven, auth).map(|voices| Some(json!({ "voices": voices })))
+                }
                 "call.sample" => {
                     if !chosen.is_empty() {
                         match config.local() {
@@ -198,7 +229,7 @@ impl Server {
                             false => config.voice = chosen,
                         }
                     }
-                    let mut make = maker(&voice, config);
+                    let mut make = maker(home.clone(), &voice, config);
                     make("Oi! É assim que eu vou soar na nossa ligação.").map(|audio| Some(json!({"audio": STANDARD.encode(audio)})))
                 }
                 "call.hear" => {

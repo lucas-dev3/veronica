@@ -13,7 +13,7 @@ use std::time::Duration;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Value};
 
-use crate::session;
+use crate::{apps, session};
 
 pub const ELEVEN: &str = "https://api.elevenlabs.io";
 pub const OPENAI: &str = "https://api.openai.com";
@@ -81,10 +81,15 @@ pub fn reaches(url: &str) -> bool {
 }
 
 fn refused(status: u16, body: &str) -> String {
-    let why = serde_json::from_str::<Value>(body).ok().and_then(|v| v["detail"]["status"].as_str().map(String::from)).unwrap_or_default();
-    match (status, why.as_str()) {
+    let detail = serde_json::from_str::<Value>(body).map(|v| v["detail"].clone()).unwrap_or_default();
+    match (status, detail["status"].as_str().unwrap_or_default()) {
         (_, "quota_exceeded") => "o crédito da ElevenLabs acabou".into(),
-        (401 | 403, _) => "a ElevenLabs recusou a chave".into(),
+        (_, "missing_permissions") => "a chave não tem permissão: na ElevenLabs, edite a chave e libere Voices (Read) e Text to Speech".into(),
+        (_, "invalid_api_key") => "a ElevenLabs não reconhece essa chave: cole a chave inteira, que começa com sk_, e não o nome nem o ID dela".into(),
+        (401 | 403, _) => match detail["message"].as_str() {
+            Some(why) => format!("a ElevenLabs recusou a chave: {why}"),
+            None => "a ElevenLabs recusou a chave".into(),
+        },
         _ => format!("a ElevenLabs respondeu com o erro {status}"),
     }
 }
@@ -99,9 +104,29 @@ pub fn accepts(url: &str, key: &str) -> Result<(), String> {
     }
 }
 
-/// The voices of the account, as `{id, name}`.
-pub fn voices(url: &str, key: &str) -> Result<Vec<Value>, String> {
-    let mut response = agent().get(&format!("{url}/v1/voices")).header("xi-api-key", key).call().map_err(|_| "não deu para falar com a ElevenLabs")?;
+/// How a request to ElevenLabs says who asks.
+#[derive(Clone, Copy)]
+pub enum Auth<'a> {
+    Key(&'a str),
+    /// Of the login of the app of ElevenLabs.
+    Login(&'a str),
+    /// Nobody: enough for the voices everyone has.
+    Public,
+}
+
+/// The voice that speaks when none was chosen and there is a login: one of
+/// those everyone has.
+pub const DEFAULT_VOICE: &str = "EXAVITQu4vr4xnSDxMaL";
+
+/// The voices, as `{id, name}`.
+pub fn voices(url: &str, auth: Auth) -> Result<Vec<Value>, String> {
+    let request = agent().get(&format!("{url}/v1/voices"));
+    let request = match auth {
+        Auth::Key(key) => request.header("xi-api-key", key),
+        Auth::Login(token) => request.header("authorization", &format!("Bearer {token}")),
+        Auth::Public => request,
+    };
+    let mut response = request.call().map_err(|_| "não deu para falar com a ElevenLabs")?;
     let status = response.status().as_u16();
     let body = response.body_mut().read_to_string().map_err(|e| e.to_string())?;
     if status != 200 {
@@ -111,20 +136,45 @@ pub fn voices(url: &str, key: &str) -> Result<Vec<Value>, String> {
     Ok(listed["voices"].as_array().into_iter().flatten().map(|v| json!({"id": v["voice_id"], "name": v["name"]})).collect())
 }
 
-/// An MP3 of the text.
-pub fn speak(url: &str, config: &Config, text: &str) -> Result<Vec<u8>, String> {
+/// An MP3 of the text; the status of a refusal comes with what it says.
+fn said_by(url: &str, auth: Auth, voice: &str, text: &str) -> Result<Vec<u8>, (u16, String)> {
     // It goes in the address: only what an identifier has.
-    if config.voice.is_empty() || !config.voice.chars().all(|c| c.is_ascii_alphanumeric()) {
-        return Err("escolha uma voz em Configurações, Voz".into());
+    if voice.is_empty() || !voice.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err((0, "escolha uma voz em Configurações, Voz".into()));
     }
-    let address = format!("{url}/v1/text-to-speech/{}/stream?output_format=mp3_44100_64", config.voice);
+    let address = format!("{url}/v1/text-to-speech/{voice}/stream?output_format=mp3_44100_64");
+    let request = agent().post(&address).header("content-type", "application/json");
+    let request = match auth {
+        Auth::Key(key) => request.header("xi-api-key", key),
+        Auth::Login(token) => request.header("authorization", &format!("Bearer {token}")),
+        Auth::Public => request,
+    };
     let body = json!({"text": text, "model_id": MODEL, "language_code": "pt"});
-    let mut response = agent().post(&address).header("xi-api-key", &config.key).header("content-type", "application/json").send(body.to_string()).map_err(|_| "não deu para falar com a ElevenLabs")?;
+    let mut response = request.send(body.to_string()).map_err(|_| (0, "não deu para falar com a ElevenLabs".to_string()))?;
     let status = response.status().as_u16();
     if status != 200 {
-        return Err(refused(status, &response.body_mut().read_to_string().unwrap_or_default()));
+        return Err((status, refused(status, &response.body_mut().read_to_string().unwrap_or_default())));
     }
-    response.body_mut().read_to_vec().map_err(|e| e.to_string())
+    response.body_mut().read_to_vec().map_err(|e| (0, e.to_string()))
+}
+
+/// Speaks with the login, renewed once if refused; with the key when there is
+/// no login or it does not speak.
+pub fn speak(home: &Path, url: &str, config: &Config, text: &str) -> Result<Vec<u8>, String> {
+    let voice = if config.voice.is_empty() { DEFAULT_VOICE } else { &config.voice };
+    let by_key = || said_by(url, Auth::Key(&config.key), &config.voice, text).map_err(|e| e.1);
+    let Some(token) = apps::elevenlabs_token(home, None) else { return by_key() };
+    let done = token.and_then(|token| match said_by(url, Auth::Login(&token), voice, text) {
+        Err((401, _)) => {
+            let renewed = apps::elevenlabs_token(home, Some(&token)).unwrap_or_else(|| Err("o login da ElevenLabs saiu".into()))?;
+            said_by(url, Auth::Login(&renewed), voice, text).map_err(|e| e.1)
+        }
+        done => done.map_err(|e| e.1),
+    });
+    match done {
+        Err(_) if !config.key.is_empty() && !config.voice.is_empty() => by_key(),
+        done => done,
+    }
 }
 
 /// A WAV, in base64, as a service that hears takes it: a form with the file.
@@ -325,6 +375,17 @@ mod tests {
         let mut said: Vec<String> = pieces.iter().flat_map(|p| s.feed(p)).collect();
         said.extend(s.finish());
         said
+    }
+
+    #[test]
+    fn a_recusa_da_elevenlabs_diz_o_motivo() {
+        let body = |status: &str| format!(r#"{{"detail":{{"status":"{status}","message":"m"}}}}"#);
+        assert!(refused(401, &body("missing_permissions")).contains("Voices (Read) e Text to Speech"));
+        assert!(refused(401, &body("invalid_api_key")).contains("sk_"));
+        assert_eq!(refused(401, &body("quota_exceeded")), "o crédito da ElevenLabs acabou");
+        // A reason not known is told as it came.
+        assert_eq!(refused(403, &body("outro")), "a ElevenLabs recusou a chave: m");
+        assert_eq!(refused(401, "{}"), "a ElevenLabs recusou a chave");
     }
 
     #[test]

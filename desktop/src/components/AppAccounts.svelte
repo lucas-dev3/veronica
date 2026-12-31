@@ -59,7 +59,7 @@
           <button class="pill" aria-label="Continuar a conexão de {label(account)}" onclick={() => connect(account.id)}>Continuar</button>
         {:else}
           <button class="quiet danger" aria-label="Remover {label(account)}" onclick={() => leave(account)}>Remover</button>
-          <button class="quiet" aria-label="Renomear {label(account)}" onclick={() => (naming = { id: account.id, value: account.account ?? "" })}>Renomear</button>
+          {#if app.id !== "elevenlabs"}<button class="quiet" aria-label="Renomear {label(account)}" onclick={() => (naming = { id: account.id, value: account.account ?? "" })}>Renomear</button>{/if}
           {#if account.form}<button class="pill" aria-label="Editar {label(account)}" onclick={() => edit(account)}>Editar</button>{/if}
           {#if account.state !== "connected" && !byForm(account)}
             <button class="primary" aria-label="Reconectar {label(account)}" onclick={() => connect(account.id)}>Reconectar</button>
@@ -70,7 +70,8 @@
         {/if}
       </li>
     {/each}
-    {#if app.state === "connected"}
+    <!-- The call speaks with one login of ElevenLabs. -->
+    {#if app.state === "connected" && app.id !== "elevenlabs"}
       <li>
         <span class="what muted">{others.length ? "Cada conta é adicionada à parte nos agentes." : `Use mais de uma conta do ${app.name}, como trabalho e pessoal.`}</span>
         <button class="pill" onclick={() => (naming = { value: "" })}>Adicionar conta</button>

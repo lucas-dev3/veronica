@@ -7,14 +7,14 @@ use serde_json::{json, Value};
 use crate::agents::{self, BUILTIN};
 use crate::{accounts, db};
 
-pub const NAMES: [&str; 12] = [
+pub const NAMES: [&str; 16] = [
     "list_team", "get_agent", "list_models", "create_agent", "update_agent", "delete_agent", "create_space", "update_space", "delete_space",
-    "create_channel", "update_channel", "delete_channel",
+    "create_channel", "update_channel", "delete_channel", "get_call", "set_call", "install_local_voice", "connect_elevenlabs",
 ];
 
 /// The ones that only look: no card.
 pub fn reads(name: &str) -> bool {
-    matches!(name, "list_team" | "get_agent" | "list_models")
+    matches!(name, "list_team" | "get_agent" | "list_models" | "get_call")
 }
 
 pub const GUIDANCE: &str = "## Chefe de gabinete\n\
@@ -22,6 +22,7 @@ Você é a Veronica, chefe de gabinete desta equipe de agentes.\n\
 - Conheça a equipe antes de agir (list_team, get_agent). Entregue cada parte do trabalho a quem é responsável por ela (send_message), cobre o que falta e junte as respostas numa só para o usuário.\n\
 - Quando faltar alguém para um trabalho que vai se repetir, proponha criar o agente, com responsabilidade clara e instruções que se sustentem sozinhas. Não crie o que o usuário não precisa.\n\
 - Toda mudança na equipe aparece num cartão para o usuário permitir ou negar, e só é aceita num pedido dele. Negada, não insista: pergunte o que mudar.\n\
+- A ligação por voz é configurada por você: veja como está (get_call), escolha quem fala, a voz e quem ouve (set_call), baixe a voz local (install_local_voice) ou abra o login da ElevenLabs (connect_elevenlabs), que dispensa chave para falar. O login termina no navegador: peça para o usuário avisar e confira com get_call. Nunca peça uma chave na conversa; chaves são coladas em Configurações, Voz.\n\
 - Você não libera um agente para agir sem perguntar; isso o usuário faz no formulário.";
 
 const AGENT_FIELDS: [&str; 10] = ["name", "space", "description", "responsabilidade", "instructions", "model", "provider", "effort", "workdir", "falaComAgentes"];
@@ -38,6 +39,7 @@ fn fields(name: &str) -> Vec<&'static str> {
         "delete_space" => vec!["path"],
         "create_channel" | "update_channel" => vec!["name", "description", "instructions", "members", "lead"],
         "delete_channel" => vec!["name"],
+        "set_call" => vec!["speaker", "voice", "localVoice", "ears"],
         _ => Vec::new(),
     }
 }
@@ -46,7 +48,7 @@ fn required(name: &str) -> Vec<&'static str> {
     match name {
         "create_agent" => vec!["name", "instructions", "model"],
         "create_channel" => vec!["name", "members"],
-        "list_team" | "list_models" => Vec::new(),
+        "list_team" | "list_models" | "set_call" => Vec::new(),
         _ => fields(name).into_iter().take(1).collect(),
     }
 }
@@ -65,6 +67,10 @@ pub fn spec(name: &str) -> Option<(&'static str, Value)> {
         "create_channel" => "Cria um canal (grupo) em que o usuário e vários agentes conversam. \"members\" são caminhos de agentes; \"lead\" escolhe quem responde. O usuário confirma num cartão.",
         "update_channel" => "Altera um canal; só os campos informados mudam. O usuário confirma num cartão.",
         "delete_channel" => "Exclui um canal e o histórico dele. O usuário confirma num cartão.",
+        "get_call" => "Mostra como está a ligação por voz: quem fala, a voz, quem ouve, se há login ou chave e as vozes disponíveis.",
+        "set_call" => "Escolhe como é a ligação; só os campos informados mudam. \"speaker\": \"eleven\" (ElevenLabs, pelo login ou pela chave) ou \"kokoro\" (neste computador). \"voice\": o id de uma voz da ElevenLabs. \"localVoice\": pf_dora, pm_alex ou pm_santa. \"ears\": \"local\", \"openai\" ou \"eleven\" (os dois últimos precisam de chave). O usuário confirma num cartão.",
+        "install_local_voice" => "Baixa a voz que fala neste computador. O usuário confirma num cartão.",
+        "connect_elevenlabs" => "Abre no navegador o login da ElevenLabs, para a ligação falar sem chave. O usuário confirma num cartão e termina no navegador.",
         _ => return None,
     };
     let properties: serde_json::Map<String, Value> = fields(name)
@@ -109,6 +115,9 @@ pub fn check(home: &Path, name: &str, input: &Value) -> Result<(), String> {
     if matches!(name, "create_agent" | "update_agent") {
         agents::restrictions(text("instructions")).map_err(|why| format!("instructions: {why}"))?;
     }
+    if name == "set_call" {
+        check_call(home, input)?;
+    }
     let found = |table: &str, column: &str, value: &str, what: &str| {
         if exists(home, table, column, value)? {
             Ok(())
@@ -121,6 +130,30 @@ pub fn check(home: &Path, name: &str, input: &Value) -> Result<(), String> {
         "update_agent" | "delete_agent" => found("agents", "path", text("agent"), "o agente"),
         "update_space" | "delete_space" => found("spaces", "path", text("path"), "o espaço"),
         "update_channel" | "delete_channel" => found("channels", "name", text("name"), "o canal"),
+        _ => Ok(()),
+    }
+}
+
+/// What `set_call` may choose.
+fn check_call(home: &Path, input: &Value) -> Result<(), String> {
+    if input.as_object().is_none_or(|o| o.is_empty()) {
+        return Err("falta o que mudar: speaker, voice, localVoice ou ears".into());
+    }
+    let config = crate::call::config(home);
+    let one_of = |field: &str, all: &[&str]| match input[field].as_str() {
+        Some(value) if !all.contains(&value) => Err(format!("{field}: use um de {}", all.join(", "))),
+        _ => Ok(()),
+    };
+    one_of("speaker", &["eleven", "kokoro"])?;
+    one_of("localVoice", &["pf_dora", "pm_alex", "pm_santa"])?;
+    one_of("ears", &["local", "openai", "eleven"])?;
+    if input["voice"].as_str().is_some_and(|v| v.is_empty() || !v.chars().all(|c| c.is_ascii_alphanumeric())) {
+        return Err("voice: use o id de uma voz que get_call mostra".into());
+    }
+    // The login of ElevenLabs gives no transcription.
+    match input["ears"].as_str() {
+        Some("openai") if config.openai_key.is_empty() => Err("ouvir pela OpenAI precisa da chave dela, que o usuário cola em Configurações, Voz".into()),
+        Some("eleven") if config.key.is_empty() => Err("ouvir pela ElevenLabs precisa da chave dela, que o usuário cola em Configurações, Voz; o login não transcreve".into()),
         _ => Ok(()),
     }
 }
@@ -163,8 +196,11 @@ pub fn note(home: &Path, name: &str, input: &Value) -> Option<String> {
         _ => Vec::new(),
     };
     let leaves = format!("Ele sai dos canais: {}.", channels.join(", "));
+    let download = format!("Baixa cerca de {} MB.", crate::mouth::size() / 1_000_000);
     let mut notes: Vec<&str> = Vec::new();
     match name {
+        "install_local_voice" => notes.push(&download),
+        "connect_elevenlabs" => notes.push("Abre o navegador para você autorizar a Veronica a gerar voz na sua conta da ElevenLabs. O que for falado gasta o seu crédito lá."),
         "delete_agent" if input["history"] == true => notes.push("A conversa do agente também será apagada. Não há como desfazer."),
         "delete_agent" => notes.push("A conversa do agente é mantida. A definição dele não volta."),
         "update_agent" if free(text("agent")) => notes.push("Este agente age sem perguntar: o que mudar aqui vale sem outra confirmação."),

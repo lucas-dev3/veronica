@@ -31,7 +31,16 @@ fn eleven() -> (String, Arc<Mutex<Vec<String>>>) {
                 }
             };
             seen.lock().unwrap().push(format!("{}\n{body}", head.lines().next().unwrap()));
-            let (status, said) = if !head.to_lowercase().contains("xi-api-key: boa") {
+            let lower = head.to_lowercase();
+            let by_login = lower.contains("authorization: bearer ouro");
+            let public = head.starts_with("GET /v1/voices") && !lower.contains("xi-api-key") && !lower.contains("authorization:");
+            let (status, said) = if head.starts_with("POST /token") {
+                // What renews the login: "podre" renews to what is refused.
+                let token = if body.contains("renova-podre") { "lata" } else { "ouro" };
+                ("200 OK", format!(r#"{{"access_token":"{token}","expires_in":3600}}"#))
+            } else if public {
+                ("200 OK", r#"{"voices":[{"voice_id":"padrao","name":"Sara"}]}"#.to_string())
+            } else if !lower.contains("xi-api-key: boa") && !by_login {
                 ("401 Unauthorized", "{}".to_string())
             } else if head.starts_with("GET /v1/voices") {
                 ("200 OK", r#"{"voices":[{"voice_id":"v1","name":"Ana"}]}"#.to_string())
@@ -121,6 +130,43 @@ fn o_que_se_diz_na_ligacao_e_respondido_em_voz_e_o_escrito_nao() {
     assert!(said(&rest).contains("segui"), "{rest:?}");
     app.ok("call.end", json!({}));
     assert_eq!(app.error("call.say", json!({"path": path, "text": "oi"}))["message"], "não há ligação");
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A login of the ElevenLabs app, as one ended in the browser leaves it.
+fn logged(root: &std::path::Path, url: &str, token: &str, refresh: &str, expires: i64) {
+    let record = json!({"url": format!("{url}/mcp"), "client_id": "c", "token_endpoint": format!("{url}/token"), "resource": format!("{url}/mcp"), "access_token": token, "refresh_token": refresh, "expires_at": expires});
+    let db = rusqlite::Connection::open(root.join("home/veronica.db")).unwrap();
+    db.execute("insert or replace into apps values ('elevenlabs', ?1)", [record.to_string()]).unwrap();
+}
+
+#[test]
+fn com_o_login_da_elevenlabs_a_ligacao_fala_sem_chave() {
+    let (url, asked) = eleven();
+    let root = team("ligacao-login");
+    let mut app = App::open_speaking(&root, &url);
+    let heard_by = |asked: &Arc<Mutex<Vec<String>>>| asked.lock().unwrap().iter().filter(|r| r.starts_with("POST /v1/text-to-speech/")).cloned().collect::<Vec<_>>();
+    assert_eq!(app.ok("call.status", json!({}))["login"], false);
+
+    // Over: it is renewed before the first sentence.
+    logged(&root, &url, "velho", "renova", 1);
+    let status = app.ok("call.status", json!({}));
+    assert_eq!((&status["login"], &status["key"]), (&json!(true), &json!(false)));
+    assert_eq!(app.ok("call.voices", json!({})), json!({"voices": [{"id": "padrao", "name": "Sara"}]}));
+    assert_eq!(app.ok("call.check", json!({"path": "esp/ana"}))["ready"], true);
+    app.ok("call.start", json!({"path": "esp/ana"}));
+    assert!(heard(&mut app, "audio").last().unwrap()["error"].is_null());
+    // None chosen, the default one speaks.
+    assert!(heard_by(&asked)[0].starts_with("POST /v1/text-to-speech/EXAVITQu4vr4xnSDxMaL/"), "{:?}", heard_by(&asked));
+    app.ok("call.end", json!({}));
+
+    // A login that no longer speaks leaves the key to do it.
+    logged(&root, &url, "lata", "renova-podre", 4102444800);
+    assert_eq!(app.ok("call.key", json!({"key": "boa"}))["voices"], json!([{"id": "v1", "name": "Ana"}]));
+    app.ok("call.start", json!({"path": "esp/ana"}));
+    let first = heard(&mut app, "audio");
+    assert!(first.last().unwrap()["error"].is_null(), "{first:?}");
     drop(app);
     let _ = std::fs::remove_dir_all(root);
 }

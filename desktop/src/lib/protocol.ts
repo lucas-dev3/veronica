@@ -388,7 +388,7 @@ export type Message =
   | { type: "voice"; model: string; percent: number }
   | ({ type: "call" } & import("./calling").Heard)
   | ({ type: "login"; id: string } & Login)
-  | { type: "app"; id: string; url: string }
+  | { type: "app"; id: string; url: string; open?: boolean }
   | { type: "terminal"; id: number; data: string; bytes: number }
   | { type: "terminal.end"; id: number; code: number | null }
   | { type: "response"; id: number; result?: unknown; error?: { message: string; fields?: FieldError[] } };

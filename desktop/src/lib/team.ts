@@ -9,6 +9,9 @@ const titles: Record<string, (input: Record<string, unknown>) => string> = {
   create_channel: (i) => `Criar o canal ${i.name}?`,
   update_channel: (i) => `Alterar o canal ${i.name}?`,
   delete_channel: (i) => `Excluir o canal ${i.name}?`,
+  set_call: () => "Mudar a ligação?",
+  install_local_voice: () => "Baixar a voz local?",
+  connect_elevenlabs: () => "Conectar a ElevenLabs?",
 };
 
 const labels: Record<string, string> = {
@@ -28,6 +31,10 @@ const labels: Record<string, string> = {
   members: "Membros",
   lead: "Líder",
   history: "Apagar a conversa",
+  speaker: "Quem fala",
+  voice: "Voz",
+  localVoice: "Voz local",
+  ears: "Quem ouve",
 };
 
 function said(value: unknown): string {

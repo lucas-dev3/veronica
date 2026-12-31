@@ -67,6 +67,11 @@ impl App {
 
     /// With a GitHub of the test's own.
     fn open_with(root: PathBuf, github: GitHub) -> App {
+        App::open_at(root, github, None)
+    }
+
+    /// With the services of the apps at `apps`.
+    fn open_at(root: PathBuf, github: GitHub, apps: Option<String>) -> App {
         let tools = Tools {
             claude: root.join("bin/claude"),
             codex: root.join("bin/codex"),
@@ -78,7 +83,7 @@ impl App {
             marks: root.join("marcas"),
             pace: 1000,
             github,
-            apps: None,
+            apps,
             releases: None,
             voice: Default::default(),
         };
@@ -1880,6 +1885,69 @@ fn veronica_cria_um_agente_so_depois_que_o_usuario_permite() {
     let def = app.agent_def("esp/duda").unwrap();
     assert_eq!((def["backend"].as_str(), def["provider"].as_str()), (Some("claude-code"), Some("claude")));
     assert!(def.get("permissoes").is_none(), "{def}");
+}
+
+#[test]
+fn veronica_configura_a_ligacao_com_o_usuario_permitindo() {
+    let mut app = App::start("chefe-ligacao");
+    app.tell_boss("get_call", json!({}));
+    let told = app.turn_end();
+    assert!(told.contains("\"login\":false") && told.contains("\"speaker\":\"eleven\""), "{told}");
+
+    let local = json!({"speaker": "kokoro", "localVoice": "pm_alex"});
+    let kept = |app: &App| std::fs::read_to_string(app.root.join("home/ligacao.json")).unwrap_or_default();
+    app.tell_boss("set_call", local.clone());
+    app.until_card();
+    assert_eq!(app.permit["tool"], "set_call");
+    assert!(app.decide("deny").contains("não permitiu"));
+    assert!(!kept(&app).contains("kokoro"));
+    app.tell_boss("set_call", local);
+    app.decide("allow");
+    assert!(kept(&app).contains("kokoro") && kept(&app).contains("pm_alex"), "{}", kept(&app));
+
+    // Refused before any card: what cannot work, and what is not there.
+    for (input, why) in [(json!({"ears": "eleven"}), "chave"), (json!({"ears": "openai"}), "chave"), (json!({"speaker": "outro"}), "speaker"), (json!({}), "falta")] {
+        app.permit = Value::Null;
+        app.tell_boss("set_call", input);
+        let told = app.turn_end();
+        assert!(told.contains(why), "{told}");
+        assert!(!app.permit.is_object(), "{}", app.permit);
+    }
+
+    for (tool, warned) in [("connect_elevenlabs", "navegador"), ("install_local_voice", "MB")] {
+        app.permit = Value::Null;
+        app.tell_boss(tool, json!({}));
+        app.until_card();
+        assert!(app.permit["input"]["aviso"].as_str().unwrap().contains(warned), "{}", app.permit);
+        app.decide("deny");
+    }
+}
+
+#[test]
+fn o_login_que_ela_abre_pode_ser_pedido_de_novo_e_a_falha_dele_nao_se_perde() {
+    // Takes the request and never answers: the first login stays waiting.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", silent.local_addr().unwrap());
+    let mut app = App::open_at(App::files("chefe-login"), Default::default(), Some(at));
+    for _ in 0..2 {
+        app.tell_boss("connect_elevenlabs", json!({}));
+        let told = app.decide("allow");
+        assert!(told.contains("navegador"), "{told}");
+        app.permit = Value::Null;
+    }
+    drop(app);
+
+    // Hangs up on whoever asks.
+    let rude = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", rude.local_addr().unwrap());
+    std::thread::spawn(move || rude.incoming().for_each(drop));
+    let mut app = App::open_at(App::files("chefe-login-falha"), Default::default(), Some(at));
+    app.tell_boss("connect_elevenlabs", json!({}));
+    app.decide("allow");
+    std::thread::sleep(Duration::from_millis(500));
+    app.tell_boss("get_call", json!({}));
+    let told = app.turn_end();
+    assert!(told.contains("não respondeu"), "{told}");
 }
 
 #[test]

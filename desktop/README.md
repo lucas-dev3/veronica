@@ -230,6 +230,11 @@ falada. Em Configurações > Voz você escolhe quem ouve (este computador, OpenA
 ElevenLabs) e quem fala (ElevenLabs ou o Kokoro, nesta máquina). O botão só
 aparece com internet, e nada é aprovado nem respondido por voz.
 
+A ElevenLabs pode entrar por chave ou pelo app **ElevenLabs** da loja, com login
+no navegador e sem chave: peça à Veronica para configurar a ligação. O login só
+gera voz (não transcreve nem lista as vozes da conta), e a identificação pública
+que ele usa está em `oauth/client.json`, no ramo `gh-pages`.
+
 A voz local baixa o [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache
 2.0, no pacote do sherpa-onnx), o ONNX Runtime (MIT) e o
 [espeak-ng](https://github.com/espeak-ng/espeak-ng) (GPL-3.0), que roda como

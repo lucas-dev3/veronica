@@ -32,11 +32,13 @@ pub(crate) struct Options<'a> {
     /// An app the user made at the service, which takes no one that registers
     /// by itself.
     pub client: Option<&'a str>,
+    /// What is asked for, in place of everything the service offers.
+    pub scope: Option<&'a str>,
 }
 
 impl Default for Options<'_> {
     fn default() -> Self {
-        Options { wait: Duration::from_secs(600), http: Duration::from_secs(10), loopback: false, client: None }
+        Options { wait: Duration::from_secs(600), http: Duration::from_secs(10), loopback: false, client: None, scope: None }
     }
 }
 
@@ -81,6 +83,7 @@ struct Found {
     scope: String,
     authorization_endpoint: String,
     token_endpoint: String,
+    /// Empty when the app is one the user or veronica already has.
     registration_endpoint: String,
     /// The callback must name the issuer.
     names_issuer: bool,
@@ -167,7 +170,10 @@ fn discover(agent: &ureq::Agent, url: &str, options: &Options) -> Result<Found, 
         scope,
         authorization_endpoint: endpoint("authorization_endpoint")?,
         token_endpoint: endpoint("token_endpoint")?,
-        registration_endpoint: endpoint("registration_endpoint")?,
+        registration_endpoint: match options.client {
+            Some(_) if server["registration_endpoint"].is_null() => String::new(),
+            _ => endpoint("registration_endpoint")?,
+        },
         names_issuer: server["authorization_response_iss_parameter_supported"] == true,
     })
 }
@@ -286,9 +292,21 @@ const OWN_PORT: u16 = 53682;
 /// `show` gets the address the user opens to authorize.
 pub(crate) fn login(url: &str, options: &Options, cancel: &AtomicBool, show: impl FnOnce(&str)) -> Result<Record, String> {
     let agent = options.agent();
-    let found = discover(&agent, url, options)?;
+    let mut found = discover(&agent, url, options)?;
+    if let Some(scope) = options.scope {
+        found.scope = scope.to_string();
+    }
     // The app of the user names the address of return beforehand: it is fixed.
-    let server = tiny_http::Server::http(("127.0.0.1", if options.client.is_some() { OWN_PORT } else { 0 })).map_err(|e| format!("não deu para abrir o retorno do login: {e}"))?;
+    let at = ("127.0.0.1", if options.client.is_some() { OWN_PORT } else { 0 });
+    // A login just cancelled may still hold the fixed port for a moment.
+    let limit = Instant::now() + Duration::from_secs(3);
+    let server = loop {
+        match tiny_http::Server::http(at) {
+            Ok(server) => break server,
+            Err(e) if Instant::now() >= limit || cancel.load(Ordering::SeqCst) => return Err(format!("não deu para abrir o retorno do login: {e}")),
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    };
     let port = server.server_addr().to_ip().ok_or("não deu para abrir o retorno do login")?.port();
     let host = if options.client.is_some() { "localhost" } else { "127.0.0.1" };
     let redirect = format!("http://{host}:{port}/callback");
@@ -586,6 +604,25 @@ mod tests {
             assert_eq!(done, refused, "{n}");
             assert!(!kept);
         }
+    }
+
+    #[test]
+    fn sem_cadastro_quem_tem_identificacao_propria_entra_pedindo_so_o_que_quer() {
+        let fake = service(Twist { server: Some(("registration_endpoint", Value::Null)), ..Twist::default() });
+        let home = home("sem-cadastro");
+        let url = format!("{}/mcp", fake.url);
+        let shown = Arc::new(Mutex::new(String::new()));
+        let options = Options { client: Some("https://ex.example/client.json"), scope: Some("falar ler"), ..options() };
+        connect(&home, "linear", &url, &options, &AtomicBool::new(false), |address| {
+            *shown.lock().unwrap() = address.to_string();
+            browser(address, "code=abc&state={state}");
+        })
+        .unwrap();
+        let shown = shown.lock().unwrap().clone();
+        assert_eq!(of(&shown, "client_id"), "https://ex.example/client.json");
+        assert_eq!(of(&shown, "scope"), "falar ler");
+        assert_eq!(of(&shown, "redirect_uri"), "http://localhost:53682/callback");
+        assert!(!fake.heard().iter().any(|h| h.path == "/register"));
     }
 
     #[test]

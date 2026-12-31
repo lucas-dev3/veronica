@@ -163,6 +163,8 @@ impl Engine {
                 tools,
                 back,
                 jobs: HashMap::new(),
+                unasked: 0,
+                unheard: None,
                 chats: HashMap::new(),
                 fields: Vec::new(),
                 team: Default::default(),
@@ -198,10 +200,16 @@ impl Engine {
                     Event::Say(message) => server.write(&message),
                     Event::Done { id, job, result } => {
                         server.jobs.remove(&job);
+                        // Nobody waits for it: get_call tells how it ended.
+                        if let Some(why) = result.as_ref().err().filter(|why| id == 0 && *why != "login cancelado" && *why != "cancelado") {
+                            server.unheard = Some(why.clone());
+                        }
                         server.push();
                         server.respond(id, result);
                     }
                     Event::Chat(path, report) => server.hear_chat(&path, report),
+                    // It asks ElevenLabs for the voices: not on this thread.
+                    Event::Team { from, name, answer, .. } if name == "get_call" && from == agents::BUILTIN => server.report_call(answer),
                     Event::Team { from, name, input, answer } => {
                         let _ = answer.send(server.hear_team(&from, &name, &input));
                     }
@@ -277,6 +285,10 @@ struct Server {
     back: Sender<Event>,
     /// What runs aside, by what it is about: one at a time for each.
     jobs: HashMap<String, (Control, JoinHandle<()>)>,
+    /// Jobs the engine started by itself, for their names.
+    unasked: u64,
+    /// Why the last of those failed.
+    unheard: Option<String>,
     /// The agents that talked in this run of the app.
     chats: HashMap<String, Live>,
     /// What the next response says about each field of a form.
@@ -1525,6 +1537,28 @@ impl Server {
             return admin::read(&self.home, name, input);
         }
         admin::check(&self.home, name, input)?;
+        match name {
+            "set_call" => {
+                for field in ["speaker", "voice", "localVoice", "ears"] {
+                    if let Some(value) = input[field].as_str() {
+                        self.on_call("call.choose", &json!({"field": field, "value": value}))?;
+                    }
+                }
+                return Ok("ligação configurada".into());
+            }
+            // Nobody waits for the answer of these: get_call says how they ended.
+            "install_local_voice" => {
+                self.unheard = None;
+                self.start_job(0, "call.install", &json!({}))?;
+                return Ok("download começado; leva alguns minutos e aparece em Configurações, Voz".into());
+            }
+            "connect_elevenlabs" => {
+                self.unheard = None;
+                self.start_job(0, "app.connect", &json!({"id": apps::ELEVENLABS}))?;
+                return Ok("login aberto no navegador; peça para o usuário autorizar e avisar, e confira com get_call".into());
+            }
+            _ => {}
+        }
         let text = |key: &str| input[key].as_str().unwrap_or_default().to_string();
         let refused = |r: edit::Refusal| r.message;
         let done = match name {
@@ -1783,7 +1817,14 @@ impl Server {
                 // A new login of an app takes the place of the one that waits.
                 self.cancel_app(&account);
                 // The request in the name: the end of the old one is not this one's.
-                format!("app {account} {id}")
+                // Those the engine starts have no request: they are counted.
+                match id {
+                    0 => {
+                        self.unasked += 1;
+                        format!("app {account} 0.{}", self.unasked)
+                    }
+                    id => format!("app {account} {id}"),
+                }
             }
             _ => format!("check {account} {id}"),
         };
@@ -1796,6 +1837,8 @@ impl Server {
         let values: std::collections::BTreeMap<String, String> = params["values"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect();
         let (tools, back, control) = (self.tools.clone(), self.back.clone(), Control::default());
         let (held, done_job, method) = (control.clone(), job.clone(), method.to_string());
+        // Asked by a page that shows no address of its own, or by no page.
+        let open = id == 0 || params["open"] == true;
         let thread = thread::spawn(move || {
             let say = |message: Value| {
                 let _ = back.send(Event::Say(message));
@@ -1807,7 +1850,8 @@ impl Server {
                 ("skill.inspect", _) => inspect_skill(&home, &source, &held).map(Some),
                 ("app.save", _) => apps_servers::save(&home, &account, &name, values).map(|id| Some(json!({ "id": id }))),
                 ("app.connect", _) => apps::connect_at(&home, &account, tools.apps.as_deref(), held.flag(), |url| {
-                    say(json!({"type": "app", "id": account, "url": url}));
+                    // Asked by no page: the app opens the address itself.
+                    say(json!({"type": "app", "id": account, "url": url, "open": open}));
                 })
                 .map(|()| None),
                 ("account.login", Some(a)) => tools

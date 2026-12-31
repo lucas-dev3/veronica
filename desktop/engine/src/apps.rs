@@ -27,7 +27,14 @@ pub struct App {
     pub url: &'static str,
 }
 
-pub const CATALOG: [App; 20] = [
+/// The one whose login also speaks in the call. It takes no one that registers
+/// by itself: veronica is known to it by a public document.
+pub(crate) const ELEVENLABS: &str = "elevenlabs";
+const ELEVENLABS_CLIENT: &str = "https://lucas-dev3.github.io/veronica/oauth/client.json";
+/// Only what the call needs.
+const ELEVENLABS_SCOPE: &str = "text_to_speech user_read";
+
+pub const CATALOG: [App; 21] = [
     App { id: "atlassian", name: "Atlassian", url: "https://mcp.atlassian.com/v2/mcp" },
     App { id: "notion", name: "Notion", url: "https://mcp.notion.com/mcp" },
     App { id: "linear", name: "Linear", url: "https://mcp.linear.app/mcp" },
@@ -48,6 +55,7 @@ pub const CATALOG: [App; 20] = [
     App { id: "stripe", name: "Stripe", url: "https://mcp.stripe.com" },
     App { id: "zapier", name: "Zapier", url: "https://mcp.zapier.com/api/v1/connect" },
     App { id: "sentry", name: "Sentry", url: "https://mcp.sentry.dev/mcp" },
+    App { id: ELEVENLABS, name: "ElevenLabs", url: "https://api.elevenlabs.io/v1/mcp" },
 ];
 
 pub(crate) const UNREADABLE: &str = "o registro deste app está ilegível; desconecte e conecte de novo";
@@ -128,6 +136,20 @@ fn state(home: &Path, id: &str) -> Result<(&'static str, String), String> {
         Stored::Login(record, _) if !record.error.is_empty() => ("error", record.error),
         Stored::Login(..) => ("connected", String::new()),
     })
+}
+
+/// Whether there is a login of ElevenLabs. One whose last renewal failed still
+/// counts: it is renewed again when used, and a refused one is forgotten.
+pub(crate) fn elevenlabs_logged(home: &Path) -> bool {
+    matches!(load(home, ELEVENLABS), Ok(Stored::Login(..)))
+}
+
+/// The token of that login, renewed when due or when `refused`; none when there
+/// is no login.
+pub(crate) fn elevenlabs_token(home: &Path, refused: Option<&str>) -> Option<Result<String, String>> {
+    let Ok(Stored::Login(record, _)) = load(home, ELEVENLABS) else { return None };
+    let options = Options { loopback: record.url.starts_with("http://127.0.0.1:") || record.url.starts_with("http://localhost:"), ..Options::default() };
+    Some(apps_oauth::access(home, ELEVENLABS, refused, &options))
 }
 
 /// The apps and how each one is, without going to the network.
@@ -262,9 +284,11 @@ pub(crate) fn connect_at(home: &Path, id: &str, base: Option<&str>, cancel: &Ato
     // A server of the user's own on this machine has no certificate.
     let client = match accounts::base(id) {
         "meta" => servers::load(home, id)?.and_then(|s| s.values.get("app_id").cloned()),
+        ELEVENLABS => Some(ELEVENLABS_CLIENT.to_string()),
         _ => None,
     };
-    let options = Options { client: client.as_deref(), loopback: base.is_some() || url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:"), ..Options::default() };
+    let scope = (accounts::base(id) == ELEVENLABS).then_some(ELEVENLABS_SCOPE);
+    let options = Options { scope, client: client.as_deref(), loopback: base.is_some() || url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:"), ..Options::default() };
     let done = apps_oauth::connect(home, id, &url, &options, cancel, show);
     signed_in(home, id, done)?;
     // One added now shows only here; refused, it leaves no login behind and
@@ -286,6 +310,9 @@ fn signed_in(home: &Path, id: &str, done: Result<(), String>) -> Result<(), Stri
 
 /// The tools the server of a connected app offers.
 pub fn server_tools(home: &Path, id: &str) -> Result<Vec<Tool>, String> {
+    if accounts::base(id) == ELEVENLABS {
+        return Ok(Vec::new());
+    }
     with_client(home, id, None, |client| client.list_tools())
 }
 
@@ -402,6 +429,10 @@ pub fn tools(home: &Path, ids: &[String]) -> (Vec<AppTool>, Vec<String>) {
 
 /// The tools of one app; kept for five minutes, a failure is not.
 fn listed(home: &Path, id: &str) -> Result<(String, Vec<Tool>), String> {
+    // Its tools manage the voice agents of ElevenLabs, which was not asked for.
+    if accounts::base(id) == ELEVENLABS {
+        return Ok((revision(home, id), Vec::new()));
+    }
     if cli::is(id) {
         servers::load(home, id)?.ok_or("não está conectado")?;
         return Ok((revision(home, id), cli::tools(id)));
@@ -552,10 +583,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn uma_renovacao_que_falhou_nao_tira_o_login_da_voz() {
+        let home = home("voz-renovacao");
+        assert!(!elevenlabs_logged(&home));
+        save(&home, ELEVENLABS, &Record { error: "o serviço não respondeu ao pedido do token".into(), ..record() }).unwrap();
+        assert!(elevenlabs_logged(&home));
+        assert!(!accounts::takes(ELEVENLABS), "a voz usa uma conta só");
+    }
+
+    #[test]
     fn sem_login_os_apps_aparecem_desconectados() {
         let home = home("catalogo");
         let one = |id: &str, name: &str| (id.to_string(), name.to_string(), "disconnected".to_string(), String::new());
-        assert_eq!(states(&home), [one("atlassian", "Atlassian"), one("notion", "Notion"), one("linear", "Linear"), one("clickup", "ClickUp"), one("monday", "monday.com"), one("trello", "Trello"), one("todoist", "Todoist"), one("fireflies", "Fireflies"), one("granola", "Granola"), one("coda", "Coda"), one("dropbox", "Dropbox"), one("canva", "Canva"), one("miro", "Miro"), one("vercel", "Vercel"), one("netlify", "Netlify"), one("supabase", "Supabase"), one("neon", "Neon"), one("stripe", "Stripe"), one("zapier", "Zapier"), one("sentry", "Sentry"), one("gh", "GitHub CLI"), one("glab", "GitLab CLI"), one("github", "GitHub"), one("gitlab", "GitLab"), one("meta", "Meta Ads"), one("grafana", "Grafana"), one("datadog", "Datadog"), one("kafka", "Kafka")]);
+        assert_eq!(states(&home), [one("atlassian", "Atlassian"), one("notion", "Notion"), one("linear", "Linear"), one("clickup", "ClickUp"), one("monday", "monday.com"), one("trello", "Trello"), one("todoist", "Todoist"), one("fireflies", "Fireflies"), one("granola", "Granola"), one("coda", "Coda"), one("dropbox", "Dropbox"), one("canva", "Canva"), one("miro", "Miro"), one("vercel", "Vercel"), one("netlify", "Netlify"), one("supabase", "Supabase"), one("neon", "Neon"), one("stripe", "Stripe"), one("zapier", "Zapier"), one("sentry", "Sentry"), one("elevenlabs", "ElevenLabs"), one("gh", "GitHub CLI"), one("glab", "GitLab CLI"), one("github", "GitHub"), one("gitlab", "GitLab"), one("meta", "Meta Ads"), one("grafana", "Grafana"), one("datadog", "Datadog"), one("kafka", "Kafka")]);
     }
 
     #[test]
