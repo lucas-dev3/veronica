@@ -1,4 +1,5 @@
 //! The finish check, seen from what claude was started with.
+#![cfg(unix)]
 mod common;
 
 use std::fs;
