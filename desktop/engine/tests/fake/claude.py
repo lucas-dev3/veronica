@@ -372,11 +372,21 @@ while True:
                         continue
                     if "pedido" in asked:
                         use("shell", {"command": "echo oi"})
-                    time.sleep(3)
+                    if "ferramenta" in asked:
+                        time.sleep(1.5)
+                        use("shell", {"command": "sleep 1"})
+                    else:
+                        time.sleep(3)
                     answer(me + " soltou.")
                 else:
-                    time.sleep(1)
+                    time.sleep(0.5 if "ferramenta" in asked else 1)
                     answer(me + " respondeu.")
+                    if "devagar" in asked:
+                        time.sleep(5)
+                    if "ferramenta" in asked and me == "bia":
+                        # Still at it while who holds the floor uses a tool.
+                        use("shell", {"command": "sleep 4"})
+                        answer(me + " voltou.")
             else:
                 answer(me + " fez: " + asked)
         done(usage={"input_tokens": 1})

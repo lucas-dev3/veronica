@@ -80,6 +80,12 @@ impl Call {
     }
 
     /// Spoken over: nothing of what was being answered is said any more.
+    fn cede(&mut self, who: &str) {
+        for (who, sentence) in self.floor.cede(who) {
+            self.speaker.say(&who, sentence);
+        }
+    }
+
     fn hush(&mut self) -> u64 {
         self.answers.clear();
         self.asked.clear();
@@ -490,16 +496,19 @@ impl Server {
                 }
             }
             // A text ends where a tool is called or its message is complete.
-            // While it runs, or waits for a permission or for the limit of its
-            // account, the others are heard.
+            // While it runs, only the answers already complete are heard.
             Report::Tool(Some(_)) => {
                 on.flush(&who);
-                on.free(&who);
+                for (who, sentence) in on.floor.tool(&who) {
+                    on.speaker.say(&who, sentence);
+                }
             }
+            Report::Tool(None) => on.floor.resume(&who),
             Report::Message(m) if m.role == "assistant" => on.flush(&who),
-            // It waits for the limit of its account, as a tool of its turn.
+            // Waiting for the limit of its account, the others are heard.
             Report::Note(_, text) if on.group && text.contains("limite de uso") && on.answers.get(&who).is_some_and(|a| a.answering) => {
                 tell = Some(json!({"who": who, "notice": format!("{who}: {text}")}));
+                on.cede(&who);
             }
             Report::End(..) => {
                 on.flush(&who);
@@ -533,6 +542,8 @@ impl Server {
         let waits = |key: &str| self.chats.get(key).is_some_and(|c| c.permit.is_some() || !on.group && c.question.is_some());
         let mut asking: Vec<String> = self.chats.keys().filter(|k| waits(k)).filter_map(|k| on.member(k)).collect();
         asking.sort();
+        // While one waits for the user, the others are heard.
+        asking.iter().for_each(|who| on.cede(who));
         let waiting = asking.into_iter().next();
         if waiting != on.waiting {
             // Whether an answer of the call is to come: dismissed, or asked by

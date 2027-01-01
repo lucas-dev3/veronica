@@ -520,7 +520,7 @@ fn grupo_01_o_turno_cortado_antes_de_comecar_nao_e_falado() {
 fn grupo_01_quem_espera_o_limite_voltar_da_o_motivo_e_passa_a_vez() {
     let (root, mut app, _) = grouped("ligacao-grupo-limite", "esp/ana");
     app.ok("call.start", json!({"room": "time"}));
-    app.ok("call.say", json!({"room": "time", "text": "segure com limite, ana e bia"}));
+    app.ok("call.say", json!({"room": "time", "text": "segure com limite, ana e bia devagar"}));
     let working = |all: &[serde_json::Value], who: &str| all.iter().any(|m| m["who"] == who && m["working"] == false);
     // Ana spoke and waits, alive; bia is heard meanwhile.
     let all = told_until(&mut app, |all| of(all, "esp/bia").contains("bia respondeu."));
@@ -549,10 +549,40 @@ fn grupo_01_quem_espera_permissao_nao_deixa_os_outros_mudos() {
     app.ok("channel.open", json!({"name": "time"}));
     app.ok("call.start", json!({"room": "time"}));
     // Dora speaks, then asks to run a command, and nobody answers it.
-    app.ok("call.say", json!({"room": "time", "text": "segure com pedido, dora e bia"}));
+    app.ok("call.say", json!({"room": "time", "text": "segure com pedido, dora e bia devagar"}));
     let all = told_until(&mut app, |all| of(all, "esp/bia").contains("bia respondeu."));
     assert_eq!(of(&all, "esp/dora"), "dora segura.");
     assert!(all.iter().any(|m| m["waiting"] == true && m["who"] == "esp/dora"), "{all:?}");
+    // Bia is heard while it still writes, not only once whole.
+    assert!(!all.iter().any(|m| m["who"] == "esp/bia" && m["working"] == false), "{all:?}");
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// What the members said of a "segure", in the order heard, until there are `many`.
+fn in_order(app: &mut App, many: usize) -> Vec<String> {
+    let said = |all: &[serde_json::Value]| heard_of(all).into_iter().map(|(_, text)| text).collect::<Vec<_>>();
+    said(&told_until(app, |all| said(all).len() >= many))
+}
+
+#[test]
+fn grupo_04_ferramentas_nao_intercalam_as_respostas() {
+    let (root, mut app, _) = grouped("ligacao-grupo-ordem", "esp/ana");
+    app.ok("call.start", json!({"room": "time"}));
+    heard(&mut app, "audio");
+    app.ok("call.say", json!({"room": "time", "text": "segure com ferramenta, ana e bia"}));
+    assert_eq!(in_order(&mut app, 4), ["ana segura.", "ana soltou.", "bia respondeu.", "bia voltou."]);
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn grupo_04_a_resposta_completa_passa_durante_a_ferramenta() {
+    let (root, mut app, _) = grouped("ligacao-grupo-passa", "esp/ana");
+    app.ok("call.start", json!({"room": "time"}));
+    heard(&mut app, "audio");
+    app.ok("call.say", json!({"room": "time", "text": "segure com ferramenta, ana e caio"}));
+    assert_eq!(in_order(&mut app, 3), ["ana segura.", "caio respondeu.", "ana soltou."]);
     drop(app);
     let _ = std::fs::remove_dir_all(root);
 }
