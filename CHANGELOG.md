@@ -3,6 +3,13 @@
 O texto de cada versão é o que o app mostra a quem vai atualizar. Escreva a
 seção `## X.Y.Z` antes de criar a tag: sem ela a versão não é publicada.
 
+## 0.6.1
+
+### Mudou
+
+- A ligação aparece dentro da área do chat, e não mais por cima do app inteiro: a barra lateral, as abas e a barra de baixo continuam à vista e funcionando.
+- Em Configurações, quadros, workflows e nas outras telas fora do chat, a ligação aparece como a barra pequena, com Mudo e Desligar. Quando a ligação termina, a barra mostra um botão Fechar.
+
 ## 0.6.0
 
 ### Novidades
