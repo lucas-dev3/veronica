@@ -39,6 +39,12 @@ export function before(entries: (Entry | null)[], at: number): Quote[] {
     .map((e) => ({ kind: e.kind, text: e.text! }));
 }
 
+/** What follows "/thread" at the start of a message; null when it is not the command. */
+export function threadCommand(text: string): string | null {
+  const m = /^\/thread(?:\s+|$)/.exec(text);
+  return m ? text.slice(m[0].length).trim() : null;
+}
+
 export const replies = (n: number) => `${n} ${n === 1 ? "resposta" : "respostas"}`;
 
 /** The conversation as the marks leave it, for what is quoted: the removed are out, the edited say the new text. */

@@ -181,17 +181,21 @@ pub fn ends_with(home: &Path, id: &str, text: &str) -> Result<bool, String> {
 /// The quote that goes ahead of a message until the agent has answered once;
 /// after that its session holds it. JSON with every "<" escaped: nothing in
 /// it closes the block.
-fn opening(thread: &Thread, said: &[Message]) -> String {
+fn opening(thread: &Thread, said: &[Message], text: &str) -> String {
     if said.iter().any(|m| m.kind == "agent") {
         return String::new();
     }
     let quote = |q: &Quote| json!({"quem": if q.kind == "user" { "usuário" } else { "você" }, "texto": clip(&q.text)});
-    let mut quoted = json!({"mensagemDaThread": quote(&thread.root)});
+    // A thread sent by command: its first message is the root itself.
+    let asked = said.is_empty() && thread.root.kind == "user" && thread.root.text == text;
     let mut before: Vec<Value> = thread.context.iter().map(quote).collect();
     // What was answered before this app kept the thread.
     before.extend(said.iter().filter(|m| m.kind == "earlier").map(|m| json!({"quem": "você", "texto": clip(&m.text)})));
+    let mut quoted = if asked { json!({}) } else { json!({"mensagemDaThread": quote(&thread.root)}) };
     if !before.is_empty() {
         quoted["antes"] = before.into();
+    } else if asked {
+        return String::new();
     }
     format!("<citacao>\n{}\n</citacao>\n\n", quoted.to_string().replace('<', "\\u003c"))
 }
@@ -200,7 +204,7 @@ fn opening(thread: &Thread, said: &[Message]) -> String {
 pub fn post(home: &Path, id: &str, text: &str) -> Result<String, String> {
     let db = db::open(home)?;
     let thread = load(&db, id)?.ok_or("a thread não existe mais")?;
-    let input = opening(&thread, &messages(&db, id)?) + text;
+    let input = opening(&thread, &messages(&db, id)?, text) + text;
     put(&db, id, &Message { kind: "user".into(), text: text.into(), at: now() })?;
     Ok(input)
 }

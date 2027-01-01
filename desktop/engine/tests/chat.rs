@@ -4992,3 +4992,46 @@ mod restricoes {
         assert_eq!(attach(&mut app, "sem escrever"), ["attach_file"]);
     }
 }
+
+#[test]
+fn a_mensagem_em_thread_fica_no_chat_e_e_respondida_so_na_thread() {
+    let mut app = App::start("comando-thread");
+    let r = app.call("thread.send", json!({"path": "esp/ana", "text": "por que quebrou?", "context": []}));
+    let id = r["result"]["id"].as_str().expect("no id").to_string();
+    while app.thread["messages"].as_array().is_none_or(|m| m.len() < 2) {
+        app.hear();
+    }
+    assert_eq!(app.thread["id"], id.as_str());
+    assert_eq!(app.thread["root"]["text"], "por que quebrou?");
+    assert_eq!(app.thread["messages"][0]["text"], "por que quebrou?");
+    assert_eq!(app.lines(), ["user: por que quebrou?"]);
+    // Only the thread ran, and it was given the text once.
+    let calls = app.calls();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    // With nothing before it, there is no quote: the fake answers the text.
+    assert_eq!(app.thread["messages"][1]["text"], "Olá, por que quebrou?");
+    // Reopened, the message is still in the chat.
+    let root = app.root.clone();
+    drop(app);
+    let mut again = App::open(root);
+    assert_eq!(again.talk_of("esp/ana"), ["user: por que quebrou?"]);
+}
+
+#[test]
+fn a_thread_por_comando_nao_interrompe_o_turno_em_andamento() {
+    let mut app = App::start("comando-thread-ocupado");
+    app.send("pergunta");
+    app.until("esperando você");
+    let question = app.question.clone();
+    app.ok("thread.send", json!({"path": "esp/ana", "text": "outro assunto", "context": []}));
+    assert_eq!(app.question, question);
+    assert!(app.lines().contains(&"user: outro assunto".to_string()), "{:?}", app.lines());
+}
+
+#[test]
+fn a_thread_por_comando_sem_texto_e_recusada() {
+    let mut app = App::start("comando-thread-vazio");
+    let r = app.call("thread.send", json!({"path": "esp/ana", "text": "  ", "context": []}));
+    assert!(r.get("error").is_some(), "{r}");
+    assert!(app.lines().is_empty(), "{:?}", app.lines());
+}

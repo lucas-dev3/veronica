@@ -251,6 +251,16 @@ impl Live {
         let _ = self.say.send(Input::Say(text));
     }
 
+    /// Puts a message of the user in the conversation with no turn of the
+    /// agent: its answer is elsewhere. Says when it was kept.
+    pub fn keep(&mut self, home: &Path, path: &str, text: &str) -> Result<String, String> {
+        let kept = Message { careful: self.careful.load(Ordering::SeqCst), ..message("user", text) };
+        session::append(home, path, &kept)?;
+        let at = kept.at.clone();
+        self.shown.push(kept);
+        Ok(at)
+    }
+
     /// A turn a colleague gives.
     pub fn deliver(&mut self, text: String) {
         (self.state, self.since) = ("trabalhando", now());

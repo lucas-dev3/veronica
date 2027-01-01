@@ -28,6 +28,7 @@ async function type(text: string, caret = text.length) {
   mountAgain();
   await settle();
 }
+let commands: typeof skills | undefined;
 function mountAgain() {
   if (shown) return;
   shown = mount(SlashMenu, {
@@ -35,6 +36,7 @@ function mountAgain() {
     props: {
       client,
       box,
+      commands,
       get draft() {
         return typed.draft;
       },
@@ -58,6 +60,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (shown) await unmount(shown);
   shown = undefined;
+  commands = undefined;
   document.body.innerHTML = "";
   learn([]);
 });
@@ -128,5 +131,15 @@ describe("o chip é um bloco", () => {
     await type("use /resumo", 11);
     box.readOnly = true;
     expect(press("Backspace")).toBe(false);
+  });
+});
+
+describe("os comandos da caixa", () => {
+  it("entram no começo da mensagem, no lugar da skill de mesmo nome", async () => {
+    commands = [{ name: "resumo", description: "comando", problem: "" }];
+    await type("/");
+    expect(options()).toEqual(["/resumo", "/caveman"]);
+    await type("use /");
+    expect(options()).toEqual(["/caveman", "/resumo"]);
   });
 });

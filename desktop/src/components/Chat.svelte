@@ -12,7 +12,7 @@
   import { setContext } from "svelte";
   import type { Viewed } from "../lib/tabs";
   import { payload } from "../lib/files";
-  import { anchor, before, marked, quote, replies } from "../lib/threads";
+  import { anchor, before, marked, quote, replies, threadCommand } from "../lib/threads";
   import { blocks, busy, displayName, elapsed, lastName, openElsewhere, thoughtLine, toolRunning, type Visit } from "../lib/view";
   import { stamp } from "../lib/draft";
   import Archive from "./Archive.svelte";
@@ -221,6 +221,8 @@
     const sent = files;
     const going = held;
     if ((!text && !sent.length && !going.length) || taking[to] || elsewhere || sending || locked) return;
+    const asked = threadCommand(text);
+    if (asked !== null) return sendInThread(asked);
     sending = true;
     follow = true;
     refused = "";
@@ -234,6 +236,31 @@
       }
     } catch (e) {
       refused = `não deu para ler o anexo: ${(e as Error).message}`;
+    }
+    sending = false;
+  }
+
+  const commands = [{ name: "thread", description: "Enviar a mensagem em uma thread", problem: "" }];
+
+  /** "/thread …": the message stays in the chat and is answered beside it. */
+  async function sendInThread(asked: string) {
+    const to = chat.path;
+    const going = held;
+    refused = "";
+    if (files.length) return void (refused = "a thread ainda não recebe anexos");
+    if (!asked) return void (refused = "escreva a mensagem depois de /thread");
+    sending = true;
+    follow = true;
+    const text = compose(asked, going).trim();
+    const context = before(marked(messages, stamped), messages.length);
+    try {
+      const { id } = await client.call<{ id: string }>("thread.send", { path: to, text, context });
+      draft = "";
+      refs[to] = (refs[to] ?? []).filter((ref) => !going.includes(ref));
+      if (task) closeTask();
+      side = { id, root: { kind: "user", text }, context: [] };
+    } catch (e) {
+      refused = (e as Error).message;
     }
     sending = false;
   }
@@ -439,7 +466,7 @@
 {#if tasks.length}<Tasks {tasks} open={openTask} {call} />{/if}
 {#if jobs.length}<Jobs {jobs} {call} />{/if}
 <form class={["composer", "docked", fresh && "roomy"]} onsubmit={(e) => (e.preventDefault(), send())}>
-  <SlashMenu bind:this={menu} bind:draft {box} {client} />
+  <SlashMenu bind:this={menu} bind:draft {box} {client} {commands} />
   <MentionMenu {box} text={draft} agents={names} write={(text) => (draft = text)} above label="Agentes e arquivos" />
   <div class="box">
   <Attach bind:this={attach} path={chat.path} disabled={elsewhere || sending} view={showFile} />

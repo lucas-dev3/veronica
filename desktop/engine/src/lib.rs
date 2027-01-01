@@ -2073,6 +2073,25 @@ impl Server {
                 self.sent.thread.clear();
                 Ok(Some(json!({ "id": id })))
             }
+            // A message that opens its own thread: it stays in the chat, and
+            // only the thread answers it.
+            "thread.send" => {
+                let (path, text) = (params["path"].as_str().unwrap_or_default(), params["text"].as_str().unwrap_or_default().trim());
+                self.known(path)?;
+                if text.is_empty() {
+                    return Err("a mensagem está vazia".into());
+                }
+                let home = self.home.clone();
+                let chat = self.chat(path);
+                let careful = chat.careful.load(Ordering::SeqCst);
+                let at = chat.keep(&home, path, text)?;
+                let root = json!({"kind": "user", "text": text, "at": at});
+                let id = threads::create(&self.home, path, &root, &params["context"], careful)?;
+                self.post_in_thread(&id, text)?;
+                self.thread = Some(id.clone());
+                self.sent.thread.clear();
+                Ok(Some(json!({ "id": id })))
+            }
             "thread.post" => {
                 let text = params["text"].as_str().unwrap_or_default();
                 if text.trim().is_empty() {

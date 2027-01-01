@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Entry, ThreadSummary } from "./protocol";
-import { anchor, before, marked, replies } from "./threads";
+import { anchor, before, marked, replies, threadCommand } from "./threads";
 
 const thread = (id: string, kind: "user" | "text", text: string, at?: string): ThreadSummary => ({ id, agent: "a", root: { kind, text, at }, replies: 1 });
 
@@ -40,4 +40,14 @@ it("quotes what the marks left", () => {
 
 it("counts replies", () => {
   expect([replies(1), replies(2)]).toEqual(["1 resposta", "2 respostas"]);
+});
+
+describe("threadCommand", () => {
+  it("reads /thread only at the start of the message", () => {
+    expect(threadCommand("/thread por que quebrou?")).toBe("por que quebrou?");
+    expect(threadCommand("/thread\nduas\nlinhas")).toBe("duas\nlinhas");
+    expect(threadCommand("/thread   ")).toBe("");
+    expect(threadCommand("use /thread aqui")).toBeNull();
+    expect(threadCommand("/threads x")).toBeNull();
+  });
 });

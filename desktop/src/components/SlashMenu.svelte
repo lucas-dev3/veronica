@@ -6,7 +6,18 @@
   import { learn, skillNames } from "../lib/skillNames.svelte";
   import { chipsIn, complete, matches, menuAction, move, slashAt, snap, takes, type Chip, type Skill } from "../lib/skills";
 
-  let { client, box, draft = $bindable() }: { client: Client; box: HTMLTextAreaElement | undefined; draft: string } = $props();
+  let {
+    client,
+    box,
+    draft = $bindable(),
+    commands = [],
+  }: {
+    client: Client;
+    box: HTMLTextAreaElement | undefined;
+    draft: string;
+    /** What the box itself does, offered at the start of the message. */
+    commands?: Skill[];
+  } = $props();
 
   const id = $props.id();
   let skills = $state.raw<Skill[]>([]);
@@ -17,7 +28,9 @@
 
   const slash = $derived(slashAt(draft, caret));
   const typing = $derived(!!slash);
-  const found = $derived(focused && slash && !dismissed ? matches(skills, slash.query) : []);
+  // A command wins over a skill of the same name.
+  const offered = $derived(slash?.start === 0 ? [...commands, ...skills.filter((s) => !commands.some((c) => c.name === s.name))] : skills);
+  const found = $derived(focused && slash && !dismissed ? matches(offered, slash.query) : []);
   // Back to the first when what is typed changes.
   const query = $derived(slash?.query);
   let index = $derived.by(() => {

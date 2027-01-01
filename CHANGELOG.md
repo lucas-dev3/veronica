@@ -3,6 +3,12 @@
 O texto de cada versão é o que o app mostra a quem vai atualizar. Escreva a
 seção `## X.Y.Z` antes de criar a tag: sem ela a versão não é publicada.
 
+## 0.7.0
+
+### Novidades
+
+- Comece a mensagem com `/thread` e ela abre a própria thread: a pergunta fica na conversa e a resposta vem ao lado, sem interromper o que o agente está fazendo.
+
 ## 0.6.1
 
 ### Mudou
