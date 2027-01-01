@@ -382,6 +382,37 @@ fn quoted(text: &str) -> String {
     guard(text).strip_prefix(QUOTE).unwrap_or_default().to_string()
 }
 
+/// The words of a speech as names are matched: no case, no accent.
+fn words(text: &str) -> Vec<String> {
+    let lower = text.to_lowercase();
+    let plain = lower.chars().map(|c| match c {
+        'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        'ñ' => 'n',
+        // An accent that came apart from its letter.
+        '\u{300}'..='\u{36f}' => '\0',
+        c => c,
+    });
+    let plain: String = plain.filter(|c| *c != '\0').collect();
+    plain.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
+}
+
+/// The members a speech names, by their last name, whole words only. A name
+/// that two of them have names neither.
+pub fn named(members: &[String], speech: &str) -> Vec<String> {
+    let said = words(speech);
+    let name = |member: &String| words(member.rsplit('/').next().unwrap_or_default());
+    let only = |member: &&String| {
+        let mine = name(member);
+        !mine.is_empty() && said.windows(mine.len()).any(|w| w == mine) && members.iter().filter(|m| name(m) == mine).count() == 1
+    };
+    members.iter().filter(only).cloned().collect()
+}
+
 /// A message as a member reads it.
 fn line(m: &Message) -> String {
     let who = match m.kind.as_str() {
@@ -1059,6 +1090,12 @@ impl Rooms {
     /// channel.post: a message of the user. Who answers: the members it opens
     /// with, else the only one that can work, else whom the lead picks.
     pub fn post(&mut self, home: &Path, name: &str, text: &str) -> Result<Vec<Action>, String> {
+        self.post_to(home, name, text, Vec::new()).map(|(_, actions)| actions)
+    }
+
+    /// The same, answered by those of `to` that can work, when there is any.
+    /// Gives the id of the message too.
+    pub fn post_to(&mut self, home: &Path, name: &str, text: &str, mut to: Vec<String>) -> Result<(String, Vec<Action>), String> {
         let text = text.trim();
         if text.is_empty() {
             return Err("a mensagem está vazia".into());
@@ -1070,7 +1107,11 @@ impl Rooms {
         let all = known(home);
         let id = room.post(home, Message { kind: "user".into(), text: text.into(), ..Default::default() });
         let mut actions = Vec::new();
-        let (to, workers) = (room.addressed(&all, text), room.workers(&all));
+        let workers = room.workers(&all);
+        to.retain(|m| workers.contains(m));
+        if to.is_empty() {
+            to = room.addressed(&all, text);
+        }
         if !to.is_empty() {
             room.start_roots(&id, text, to);
         } else if workers.is_empty() {
@@ -1099,10 +1140,10 @@ impl Rooms {
                 }
             }
             input += &format!("Mensagem do usuário a encaminhar:\n{text}");
-            actions.push(Action::Route { room: name.into(), lead: room.def.lead.clone(), input, message: id, epoch: room.epoch });
+            actions.push(Action::Route { room: name.into(), lead: room.def.lead.clone(), input, message: id.clone(), epoch: room.epoch });
         }
         room.pump(home, &mut actions);
-        Ok(actions)
+        Ok((id, actions))
     }
 
     /// The lead answered. An answer that names nobody valid, or none at all,
@@ -1218,6 +1259,42 @@ impl Rooms {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grupo_01_o_nome_falado_vale_sem_acento_e_so_por_palavra_inteira() {
+        let members: Vec<String> = ["esp/toquio", "esp/rio", "esp/ana-maria", "a/leo", "b/leo"].map(String::from).to_vec();
+        let of = |speech: &str| named(&members, speech);
+        assert_eq!(of("Tóquio, o que você acha?"), ["esp/toquio"]);
+        assert_eq!(of("e o RIO e o toquio"), ["esp/toquio", "esp/rio"]);
+        assert_eq!(of("Ana Maria, confere isso"), ["esp/ana-maria"]);
+        // Part of a word is not the name, nor part of a name.
+        assert_eq!(of("o rioacima e a toquiota"), Vec::<String>::new());
+        assert_eq!(of("a Ana confere"), Vec::<String>::new());
+        // Two with the same name: the lead chooses.
+        assert_eq!(of("Leo, é com você"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn grupo_01_a_mensagem_com_destinatarios_vai_so_a_eles() {
+        let home = std::env::temp_dir().join(format!("veronica-destinatarios-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        for name in ["ana", "bia"] {
+            crate::edit::create(&home, &json!({"agent": {"name": name, "instructions": "i"}})).unwrap();
+        }
+        let mut rooms = Rooms::default();
+        rooms.create(&home, &json!({"name": "sala", "members": ["ana", "bia"], "lead": "ana"})).unwrap();
+        let runs = |actions: &[Action]| actions.iter().map(|a| match a {
+            Action::Run(turn) => turn.key.clone(),
+            Action::Route { .. } => "o líder escolhe".into(),
+            Action::Cancel(key) => format!("para {key}"),
+        }).collect::<Vec<_>>();
+        let (id, actions) = rooms.post_to(&home, "sala", "o que você acha?", vec!["bia".into()]).unwrap();
+        assert_eq!((id.as_str(), runs(&actions)), ("1", vec!["#sala/bia".to_string()]));
+        // Nobody of the group among them: as a message with no recipients.
+        let (_, actions) = rooms.post_to(&home, "sala", "e agora?", vec!["caio".into()]).unwrap();
+        assert_eq!(runs(&actions), ["o líder escolhe"]);
+        let _ = fs::remove_dir_all(home);
+    }
 
     #[test]
     fn nenhuma_linha_de_um_membro_passa_por_aviso_da_veronica() {
