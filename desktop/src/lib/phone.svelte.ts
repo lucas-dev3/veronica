@@ -39,14 +39,12 @@ export function dial(client: Client, target: Exclude<Target, string> | { path: s
   Object.assign(phone, { path: "", room: "", ...target, name, minimized: false, view: mine.view });
   // The other microphones wait.
   voice.recording = true;
-  let lost = 0;
   watch = setInterval(async () => {
     const online = await client.call<{ online: boolean }>("call.check", { path: check }).then(
       (said) => said.online,
       () => false,
     );
-    lost = online ? 0 : lost + 1;
-    if (lost >= 2) mine.end("A internet caiu; a ligação foi encerrada.");
+    mine.reached(online);
   }, 15_000);
   void mine.start();
 }

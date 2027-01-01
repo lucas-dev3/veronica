@@ -175,6 +175,18 @@ describe("ligação", () => {
     expect(s.calling.view).toMatchObject({ phase: "listening", error: "o crédito da ElevenLabs acabou. A resposta segue em texto." });
   });
 
+  it("sem internet em duas conferências seguidas, encerra com o aviso", async () => {
+    const s = await answered();
+    s.calling.reached(false);
+    // One that fails alone, and one that answers, start the count again.
+    s.calling.reached(true);
+    s.calling.reached(false);
+    expect(s.calling.view.phase).toBe("listening");
+    s.calling.reached(false);
+    expect(s.calling.view).toMatchObject({ phase: "ended", error: "A internet caiu; a ligação foi encerrada." });
+    expect(s.methods()).toContain("call.end");
+  });
+
   it("só frases de despedida desligam", () => {
     expect(["tchau", "Pode desligar.", "encerra a ligação"].every(goodbye)).toBe(true);
     expect(["desliga o servidor", "até mais tarde eu vejo"].some(goodbye)).toBe(false);

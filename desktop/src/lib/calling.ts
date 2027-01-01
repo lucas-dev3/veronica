@@ -98,6 +98,8 @@ export class Calling {
   private onScreen = false;
   /** There is no call of this one on the engine to end. */
   private notOurs = false;
+  /** Looks in a row that found no internet. */
+  private lost = 0;
   /** One transcription at a time, as the engine takes it. */
   private line: Promise<unknown> = Promise.resolve();
 
@@ -334,6 +336,12 @@ export class Calling {
       this.answering = false;
       this.set({ phase: this.onScreen ? "waiting" : "listening", error: (e as Error).message });
     }
+  }
+
+  /** What a look at the internet found: two in a row without it end the call. */
+  reached(online: boolean) {
+    this.lost = online ? 0 : this.lost + 1;
+    if (this.lost >= 2) this.end("A internet caiu; a ligação foi encerrada.");
   }
 
   mute(muted: boolean) {
