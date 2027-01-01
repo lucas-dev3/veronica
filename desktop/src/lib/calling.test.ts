@@ -87,6 +87,8 @@ describe("ligação", () => {
     s.blocks(0.5, 0.2);
     expect(s.methods()).toContain("call.hush");
     expect(s.calling.view.phase).toBe("listening");
+    // Already on the way, before the engine answers the cut.
+    s.calling.hear({ path: "esp/ana", audio: "no caminho", turn: 0 });
     await settle();
     s.calling.hear({ path: "esp/ana", audio: "velho", turn: 0 });
     expect(s.played).toEqual(["alo", "um"]);
@@ -107,6 +109,17 @@ describe("ligação", () => {
     await settle();
     expect(s.methods()).not.toContain("call.say");
     expect(s.calling.view.phase).toBe("waiting");
+  });
+
+  it("o que se dizia quando a tela passou a esperar é descartado", async () => {
+    const s = await answered();
+    s.blocks(1, 0.2);
+    s.calling.hear({ path: "esp/ana", waiting: true });
+    s.calling.hear({ path: "esp/ana", waiting: false, working: false });
+    s.blocks(2, 0);
+    await settle();
+    expect(s.methods()).not.toContain("call.hear");
+    expect(s.methods()).not.toContain("call.say");
   });
 
   it("respondida ou dispensada a pergunta, a ligação segue", async () => {
