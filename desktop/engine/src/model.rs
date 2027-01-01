@@ -100,6 +100,7 @@ pub fn set(home: &Path, params: &Value) -> Result<(), String> {
     if !effort.is_empty() && !EFFORTS.contains(&effort) {
         return Err("esforço desconhecido".into());
     }
+    let _held = agents::writing();
     let db = db::open(home)?;
     // The fixed agent keeps only the account and the model.
     let mut saved = if path == BUILTIN { Saved::new() } else { agents::saved(&db, path)? };

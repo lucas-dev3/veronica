@@ -169,25 +169,24 @@ impl Casting {
         used.push(veronica.clone());
         let Some(id) = call::pick(&gender, &voices, &used) else { return Default::default() };
         // Not kept, it is only picked again.
-        let _ = self.keep(who, &id);
-        (id, None)
+        (self.keep(who, &gender, &id).unwrap_or(id), None)
     }
 
-    fn keep(&mut self, who: &str, id: &str) -> Result<(), String> {
+    /// Keeps the voice picked, unless the user chose one meanwhile, and gives
+    /// the one to use.
+    fn keep(&mut self, who: &str, gender: &str, id: &str) -> Result<String, String> {
         let local = self.config.local();
-        if who == BUILTIN {
-            let mut config = call::config(&self.home);
-            if local {
-                (config.veronica_local, self.config.veronica_local) = (id.into(), id.into());
-            } else {
-                (config.veronica_voice, self.config.veronica_voice) = (id.into(), id.into());
-            }
-            return call::save(&self.home, &config);
+        if who != BUILTIN {
+            return agents::keep_voice(&self.home, who, if local { "voz_local" } else { "voz" }, gender, id);
         }
-        let db = crate::db::open(&self.home)?;
-        let mut saved = agents::saved(&db, who)?;
-        saved.insert(if local { "voz_local" } else { "voz" }.into(), id.into());
-        agents::save(&db, who, &saved)
+        let config = call::change(&self.home, |config| {
+            let voice = if local { &mut config.veronica_local } else { &mut config.veronica_voice };
+            if voice.is_empty() {
+                *voice = id.into();
+            }
+        })?;
+        (self.config.veronica_local, self.config.veronica_voice) = (config.veronica_local, config.veronica_voice);
+        Ok(if local { self.config.veronica_local.clone() } else { self.config.veronica_voice.clone() })
     }
 }
 
@@ -215,18 +214,17 @@ impl Server {
                 })))
             }
             "call.choose" => {
-                let mut config = call::config(&self.home);
-                let value = text("value").to_string();
-                match text("field") {
-                    "speaker" => config.speaker = value,
-                    "ears" => config.ears = value,
-                    "voice" => config.voice = value,
-                    "localVoice" => config.local_voice = value,
-                    "veronicaVoice" => config.veronica_voice = value,
-                    "veronicaLocalVoice" => config.veronica_local = value,
+                let field: fn(&mut call::Config) -> &mut String = match text("field") {
+                    "speaker" => |c| &mut c.speaker,
+                    "ears" => |c| &mut c.ears,
+                    "voice" => |c| &mut c.voice,
+                    "localVoice" => |c| &mut c.local_voice,
+                    "veronicaVoice" => |c| &mut c.veronica_voice,
+                    "veronicaLocalVoice" => |c| &mut c.veronica_local,
                     other => return Err(format!("não há o que escolher em {other}")),
-                }
-                call::save(&self.home, &config).map(|()| None)
+                };
+                let value = text("value").to_string();
+                call::change(&self.home, |config| *field(config) = value).map(|_| None)
             }
             // What hears here is loaded while it rings.
             "call.prepare" => {
@@ -384,16 +382,18 @@ impl Server {
                         (false, true) => call::accepts(&voice.openai, &key).map(|()| Vec::new()),
                         (false, false) => call::voices(&voice.eleven, call::Auth::Key(&key)),
                     };
+                    // Read again: the check took a while.
                     checked.and_then(|voices| {
-                        if openai {
-                            config.openai_key = key;
-                        } else {
-                            config.key = key;
-                            if config.voice.is_empty() {
-                                config.voice = voices.first().and_then(|v| v["id"].as_str()).unwrap_or_default().into();
+                        call::change(&home, |config| {
+                            if openai {
+                                config.openai_key = key;
+                            } else {
+                                config.key = key;
+                                if config.voice.is_empty() {
+                                    config.voice = voices.first().and_then(|v| v["id"].as_str()).unwrap_or_default().into();
+                                }
                             }
-                        }
-                        call::save(&home, &config)?;
+                        })?;
                         Ok(Some(json!({ "voices": voices })))
                     })
                 }
@@ -592,6 +592,32 @@ mod tests {
         assert_eq!(call::config(&home).veronica_local, "pf_dora");
         assert_eq!(casting.own("caio"), (String::new(), Some("a voz escolhida não existe mais no Kokoro: a ligação usa a voz de Configurações, Voz".into())));
         assert_eq!(casting.own("dora"), (String::new(), None));
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn voz_01_a_voz_escolhida_pela_ligacao_nao_passa_por_cima_da_que_o_usuario_escolheu() {
+        let home = std::env::temp_dir().join(format!("veronica-casting-junto-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for name in ["ana", "bia"] {
+            crate::edit::create(&home, &json!({"agent": {"name": name, "instructions": "i", "vozGenero": "m"}})).unwrap();
+        }
+        let config = call::Config { speaker: "kokoro".into(), ..Default::default() };
+        call::save(&home, &config).unwrap();
+        let mut casting = Casting::new(home.clone(), &Voice::default(), config);
+        // Chosen by the user after the call read what there was.
+        crate::edit::update(&home, &json!({"path": "ana", "agent": {"vozLocal": "pm_santa"}})).unwrap();
+        crate::edit::update(&home, &json!({"path": "bia", "agent": {"vozGenero": "f"}})).unwrap();
+        call::save(&home, &call::Config { veronica_local: "pm_alex".into(), ears: "openai".into(), speaker: "kokoro".into(), ..Default::default() }).unwrap();
+        casting.keep("ana", "m", "pm_alex").unwrap();
+        casting.keep("bia", "m", "pm_alex").unwrap();
+        casting.keep(BUILTIN, "f", "pf_dora").unwrap();
+        let kept = |name: &str| crate::model::get(&home, name).unwrap()["vozLocal"].clone();
+        assert_eq!(kept("ana"), "pm_santa");
+        // Its gender changed: the voice picked for the other is not kept.
+        assert_eq!(kept("bia"), "");
+        let config = call::config(&home);
+        assert_eq!((config.veronica_local.as_str(), config.ears.as_str()), ("pm_alex", "openai"));
         let _ = std::fs::remove_dir_all(home);
     }
 }

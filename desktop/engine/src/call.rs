@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -68,6 +68,16 @@ impl Config {
 
 pub fn config(home: &Path) -> Config {
     fs::read(home.join("ligacao.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+}
+
+/// Reads what is kept, changes it and writes it back, one at a time: the
+/// screen, the check of a key and the voice of a call write it.
+pub fn change(home: &Path, edit: impl FnOnce(&mut Config)) -> Result<Config, String> {
+    static CHANGING: Mutex<()> = Mutex::new(());
+    let _held = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut kept = config(home);
+    edit(&mut kept);
+    save(home, &kept).map(|()| kept)
 }
 
 pub fn save(home: &Path, config: &Config) -> Result<(), String> {

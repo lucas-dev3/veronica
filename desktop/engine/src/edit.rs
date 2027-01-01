@@ -193,6 +193,7 @@ pub fn update(home: &Path, params: &Value) -> Result<String, Refusal> {
     if path == BUILTIN {
         return permit_builtin(home, sent);
     }
+    let _held = agents::writing();
     let mut db = db::open(home)?;
     let current = agents::saved(&db, path)?;
     let (old_space, old_name) = agents::split(path);

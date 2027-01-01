@@ -1,6 +1,7 @@
 //! The agents and spaces, kept in the database.
 use std::fs;
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
 use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
@@ -294,8 +295,34 @@ fn builtin(db: Option<&Connection>, all: &[Account]) -> Definition {
     d
 }
 
+/// Held while a definition is read and written back: the voice of a call is
+/// kept from the thread that speaks.
+pub fn writing() -> MutexGuard<'static, ()> {
+    static WRITING: Mutex<()> = Mutex::new(());
+    WRITING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Keeps under `key` the voice picked for an agent of `gender`, unless it got
+/// one or changed gender meanwhile. Gives the voice to use.
+pub fn keep_voice(home: &Path, path: &str, key: &str, gender: &str, id: &str) -> Result<String, String> {
+    let _held = writing();
+    let mut db = db::open(home)?;
+    db::transaction(&mut db, |tx| {
+        let mut kept = saved(tx, path)?;
+        if let Some(chosen) = kept.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()) {
+            return Ok(chosen.into());
+        }
+        if kept.get("voz_genero").and_then(Value::as_str) == Some(gender) {
+            kept.insert(key.into(), id.into());
+            save(tx, path, &kept)?;
+        }
+        Ok(id.into())
+    })
+}
+
 /// The agent stops naming an account; the rest stays.
 pub fn forget_provider(db: &Connection, path: &str) -> Result<(), String> {
+    let _held = writing();
     let mut kept = saved(db, path)?;
     kept.remove("provider");
     save(db, path, &kept)

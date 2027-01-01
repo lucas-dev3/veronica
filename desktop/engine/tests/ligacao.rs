@@ -32,6 +32,10 @@ fn eleven() -> (String, Arc<Mutex<Vec<String>>>) {
             };
             seen.lock().unwrap().push(format!("{}\n{body}", head.lines().next().unwrap()));
             let lower = head.to_lowercase();
+            // A key that takes a while to be checked.
+            if lower.contains("xi-api-key: boa-lenta") {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
             let by_login = lower.contains("authorization: bearer ouro");
             let public = head.starts_with("GET /v1/voices") && !lower.contains("xi-api-key") && !lower.contains("authorization:");
             let (status, said) = if head.starts_with("POST /v1/text-to-speech/sumida/") {
@@ -523,6 +527,18 @@ fn grupo_01_quem_espera_o_limite_voltar_da_o_motivo_e_passa_a_vez() {
     assert!(!working(&all, "esp/ana"), "{all:?}");
     let told = all.iter().filter_map(|m| m["notice"].as_str()).find(|n| n.contains("limite de uso")).unwrap_or_default();
     assert!(told.starts_with("esp/ana: o limite de uso da conta acabou: o turno espera até"), "{all:?}");
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn voz_01_o_que_se_escolhe_enquanto_a_chave_e_conferida_fica() {
+    let (url, _) = eleven();
+    let root = team("ligacao-junto");
+    let mut app = App::open_speaking(&root, &url);
+    app.both(("call.key", json!({"key": "boa-lenta"})), ("call.choose", json!({"field": "veronicaVoice", "value": "escolhida"})));
+    let status = app.ok("call.status", json!({}));
+    assert_eq!((&status["key"], &status["veronicaVoice"]), (&json!(true), &json!("escolhida")));
     drop(app);
     let _ = std::fs::remove_dir_all(root);
 }
