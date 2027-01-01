@@ -10,6 +10,7 @@
   import { anchor } from "../lib/threads";
   import { displayName, lastName } from "../lib/view";
   import Avatar from "./Avatar.svelte";
+  import CallButton from "./CallButton.svelte";
   import Me from "./Me.svelte";
   import Mic from "./Mic.svelte";
   import Permit from "./Permit.svelte";
@@ -51,6 +52,11 @@
   const people = $derived(agents.map((a) => ({ path: a.path, name: a.name, color: colorOf(a.path, a.avatar, a.avatarCor) })));
   const voice = (m: { kind: string; author?: string }) => (m.kind === "agent" ? (m.author ?? "") : m.kind === "user" ? "me" : "");
   const members = $derived(channel?.members ?? []);
+  /** The head names a few; the others are counted, so the button stays in sight. */
+  const SHOWN = 6;
+  const more = $derived(members.length > SHOWN ? members.slice(SHOWN - 1) : []);
+  /** Whose provider a call of the group needs. */
+  const leads = $derived(channel?.lead || members[0] || "");
   const working = $derived(room.routing || room.tasks.length > 0);
   const status = $derived([
     ...(room.routing ? ["Escolhendo quem responde…"] : []),
@@ -116,10 +122,14 @@
   {#if channel?.description}<span class="muted about">{channel.description}</span>{/if}
   <span class="spacer"></span>
   <span class="faces">
-    {#each members as m (m)}
+    {#each more.length ? members.slice(0, SHOWN - 1) : members as m (m)}
       <span title={m === channel?.lead ? `${m} (escolhe quem responde)` : m}><Avatar path={m} name={lastName(m)} size={26} avatar={chosen(m)?.avatar} avatarColor={chosen(m)?.avatarCor} /></span>
     {/each}
+    {#if more.length}<span class="rest muted" title={more.join(", ")}>+{more.length}</span>{/if}
   </span>
+  {#if leads}
+    <CallButton {client} target={{ room: room.name }} name={displayName(room.name)} check={leads} />
+  {/if}
 </header>
 <div class="views" role="tablist" aria-label="O que ver">
   <button role="tab" aria-selected={view === "messages"} onclick={() => (view = "messages")}>Mensagens</button>
@@ -194,7 +204,8 @@
 
 <style>
   .about { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .faces { display: flex; gap: 4px; flex: none; }
+  .faces { display: flex; align-items: center; gap: 4px; flex: none; }
+  .rest { padding: 0 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
   .scroll { flex: 1; overflow-y: auto; }
   .scroll[hidden] { display: none; }
   .status { padding-left: 48px; }

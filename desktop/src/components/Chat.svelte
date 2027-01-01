@@ -332,6 +332,7 @@
   <b>{name}</b>
   {#if agent?.space}<span class="muted">{agent.space}</span>{/if}
   <span class="spacer"></span>
+  <CallButton {client} target={{ path: chat.path }} {name} check={chat.path} />
   {#if hasCode && code}
     <button class="act" aria-label="Barra de código" title="Barra de código (Ctrl+Alt+B)" aria-pressed={coding} onclick={() => code()}>{@render icon("M8 7l-5 5 5 5M16 7l5 5-5 5")}</button>
   {/if}
@@ -488,7 +489,6 @@
     <span class="spacer"></span>
     <button type="button" class="clip" aria-label="Anexar arquivo" title="Anexar arquivo" disabled={elsewhere || sending} onclick={() => attach?.choose()}><Icon name="clip" size={16} /></button>
     <Mic {client} bind:draft bind:locked />
-    <CallButton {client} path={chat.path} {name} />
     <!-- A working agent still takes a message: it joins the turn or waits for it. -->
     {#if working}
       <button type="button" class="round" aria-label="Parar o agente" title="Parar" onclick={() => call("stop", { path: chat.path })}><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><rect width="12" height="12" rx="2" /></svg></button>
