@@ -1,16 +1,25 @@
 // @vitest-environment happy-dom
 // The page of an agent against an engine that answers from here.
 import { flushSync, mount, unmount } from "svelte";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RpcError, type Client } from "../lib/client";
 import AgentPage from "./AgentPage.svelte";
 
+// No sound in the tests.
+vi.mock("../lib/callAudio", () => ({ callPlayer: () => ({ play: () => {}, close: () => {} }) }));
+
 const calls: [string, any][] = [];
+/** What the engine keeps of the voice of the agent. */
+const kept = { vozGenero: "", voz: "" };
 const client = {
   call: async (method: string, params: any) => {
     calls.push([method, params]);
     if (method === "form") return { models: [{ provider: "c", backend: "claude-code", model: "m1", label: "Conta · m1" }], efforts: ["low"] };
-    if (method === "agent.get") return { name: "ana", space: "", instructions: "faça", mcp: ["linear"] };
+    if (method === "agent.get") return { name: "ana", space: "", instructions: "faça", mcp: ["linear"], ...kept };
+    if (method === "call.status") return { speaker: "eleven", key: true, login: false, installed: false };
+    if (method === "call.voices") return { voices: [{ id: "v1", name: "Bella", gender: "f" }, { id: "v2", name: "Adam", gender: "m" }] };
+    // The engine picks and keeps a voice when the agent has none.
+    if (method === "call.sample") return (kept.voz ||= "v1"), { audio: "" };
     if (method === "app.list")
       return [
         { id: "linear", name: "Linear", state: "connected", reason: "" },
@@ -28,6 +37,7 @@ afterEach(async () => {
   if (shown) await unmount(shown);
   document.body.innerHTML = "";
   calls.length = 0;
+  Object.assign(kept, { vozGenero: "", voz: "" });
 });
 
 const settle = async () => {
@@ -115,6 +125,36 @@ describe("the page of an agent", () => {
     expect(sent("agent.update")).toEqual([]);
     await press("Criar agente");
     expect(sent("agent.create")[0].agent).toMatchObject({ name: "bia", instructions: "ajude", mcp: ["linear"], model: "m1", provider: "c" });
+  });
+
+  const select = (label: string) => document.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+
+  it("VOZ-01 salva o gênero sem reenviar a voz", async () => {
+    await open("ana");
+    await type("Gênero da voz", "f");
+    expect(sent("agent.update")).toEqual([{ path: "ana", agent: { vozGenero: "f" } }]);
+  });
+
+  it("VOZ-01 outro gênero deixa a voz na automática", async () => {
+    kept.voz = "v1";
+    await open("ana");
+    expect(select("Voz").value).toBe("v1");
+    await type("Gênero da voz", "m");
+    expect(select("Voz").value).toBe("");
+  });
+
+  it("VOZ-01 ouvir mostra a voz que o motor gravou, e nada apaga depois", async () => {
+    await open("ana");
+    await press("Ouvir");
+    expect(sent("call.sample")).toEqual([{ path: "ana" }]);
+    expect(select("Voz").value).toBe("v1");
+    expect(sent("agent.update")).toEqual([]);
+  });
+
+  it("VOZ-01 a voz escolhida vai para o agente", async () => {
+    await open("ana");
+    await type("Voz", "v2");
+    expect(sent("agent.update")).toEqual([{ path: "ana", agent: { voz: "v2" } }]);
   });
 
   it("RES-04 a página do agente não mostra escolha de ferramentas", async () => {

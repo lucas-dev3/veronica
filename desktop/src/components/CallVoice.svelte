@@ -8,6 +8,7 @@
   import { callPlayer } from "../lib/callAudio";
   import type { Client } from "../lib/client";
   import { INTERRUPT } from "../lib/phone.svelte";
+  import { LOCAL_VOICES, voiceLabel, type CallVoiceOption } from "../lib/voices";
   import Confirm from "./Confirm.svelte";
 
   let { call, progress }: { call: Client["call"]; progress?: { model: string; percent: number } } = $props();
@@ -20,6 +21,9 @@
     openaiKey: boolean;
     voice: string;
     localVoice: string;
+    /** Empty, a female one chosen by the engine. */
+    veronicaVoice: string;
+    veronicaLocalVoice: string;
     installed: boolean;
     size: number;
     /** A download goes on, asked here or by Veronica. */
@@ -28,10 +32,8 @@
     error: string | null;
   }
 
-  const local = [["pf_dora", "Dora (feminina)"], ["pm_alex", "Alex (masculina)"], ["pm_santa", "Santa (masculina)"]];
-
   let status = $state.raw<Status>();
-  let voices = $state.raw<{ id: string; name: string }[]>([]);
+  let voices = $state.raw<CallVoiceOption[]>([]);
   let keys = $state({ eleven: "", openai: "" });
   let busy = $state(false);
   let other = $state("");
@@ -77,11 +79,22 @@
 
   const sample = () =>
     attempt(async () => {
-      const voice = status!.speaker === "kokoro" ? status!.localVoice || local[0][0] : status!.voice;
+      const voice = status!.speaker === "kokoro" ? status!.localVoice || LOCAL_VOICES[0].id : status!.voice;
       const { audio } = await call<{ audio: string }>("call.sample", { voice });
       const player = callPlayer();
       player.play(audio);
       player.close();
+    });
+
+  const hers = () =>
+    attempt(async () => {
+      const { audio, notice } = await call<{ audio: string; notice?: string }>("call.sample", { path: "veronica" });
+      const player = callPlayer();
+      player.play(audio);
+      player.close();
+      // The automatic one is chosen and kept now.
+      await load();
+      failed = notice ?? "";
     });
 
   /** The login in the browser is waited for. */
@@ -130,6 +143,18 @@
   const percent = $derived(progress?.model === "kokoro" ? progress.percent : 0);
 </script>
 
+{#snippet veronica(field: string, chosen: string, options: CallVoiceOption[])}
+  <div class="row">
+    <span class="what">Voz da Veronica</span>
+    <select aria-label="Voz da Veronica" value={chosen} onchange={(e) => choose(field, e.currentTarget.value)}>
+      <option value="">Automática (feminina)</option>
+      {#each options as v (v.id)}<option value={v.id}>{voiceLabel(v)}</option>{/each}
+      {#if chosen && !options.some((v) => v.id === chosen)}<option value={chosen}>{chosen}</option>{/if}
+    </select>
+    <button class="pill" disabled={busy} onclick={hers}>Ouvir</button>
+  </div>
+{/snippet}
+
 <h3>Ligação</h3>
 <p class="muted">O agente pensa no provedor dele, como no chat. Aqui você escolhe quem ouve e quem fala. Com um serviço online, o áudio ou o texto vai para ele e o uso é cobrado na sua conta.</p>
 {#if failed || running.error || status?.error}<p class="error" role="alert">{failed || running.error || status?.error}</p>{/if}
@@ -167,11 +192,13 @@
       </div>
       {#if status.installed}
         <div class="row">
-          <select aria-label="Voz" value={status.localVoice || local[0][0]} onchange={(e) => choose("localVoice", e.currentTarget.value)}>
-            {#each local as [id, name] (id)}<option value={id}>{name}</option>{/each}
+          <span class="what">Voz geral</span>
+          <select aria-label="Voz geral" value={status.localVoice || LOCAL_VOICES[0].id} onchange={(e) => choose("localVoice", e.currentTarget.value)}>
+            {#each LOCAL_VOICES as v (v.id)}<option value={v.id}>{voiceLabel(v)}</option>{/each}
           </select>
           <button class="pill" disabled={busy} onclick={sample}>Ouvir</button>
         </div>
+        {@render veronica("veronicaLocalVoice", status.veronicaLocalVoice ?? "", LOCAL_VOICES)}
       {/if}
     {/if}
 
@@ -201,12 +228,14 @@
       </div>
       {#if (status.key || status.login) && status.speaker === "eleven"}
         <div class="row">
-          <select aria-label="Voz" value={status.voice} onchange={(e) => choose("voice", e.currentTarget.value)}>
-            {#each voices as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
+          <span class="what">Voz geral</span>
+          <select aria-label="Voz geral" value={status.voice} onchange={(e) => choose("voice", e.currentTarget.value)}>
+            {#each voices as v (v.id)}<option value={v.id}>{voiceLabel(v)}</option>{/each}
             {#if status.voice && !voices.some((v) => v.id === status!.voice)}<option value={status.voice}>{status.voice}</option>{/if}
           </select>
           <button class="pill" disabled={busy || !status.voice} onclick={sample}>Ouvir</button>
         </div>
+        {@render veronica("veronicaVoice", status.veronicaVoice ?? "", voices)}
       {/if}
       {#if status.login && status.speaker === "eleven"}
         <div class="row">

@@ -5,10 +5,12 @@
   import { onMount, untrack } from "svelte";
   import { label, ruleName, together, type App } from "../lib/apps";
   import { avatarId, colors, newSeeds, seedOf } from "../lib/avatar";
+  import { callPlayer } from "../lib/callAudio";
   import { RpcError, type Client } from "../lib/client";
   import type { Agent, AgentDefinition, FieldError, FormOptions, Space, TaskSummary } from "../lib/protocol";
   import type { Skill } from "../lib/skills";
   import { busy } from "../lib/view";
+  import { LOCAL_VOICES, voiceLabel, type CallVoiceOption } from "../lib/voices";
   import { inApp, pickFolder } from "../transport";
   import AppLogo from "./AppLogo.svelte";
   import Avatar from "./Avatar.svelte";
@@ -78,7 +80,7 @@
   const pick = (m: { provider: string; backend: string; model: string }) => ({ provider: m.provider, backend: m.backend, model: m.model });
   const model = $derived(def && (def.model || def.provider) ? id(def) : "");
   const of = (field: string) => errors.filter((e) => e.field === field).map((e) => e.message).join(" ");
-  const shownFields = ["name", "space", "description", "responsabilidade", "provider", "model", "effort", "mcp", "instructions", "workdir", "permissoes"];
+  const shownFields = ["name", "space", "description", "responsabilidade", "provider", "model", "effort", "mcp", "instructions", "workdir", "permissoes", "vozGenero"];
   const title = $derived(def?.name || "Novo agente");
 
   const recent = $derived(tasks.filter((t) => t.agent === path));
@@ -99,7 +101,58 @@
     return { form, saved };
   }
 
+  /** Who speaks in the calls, and the voices it has to choose from. */
+  let speech = $state.raw<{ local: boolean; ready: boolean; voices: CallVoiceOption[] }>();
+  /** Where the voice is kept depends on who speaks. */
+  const voiceKey = $derived(speech?.local ? "vozLocal" : "voz");
+  const voice = $derived(def?.[voiceKey] ?? "");
+  let hearing = $state(false);
+  let heard = $state("");
+
+  async function readVoices() {
+    // Without them the gender can still be chosen.
+    try {
+      const status = await client.call<{ speaker: string; key: boolean; login: boolean; installed: boolean }>("call.status");
+      const local = status.speaker === "kokoro";
+      const ready = local ? status.installed : status.key || status.login;
+      const voices = local ? LOCAL_VOICES : ready ? (await client.call<{ voices: CallVoiceOption[] }>("call.voices")).voices : [];
+      speech = { local, ready, voices };
+    } catch (e) {
+      heard = `Não deu para ler as vozes: ${(e as Error).message}`;
+    }
+  }
+
+  /** Another gender takes the chosen voices along, as the engine does. */
+  async function gender(value: string) {
+    const before = { voz: def!.voz, vozLocal: def!.vozLocal };
+    const saved = change({ vozGenero: value });
+    Object.assign(def!, { voz: "", vozLocal: "" });
+    if (!(await saved)) Object.assign(def!, before);
+  }
+
+  async function listen() {
+    hearing = true;
+    heard = "";
+    try {
+      await queue;
+      const said = await client.call<{ audio: string; notice?: string }>("call.sample", path ? { path } : { voice });
+      const player = callPlayer();
+      player.play(said.audio);
+      player.close();
+      heard = said.notice ?? "";
+      // One with none yet got its voice now: sending the empty one back would erase it.
+      if (path) {
+        const saved = await client.call<AgentDefinition>("agent.get", { path });
+        Object.assign(def!, { voz: saved.voz ?? "", vozLocal: saved.vozLocal ?? "" });
+      }
+    } catch (e) {
+      heard = (e as Error).message;
+    }
+    hearing = false;
+  }
+
   onMount(async () => {
+    void readVoices();
     try {
       const { form, saved } = await read();
       if (!saved && !form.models.length) {
@@ -117,6 +170,7 @@
     if (!active) return void (away = true);
     if (!away || !untrack(() => path && def)) return;
     away = false;
+    untrack(() => void readVoices());
     untrack(() => read().then(({ saved }) => saved && (def = { ...blank, ...saved }), (e) => (failed = (e as Error).message)));
   });
 
@@ -303,6 +357,34 @@
         </section>
 
         <section>
+          <h2>Voz na ligação</h2>
+          <ul class="list voice">
+            <li>
+              <span class="what">Gênero da voz</span>
+              <select aria-label="Gênero da voz" value={def.vozGenero ?? ""} onchange={(e) => gender(e.currentTarget.value)}>
+                <option value="">Não definido</option>
+                <option value="f">Feminina</option>
+                <option value="m">Masculina</option>
+              </select>
+            </li>
+            <li>
+              <span class="what">Voz</span>
+              <select aria-label="Voz" value={voice} onchange={(e) => change({ [voiceKey]: e.currentTarget.value })}>
+                <option value="">{def.vozGenero ? "Automática" : "A de Configurações"}</option>
+                {#each speech?.voices ?? [] as v (v.id)}<option value={v.id}>{voiceLabel(v)}</option>{/each}
+                {#if voice && !speech?.voices.some((v) => v.id === voice)}<option value={voice}>{voice}</option>{/if}
+              </select>
+              <button class="pill" disabled={hearing || !speech?.ready || (!path && !voice)} onclick={listen}>Ouvir</button>
+            </li>
+          </ul>
+          <p class="muted small">
+            {#if speech && !speech.ready}Para escolher e ouvir, configure a voz em Configurações, Voz.{:else if def.vozGenero}Automática é uma voz desse gênero que poucos agentes usam, sempre a mesma.{:else}Marque o gênero para este agente ter uma voz própria.{/if}
+          </p>
+          {#if heard}<p class="muted small" role="status">{heard}</p>{/if}
+          {@render error("vozGenero")}
+        </section>
+
+        <section>
           <div class="section-head">
             <h2>Apps <span class="count">{marked.length}</span></h2>
             <button class="quiet" onclick={openApps}>Gerenciar</button>
@@ -457,6 +539,7 @@
   .list li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; }
   .list li + li { border-top: 1px solid var(--line); }
   .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .voice select { width: min(260px, 55%); border-color: var(--line); }
   .quiet { padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 13px; }
   .quiet:hover { background: var(--active); color: var(--text); }
   .start { align-self: flex-start; }

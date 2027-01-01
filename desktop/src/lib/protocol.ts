@@ -417,6 +417,10 @@ export interface AgentDefinition {
   gerenciaSemUsuario: boolean;
   avatar: string;
   avatarCor: string;
+  /** The voice in a call: the gender ("f", "m" or empty) and the one chosen of each service. */
+  vozGenero?: string;
+  voz?: string;
+  vozLocal?: string;
 }
 
 export interface Model {
