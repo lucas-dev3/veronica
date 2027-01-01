@@ -1,11 +1,13 @@
-<!-- The call, as a phone shows one: a screen of its own, or a small bar while
-     the rest of the app is used. -->
+<!-- The call, as a phone shows one: a screen over the chat area (the list, the
+     tabs and the status stay in sight), or a small bar while the rest of the
+     app is used. "screen" is mounted inside the chat area, "bar" over the app;
+     with another screen in front of the chat (`away`) the bar stands for both. -->
 <script lang="ts">
   import { cut, hang, hide, mute, phone } from "../lib/phone.svelte";
   import Avatar from "./Avatar.svelte";
   import type { Agent } from "../lib/protocol";
 
-  let { agent }: { agent?: Agent } = $props();
+  let { agent, place, away = false }: { agent?: Agent; place: "screen" | "bar"; away?: boolean } = $props();
 
   const view = $derived(phone.view);
   const said = { ringing: "Chamando…", listening: "Ouvindo", thinking: "Pensando…", speaking: "Falando", waiting: "Esperando você na tela", ended: "Ligação encerrada" };
@@ -19,15 +21,19 @@
 </script>
 
 {#if view}
-  {#if phone.minimized && view.phase !== "ended"}
+  {#if place === "bar" && (away || (phone.minimized && view.phase !== "ended"))}
     <div class="bar" role="region" aria-label="Ligação">
       <button type="button" class="open" onclick={() => (phone.minimized = false)}>
-        <b>{phone.name}</b> <span class="muted">{view.phase === "ringing" ? said.ringing : time} · {view.muted ? "Mudo" : said[view.phase]}</span>
+        <b>{phone.name}</b> <span class="muted">{#if view.phase === "ended"}{said.ended}{:else}{view.phase === "ringing" ? said.ringing : time} · {view.muted ? "Mudo" : said[view.phase]}{/if}</span>
       </button>
-      <button type="button" class="pill" aria-pressed={view.muted} onclick={mute}>Mudo</button>
-      <button type="button" class="pill off" onclick={() => hang()}>Desligar</button>
+      {#if view.phase === "ended"}
+        <button type="button" class="pill" onclick={hide}>Fechar</button>
+      {:else}
+        <button type="button" class="pill" aria-pressed={view.muted} onclick={mute}>Mudo</button>
+        <button type="button" class="pill off" onclick={() => hang()}>Desligar</button>
+      {/if}
     </div>
-  {:else}
+  {:else if place === "screen" && !away && !(phone.minimized && view.phase !== "ended")}
     <div class="screen" role="dialog" aria-label="Ligação com {phone.name}">
       {#if view.phase !== "ended"}
         <button type="button" class="pill small" onclick={() => (phone.minimized = true)}>Minimizar</button>
@@ -55,8 +61,8 @@
 {/if}
 
 <style>
-  .screen { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--bg); }
-  .small { position: absolute; top: 56px; right: 24px; }
+  .screen { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--bg); }
+  .small { position: absolute; top: 16px; right: 24px; }
   h2 { margin: 6px 0 0; font-size: 26px; }
   p { margin: 0; max-width: 420px; text-align: center; font-variant-numeric: tabular-nums; }
   .face { border-radius: 50%; padding: 6px; border: 2px solid transparent; }
