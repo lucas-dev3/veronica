@@ -118,7 +118,36 @@ pub enum Auth<'a> {
 /// those everyone has.
 pub const DEFAULT_VOICE: &str = "EXAVITQu4vr4xnSDxMaL";
 
-/// The voices, as `{id, name}`.
+/// The voices as `{id, name}`, and `gender`, "f" or "m", of those labelled.
+fn listed(said: &Value) -> Vec<Value> {
+    said["voices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| {
+            let mut voice = json!({"id": v["voice_id"], "name": v["name"]});
+            match v["labels"]["gender"].as_str() {
+                Some("female") => voice["gender"] = "f".into(),
+                Some("male") => voice["gender"] = "m".into(),
+                _ => {}
+            }
+            voice
+        })
+        .collect()
+}
+
+/// The voices of Kokoro: the second letter of the name is the gender.
+pub fn local_voices() -> Vec<Value> {
+    crate::mouth::VOICES.iter().map(|(name, _)| json!({"id": name, "gender": &name[1..2]})).collect()
+}
+
+/// The voice of the gender that the fewest of `used` have; of those equal, the
+/// first of the list. None when no voice is of the gender.
+pub fn pick(gender: &str, voices: &[Value], used: &[String]) -> Option<String> {
+    let of_it = voices.iter().filter(|v| v["gender"] == gender).filter_map(|v| v["id"].as_str());
+    of_it.min_by_key(|id| used.iter().filter(|u| u == id).count()).map(String::from)
+}
+
 pub fn voices(url: &str, auth: Auth) -> Result<Vec<Value>, String> {
     let request = agent().get(&format!("{url}/v1/voices"));
     let request = match auth {
@@ -132,8 +161,8 @@ pub fn voices(url: &str, auth: Auth) -> Result<Vec<Value>, String> {
     if status != 200 {
         return Err(refused(status, &body));
     }
-    let listed: Value = serde_json::from_str(&body).map_err(|_| "a ElevenLabs respondeu algo ilegível")?;
-    Ok(listed["voices"].as_array().into_iter().flatten().map(|v| json!({"id": v["voice_id"], "name": v["name"]})).collect())
+    let said: Value = serde_json::from_str(&body).map_err(|_| "a ElevenLabs respondeu algo ilegível")?;
+    Ok(listed(&said))
 }
 
 /// An MP3 of the text; the status of a refusal comes with what it says.
@@ -386,6 +415,34 @@ mod tests {
         // A reason not known is told as it came.
         assert_eq!(refused(403, &body("outro")), "a ElevenLabs recusou a chave: m");
         assert_eq!(refused(401, "{}"), "a ElevenLabs recusou a chave");
+    }
+
+    #[test]
+    fn voz_01_a_lista_traz_o_genero_de_quem_tem_rotulo() {
+        let said = json!({"voices": [
+            {"voice_id": "a", "name": "Ana", "labels": {"gender": "female"}},
+            {"voice_id": "b", "name": "Beto", "labels": {"gender": "male"}},
+            {"voice_id": "c", "name": "Cris", "labels": {"gender": "neutral"}},
+            {"voice_id": "d", "name": "Davi"},
+        ]});
+        assert_eq!(json!(listed(&said)), json!([{"id": "a", "name": "Ana", "gender": "f"}, {"id": "b", "name": "Beto", "gender": "m"}, {"id": "c", "name": "Cris"}, {"id": "d", "name": "Davi"}]));
+        assert_eq!(json!(local_voices()), json!([{"id": "pf_dora", "gender": "f"}, {"id": "pm_alex", "gender": "m"}, {"id": "pm_santa", "gender": "m"}]));
+    }
+
+    #[test]
+    fn voz_01_escolhe_a_voz_do_genero_menos_usada_e_repete_quando_acabam() {
+        let voices = local_voices();
+        let used = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let of = |gender: &str, taken: &[&str]| pick(gender, &voices, &used(taken));
+        // Equal, the first of the list, always the same.
+        assert_eq!(of("m", &[]).as_deref(), Some("pm_alex"));
+        assert_eq!(of("m", &["pm_alex"]).as_deref(), Some("pm_santa"));
+        assert_eq!(of("m", &["pm_alex", "pm_santa"]).as_deref(), Some("pm_alex"));
+        assert_eq!(of("m", &["pm_alex", "pm_alex", "pm_santa"]).as_deref(), Some("pm_santa"));
+        assert_eq!(of("f", &["pf_dora", "pf_dora"]).as_deref(), Some("pf_dora"));
+        // No gender said, or none of it: nothing is picked.
+        assert_eq!(of("", &[]), None);
+        assert_eq!(pick("f", &[json!({"id": "x"})], &[]), None);
     }
 
     #[test]
