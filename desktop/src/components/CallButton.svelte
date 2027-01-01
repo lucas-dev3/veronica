@@ -12,11 +12,14 @@
   /** One call at a time. */
   const taken = $derived(!!phone.view && phone.view.phase !== "ended");
 
+  /** Only that there is none: what a call shows changes every second. */
+  const quiet = $derived(phone.view === null);
+
   $effect(() => {
     if (!windows) return;
     const of = check;
     // Again when a call ends and when the settings close.
-    void [phone.view === null, voice.setup];
+    void [quiet, voice.setup];
     const ask = () =>
       client.call<{ online: boolean; ready: boolean }>("call.check", { path: of }).then(
         (answer) => (said = answer),

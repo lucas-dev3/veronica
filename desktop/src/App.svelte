@@ -964,7 +964,7 @@
           {#if TerminalPanel && (terms.list.length || terms.panel)}
             <TerminalPanel {terms} hide={() => (terms = toggled(terms))} close={closeTerminal} add={() => void openTerminal(true)} select={(id) => ((terms = selected(terms, id)), void focusTerminal())} move={(id) => void toTab(id)} />
           {/if}
-        <CallScreen place="screen" away={!!(settings || kanban || flows || spending || shelf || shop)} agent={app.agents.find((a) => a.path === phone.path)} />
+        <CallScreen place="screen" away={!!(settings || kanban || flows || spending || shelf || shop)} agents={app.agents} channel={app.channels.find((c) => c.name === phone.room)} />
         </main>
       </div>
       {#if coding && codePath}
@@ -991,7 +991,7 @@
       </div>
       </div>
     </div>
-    <CallScreen place="bar" away={!!(settings || kanban || flows || spending || shelf || shop)} agent={app.agents.find((a) => a.path === phone.path)} />
+    <CallScreen place="bar" away={!!(settings || kanban || flows || spending || shelf || shop)} agents={app.agents} channel={app.channels.find((c) => c.name === phone.room)} />
     <footer class="status">
       {#if connected}
         <span class="engine"><span class="online"></span>Motor conectado</span>
