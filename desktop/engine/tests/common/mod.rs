@@ -114,6 +114,24 @@ impl App {
         }
     }
 
+    /// Two requests one right after the other, the second before the engine
+    /// has heard what comes of the first; both answered.
+    pub fn both(&mut self, first: (&str, Value), second: (&str, Value)) {
+        let mut waiting = Vec::new();
+        for (method, params) in [first, second] {
+            self.id += 1;
+            waiting.push(self.id);
+            self.engine.as_ref().unwrap().send(json!({"id": self.id, "method": method, "params": params}).to_string());
+        }
+        while !waiting.is_empty() {
+            let m = self.hear();
+            if m["type"] == "response" {
+                assert!(m.get("error").is_none(), "{m}");
+                waiting.retain(|id| m["id"] != *id);
+            }
+        }
+    }
+
     /// The response to a request.
     pub fn call(&mut self, method: &str, params: Value) -> Value {
         self.id += 1;

@@ -359,6 +359,16 @@ while True:
                         break
                 done(subtype="error_during_execution", is_error=True)
                 continue
+            elif asked.startswith("segure"):
+                # "ana" or "dora" speaks first and keeps at it; who else was
+                # asked answers while it does.
+                if me in ("ana", "dora"):
+                    answer(me + " segura.")
+                    time.sleep(3)
+                    answer(me + " soltou.")
+                else:
+                    time.sleep(1)
+                    answer(me + " respondeu.")
             else:
                 answer(me + " fez: " + asked)
         done(usage={"input_tokens": 1})

@@ -473,3 +473,41 @@ fn permissao_de_mensagem_escrita_nao_deixa_a_ligacao_esperando_resposta() {
     drop(app);
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// Whether any sentence of the fake, besides the greeting, was asked to be spoken.
+fn asked_to_say(asked: &Arc<Mutex<Vec<String>>>, words: &str) -> bool {
+    asked.lock().unwrap().iter().any(|r| r.starts_with("POST /v1/text-to-speech/") && r.contains(words))
+}
+
+#[test]
+fn grupo_01_interromper_descarta_a_fala_que_esperava_a_vez() {
+    let (root, mut app, asked) = grouped("ligacao-grupo-fila", "esp/ana");
+    app.ok("channel.open", json!({"name": "time"}));
+    app.ok("call.start", json!({"room": "time"}));
+    app.ok("call.say", json!({"room": "time", "text": "segure, ana e bia"}));
+    told_until(&mut app, |all| of(all, "esp/ana").contains("ana segura."));
+    // Bia has answered and waits for its turn, ana still speaking.
+    app.until("a resposta de bia", |app| app.seen["channel"].to_string().contains("bia respondeu."));
+    assert!(!asked_to_say(&asked, "bia respondeu."));
+    app.ok("call.hush", json!({}));
+    app.until("o fim de ana", |app| app.seen["channel"].to_string().contains("ana soltou."));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(!asked_to_say(&asked, "bia respondeu."));
+    assert!(!asked_to_say(&asked, "ana soltou."));
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn grupo_01_o_turno_cortado_antes_de_comecar_nao_e_falado() {
+    let (root, mut app, asked) = grouped("ligacao-grupo-antes", "esp/ana");
+    app.ok("channel.open", json!({"name": "time"}));
+    app.ok("call.start", json!({"room": "time"}));
+    heard(&mut app, "audio");
+    app.both(("call.say", json!({"room": "time", "text": "bia, e agora"})), ("call.hush", json!({})));
+    app.until("a resposta", |app| app.seen["channel"].to_string().contains("bia fez: bia, e agora"));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(!asked_to_say(&asked, "bia fez"));
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}

@@ -82,6 +82,18 @@ mod tests {
     }
 
     #[test]
+    fn grupo_01_a_vez_passa_a_quem_ainda_escreve_e_fica_com_ele() {
+        let mut floor = Floor::default();
+        floor.feed("ana", "a1".into());
+        floor.feed("bia", "b1".into());
+        assert_eq!(floor.end("ana"), said(&[("bia", "b1")]));
+        // Bia has not ended: who comes now waits for it.
+        assert_eq!(floor.feed("caio", "c1".into()), said(&[]));
+        assert_eq!(floor.feed("bia", "b2".into()), said(&[("bia", "b2")]));
+        assert_eq!(floor.end("bia"), said(&[("caio", "c1")]));
+    }
+
+    #[test]
     fn grupo_01_clear_descarta_o_que_esperava() {
         let mut floor = Floor::default();
         floor.feed("ana", "a1".into());
