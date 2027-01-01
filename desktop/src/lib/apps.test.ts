@@ -17,7 +17,7 @@ test("each app of the catalog says what it is", () => {
     expect(about(id)).not.toBe("");
     expect(categories).toContain(category(id));
   }
-  expect(Object.keys(marks)).toHaveLength(28);
+  expect(Object.keys(marks)).toHaveLength(29);
   expect(about("outro")).toBe("");
 });
 
