@@ -30,6 +30,7 @@ mod edit;
 mod entries;
 mod events;
 mod files;
+mod floor;
 pub mod home;
 pub mod place;
 mod library;
