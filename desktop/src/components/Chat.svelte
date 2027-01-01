@@ -138,6 +138,7 @@
     follow = false;
     reveal(() => scroller, id);
   }
+  let area = $state(0);
   // The thread beside: a saved one, or the draft of one.
   let side = $state.raw<{ id: string | null; root: Quote; context: Quote[] } | null>(null);
 
@@ -343,7 +344,7 @@
     </button>
   {/if}
 </header>
-<div class="split">
+<div class="split" bind:clientWidth={area}>
 <div class="left">
 <div class="views" role="tablist" aria-label="O que ver">
   <button role="tab" aria-selected={view === "messages"} onclick={() => (view = "messages")}>{@render icon("M4 5h16v12H9l-5 4z")}Mensagens</button>
@@ -521,6 +522,7 @@
       {people}
       {client}
       {drafts}
+      {area}
       opened={(id) => (side = { ...side!, id })}
       close={closeThread}
     />
@@ -536,6 +538,8 @@
   .scroll { flex: 1; overflow-y: auto; }
   .split { position: relative; flex: 1; min-height: 0; display: flex; container-type: inline-size; }
   .left { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  /* Under a thread in full page: out of sight and of the keyboard. */
+  .split:has(> :global(.panel.full)) > .left { visibility: hidden; }
   .replies { align-self: flex-start; display: flex; align-items: center; gap: 8px; padding: 3px 8px 3px 4px; border: 1px solid transparent; border-radius: 9px; background: none; font-size: 12.5px; }
   .replies b { color: var(--accent); font-weight: 650; }
   .replies:hover { border-color: var(--line); background: var(--raised); }

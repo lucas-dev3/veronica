@@ -8,7 +8,7 @@
   import type { Agent, Answer, Mark, Quote, ThreadView } from "../lib/protocol";
   import { answerable } from "../lib/reactions";
   import { sends } from "../lib/settings";
-  import { anchor, replies } from "../lib/threads";
+  import { anchor, MIN_WIDTH, narrow, replies, savedWidth, WIDTH, widest, width } from "../lib/threads";
   import { access, accessHint } from "../lib/view";
   import { stamp } from "../lib/draft";
   import Assist from "./Assist.svelte";
@@ -17,6 +17,7 @@
   import Mic from "./Mic.svelte";
   import Permit from "./Permit.svelte";
   import Post from "./Post.svelte";
+  import Resizer from "./Resizer.svelte";
   import SlashMenu from "./SlashMenu.svelte";
 
   let {
@@ -31,6 +32,7 @@
     people,
     client,
     drafts,
+    area,
     opened,
     close,
   }: {
@@ -46,6 +48,8 @@
     people: Person[];
     client: Client;
     drafts: Map<string, string>;
+    /** The width of the chat area, which the thread shares with the conversation. */
+    area: number;
     opened: (id: string) => void;
     close: () => void;
   } = $props();
@@ -53,6 +57,16 @@
   const messages = $derived(id && view?.id === id ? view.messages : []);
   const working = $derived(!!id && view?.id === id && !!view.working);
   const permit = $derived(id && view?.id === id ? view.permit : undefined);
+
+  let wanted = $state(savedWidth(localStorage.getItem("thread.width")));
+  const shown = $derived(width(wanted, area));
+  /** Over the whole chat area, until closed or put back beside. */
+  let full = $state(false);
+  const beside = $derived(!narrow(area) && !full);
+  function resize(next: number) {
+    wanted = next;
+    localStorage.setItem("thread.width", String(next));
+  }
 
   // The root is a message of the chat; the replies are marked by their thread.
   const rootMark = $derived((marks[path] ?? []).find((m) => m.root.kind === root.kind && m.root.text === root.text));
@@ -122,11 +136,22 @@
   <Post head {at} name={mine ? "Você" : name} entry={{ kind: mine ? "user" : "text", text, at }} {mark} {people} {face} change={changer(client, conv, say)} {conv} {asks} {answers} />
 {/snippet}
 
-<aside class="panel" aria-label="Thread">
+{#if beside}
+  <Resizer width={shown} min={MIN_WIDTH} max={widest(area)} initial={WIDTH} {resize} mirrored label="Largura da thread" />
+{:else if !narrow(area)}
+  <!-- Keeps the place beside: the conversation under the full page does not reflow, nor lose its scroll. -->
+  <div class="place" style:width="{shown}px"></div>
+{/if}
+<aside class={["panel", full && !narrow(area) && "full"]} style:width={beside ? `${shown}px` : undefined} aria-label="Thread">
   <header>
     <b>Thread</b>
     <span class="muted">com {name}</span>
     <span class="spacer"></span>
+    {#if !narrow(area)}
+      <button aria-label={full ? "Voltar para o lado" : "Página total"} title={full ? "Voltar para o lado" : "Página total"} onclick={() => (full = !full)}>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d={full ? "M6 2v4H2M10 14v-4h4M14 6h-4V2M2 10h4v4" : "M2 6V2h4M14 10v4h-4M10 2h4v4M6 14H2v-4"} /></svg>
+      </button>
+    {/if}
     <button aria-label="Fechar a thread" title="Fechar (Esc)" onclick={close}>
       <svg aria-hidden="true" width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M2 2l6 6M8 2l-6 6" /></svg>
     </button>
@@ -173,7 +198,8 @@
 </aside>
 
 <style>
-  .panel { width: min(400px, 45%); flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--canvas); }
+  .place { flex: none; }
+  .panel { flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--canvas); }
   header { display: flex; align-items: center; gap: 8px; height: var(--subhead); flex: none; padding: 0 10px 0 18px; border-bottom: 1px solid var(--line); }
   header b { font-size: 15px; font-weight: 650; }
   header .muted { font-size: 12.5px; }
@@ -187,6 +213,10 @@
   .count::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
   .status { padding-left: 48px; }
   .failed { padding: 0 16px 8px; }
+  /* Full page: over the conversation, in the column of a conversation. */
+  .panel.full { position: absolute; inset: 0; border-left: 0; }
+  .full .scroll { padding-inline: max(16px, calc((100% - var(--chat)) / 2)); }
+  .full .composer, .full .failed { width: calc(100% - 32px); max-width: var(--chat); margin-inline: auto; }
   /* No room for both: the thread covers the conversation. */
   @container (max-width: 680px) {
     .panel { position: absolute; inset: 0; width: auto; border-left: 0; }
