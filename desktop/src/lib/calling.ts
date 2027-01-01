@@ -197,6 +197,7 @@ export class Calling {
         this.answering = true;
         this.think();
       } else {
+        this.answering = false;
         this.set({ phase: "listening" });
       }
     }

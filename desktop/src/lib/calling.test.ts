@@ -119,6 +119,19 @@ describe("ligação", () => {
     expect(s.calling.view.phase).toBe("listening");
   });
 
+  it("sem resposta da ligação por vir, o estado não volta a pensando", async () => {
+    const s = await answered();
+    s.blocks(1, 0.2);
+    s.blocks(2, 0);
+    await settle();
+    // Something written asked for permission, and nothing of the call follows.
+    s.calling.hear({ path: "esp/ana", waiting: true });
+    s.calling.hear({ path: "esp/ana", waiting: false, working: false });
+    s.calling.hear({ path: "esp/ana", audio: "um", turn: 0 });
+    s.idle();
+    expect(s.calling.view.phase).toBe("listening");
+  });
+
   it("mudo não ouve", async () => {
     const s = await answered();
     s.calling.mute(true);

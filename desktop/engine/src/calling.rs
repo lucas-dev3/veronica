@@ -514,9 +514,10 @@ impl Server {
 
     /// What is answered on the screen during the call is part of it.
     pub(super) fn answered_in_call(&mut self, path: &str, text: &str) {
-        if self.call.as_ref().is_some_and(|c| !c.group && c.target == path) {
-            self.chat(path).voiced.lock().unwrap_or_else(|e| e.into_inner()).push(text.into());
-        }
+        let Some(on) = self.call.as_mut().filter(|c| !c.group && c.target == path) else { return };
+        // The turn it starts is of the call before it begins.
+        on.answers.entry(path.into()).or_default().answering = true;
+        self.chat(path).voiced.lock().unwrap_or_else(|e| e.into_inner()).push(text.into());
     }
 
     /// Tells the call when someone starts or stops waiting on the screen, and,
@@ -531,8 +532,12 @@ impl Server {
         asking.sort();
         let waiting = asking.into_iter().next();
         if waiting != on.waiting {
-            // Dismissed, nothing goes on and there is nothing to wait for.
-            let working = self.chats.iter().any(|(key, c)| on.member(key).is_some() && c.working());
+            // Whether an answer of the call is to come: dismissed, or asked by
+            // what was written, there is nothing to wait for.
+            let working = match on.group {
+                true => on.pending,
+                false => self.chats.get(&on.target).is_some_and(Live::working) && on.answers.get(&on.target).is_some_and(|a| a.answering),
+            };
             let who = waiting.clone().or_else(|| on.waiting.take());
             told.push(on.event(json!({"waiting": waiting.is_some(), "working": working, "who": who})));
             on.waiting = waiting;

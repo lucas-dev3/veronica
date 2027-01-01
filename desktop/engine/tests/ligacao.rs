@@ -435,3 +435,41 @@ fn na_ligacao_com_um_agente_o_que_se_diz_nao_responde_ao_que_espera_na_tela() {
     drop(app);
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// The call messages until waiting ends: whether a turn of the call follows.
+fn follows(app: &mut App) -> serde_json::Value {
+    told_until(app, |all| all.iter().any(|m| m["waiting"] == false)).pop().unwrap()["working"].clone()
+}
+
+#[test]
+fn permissao_de_mensagem_escrita_nao_deixa_a_ligacao_esperando_resposta() {
+    let (root, mut app, _) = grouped("ligacao-escrita", "esp/ana");
+    app.ok("channel.open", json!({"name": "time"}));
+    app.ok("call.start", json!({"room": "time"}));
+    // Written in the group: no answer of it is heard, so none is waited for.
+    app.ok("channel.post", json!({"name": "time", "text": "@dora rode echo dora"}));
+    heard(&mut app, "waiting");
+    app.until("o pedido", |app| app.seen["channel"]["permits"][0]["id"].is_string());
+    let permit = app.seen["channel"]["permits"][0].clone();
+    app.ok("permit", json!({"path": permit["path"], "id": permit["id"], "answer": "allow"}));
+    assert_eq!(follows(&mut app), false);
+    app.ok("call.end", json!({}));
+
+    // With one agent, the same; and a question answered on the screen is part
+    // of the call.
+    app.ok("open", json!({"path": "esp/dora"}));
+    app.ok("call.start", json!({"path": "esp/dora"}));
+    app.ok("send", json!({"path": "esp/dora", "text": "usos: [[\"shell\", {\"command\": \"echo oi\"}]]"}));
+    app.until("o pedido", |app| app.seen["conversation"]["permit"]["id"].is_string());
+    let id = app.seen["conversation"]["permit"]["id"].clone();
+    app.ok("permit", json!({"path": "esp/dora", "id": id, "answer": "allow"}));
+    assert_eq!(follows(&mut app), false);
+    app.ok("call.end", json!({}));
+    app.ok("call.start", json!({"path": "esp/ana"}));
+    app.ok("call.say", json!({"path": "esp/ana", "text": "pergunta"}));
+    heard(&mut app, "waiting");
+    app.ok("answer", json!({"path": "esp/ana", "answers": [{"selected": ["um"], "text": ""}]}));
+    assert_eq!(follows(&mut app), true);
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
