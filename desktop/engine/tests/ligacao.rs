@@ -511,3 +511,18 @@ fn grupo_01_o_turno_cortado_antes_de_comecar_nao_e_falado() {
     drop(app);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn grupo_01_quem_espera_o_limite_voltar_da_o_motivo_e_passa_a_vez() {
+    let (root, mut app, _) = grouped("ligacao-grupo-limite", "esp/ana");
+    app.ok("call.start", json!({"room": "time"}));
+    app.ok("call.say", json!({"room": "time", "text": "segure com limite, ana e bia"}));
+    let working = |all: &[serde_json::Value], who: &str| all.iter().any(|m| m["who"] == who && m["working"] == false);
+    // Ana spoke and waits, alive; bia is heard meanwhile.
+    let all = told_until(&mut app, |all| of(all, "esp/bia").contains("bia respondeu."));
+    assert!(!working(&all, "esp/ana"), "{all:?}");
+    let told = all.iter().filter_map(|m| m["notice"].as_str()).find(|n| n.contains("limite de uso")).unwrap_or_default();
+    assert!(told.starts_with("esp/ana: o limite de uso da conta acabou: o turno espera até"), "{all:?}");
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}

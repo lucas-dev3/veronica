@@ -364,6 +364,12 @@ while True:
                 # asked answers while it does.
                 if me in ("ana", "dora"):
                     answer(me + " segura.")
+                    if "limite" in asked:
+                        # Back in a moment: the turn waits for it.
+                        say(type="rate_limit_event", rate_limit_info={"unifiedWindows": {"five_hour": {
+                            "utilization": 1.0, "status": "rejected", "resetsAt": int(time.time()) + 3000}}})
+                        done(is_error=True, terminal_reason="api_error", result="You've hit your limit")
+                        continue
                     time.sleep(3)
                     answer(me + " soltou.")
                 else:
