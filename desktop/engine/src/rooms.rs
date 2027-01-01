@@ -182,6 +182,8 @@ pub struct Turn {
     pub careful: bool,
     /// The user's request, in the turn that first takes it.
     pub called: String,
+    /// The id of the user's message everything started from.
+    pub origin: String,
 }
 
 pub enum Action {
@@ -639,6 +641,7 @@ impl Room {
             }
             let (owner, kind) = (task.owner.clone(), task.kind);
             let system = self.guidance(&all, task);
+            let origin = task.origin.clone();
             // Only the user calls a skill, and once: with the results of others
             // the conversation has it already.
             let called = if kind == Kind::Root && task.fresh.is_empty() { task.instruction.clone() } else { String::new() };
@@ -650,7 +653,7 @@ impl Room {
             }
             self.busy.insert(owner.clone(), at);
             let tools = NAMES.iter().take(if kind == Kind::Reply { 2 } else { NAMES.len() }).map(|n| n.to_string()).collect();
-            actions.push(Action::Run(Turn { key: key(&self.def.name, &owner), input, system, tools, careful, called }));
+            actions.push(Action::Run(Turn { key: key(&self.def.name, &owner), input, system, tools, careful, called, origin }));
         }
     }
 
@@ -1070,6 +1073,15 @@ impl Rooms {
             out["routing"] = true.into();
         }
         Ok(out)
+    }
+
+    /// What the group told by itself after the message number `after` (why a
+    /// member did not answer, why nobody does), and the last number there is.
+    pub fn notices(&mut self, home: &Path, name: &str, after: u64) -> (Vec<String>, u64) {
+        let Ok(room) = self.room(home, name) else { return (Vec::new(), after) };
+        let last = room.messages.last().map_or(0, Message::number);
+        let news = room.messages.iter().filter(|m| m.number() > after && m.kind == "system" && m.to.is_empty());
+        (news.map(|m| m.text.clone()).collect(), last)
     }
 
     /// Who wrote a message of an agent, whether who reads it must ask, and

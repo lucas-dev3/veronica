@@ -1,27 +1,92 @@
-//! The call of the app with an agent: what is said goes as a message, and the
-//! answer to it is spoken as it is written.
+//! The call of the app with an agent or a group: what is said goes as a
+//! message, and the answers to it are spoken as they are written, one of those
+//! who answer at a time.
 use super::*;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 
 use crate::agents::BUILTIN;
 use crate::call::{self, Sentences, Sound, Speaker};
+use crate::floor::Floor;
+use std::collections::HashSet;
 use crate::mouth::{self, Mouth};
 use crate::voice::Voice;
 
-pub(super) struct Call {
-    path: String,
-    speaker: Speaker,
+/// What one of the call is writing.
+#[derive(Default)]
+struct Answer {
     sentences: Sentences,
     /// The turn that runs answers what was said in the call.
     answering: bool,
-    /// The agent waits for an answer on the screen.
-    waiting: bool,
+}
+
+pub(super) struct Call {
+    /// The agent called, or the group.
+    target: String,
+    group: bool,
+    speaker: Speaker,
+    floor: Floor,
+    /// Of each agent that answers, by its path.
+    answers: HashMap<String, Answer>,
+    /// Of a group: the messages said in the call, by id; the turns that come
+    /// of them are spoken.
+    asked: HashSet<String>,
+    /// Members with such a turn given and not begun.
+    due: HashSet<String>,
+    /// The lead of the group.
+    lead: String,
+    /// Who waits for an answer on the screen.
+    waiting: Option<String>,
+    /// Something said to the group is still being answered.
+    pending: bool,
+    /// The last message of the group looked at.
+    seen: u64,
 }
 
 impl Call {
-    fn say(&self, sentences: Vec<String>) {
-        sentences.into_iter().for_each(|s| self.speaker.say(&self.path, s));
+    /// A message of the call, about who was called.
+    fn event(&self, mut said: Value) -> Value {
+        said["type"] = "call".into();
+        said[if self.group { "room" } else { "path" }] = self.target.clone().into();
+        said
+    }
+
+    /// The agent of the call that the conversation `key` is of.
+    fn member(&self, key: &str) -> Option<String> {
+        match self.group {
+            true => rooms::split(key).filter(|(room, _)| *room == self.target).map(|(_, member)| member.into()),
+            false => (key == self.target).then(|| key.into()),
+        }
+    }
+
+    fn say(&mut self, who: &str, sentences: Vec<String>) {
+        for sentence in sentences {
+            for (who, sentence) in self.floor.feed(who, sentence) {
+                self.speaker.say(&who, sentence);
+            }
+        }
+    }
+
+    /// What is left of what `who` wrote.
+    fn flush(&mut self, who: &str) {
+        let rest = self.answers.entry(who.into()).or_default().sentences.finish();
+        self.say(who, rest);
+    }
+
+    fn free(&mut self, who: &str) {
+        for (who, sentence) in self.floor.end(who) {
+            self.speaker.say(&who, sentence);
+        }
+    }
+
+    /// Spoken over: nothing of what was being answered is said any more.
+    fn hush(&mut self) -> u64 {
+        self.answers.clear();
+        self.asked.clear();
+        self.due.clear();
+        self.floor.clear();
+        self.pending = false;
+        self.speaker.hush()
     }
 }
 
@@ -180,28 +245,45 @@ impl Server {
                 Ok(None)
             }
             "call.start" => {
-                let path = text("path").to_string();
-                self.known(&path)?;
+                if self.call.is_some() {
+                    return Err("já há uma ligação aberta".into());
+                }
+                let (group, mut target) = (!text("room").is_empty(), text("room").to_string());
+                let (mut lead, mut greets) = (String::new(), String::new());
+                if group {
+                    let def = self.rooms.get(&self.home, &target)?;
+                    lead = def["lead"].as_str().unwrap_or_default().into();
+                    greets = if lead.is_empty() { def["members"][0].as_str().unwrap_or_default().into() } else { lead.clone() };
+                } else {
+                    target = text("path").into();
+                    self.known(&target)?;
+                    greets.clone_from(&target);
+                }
                 let config = call::config(&self.home);
                 if !self.can_speak(&config) {
                     return Err("escolha a voz em Configurações, Voz".into());
                 }
-                let (back, of) = (self.back.clone(), path.clone());
+                let seen = if group { self.rooms.notices(&self.home, &target, 0).1 } else { 0 };
+                let (back, of, about) = (self.back.clone(), target.clone(), if group { "room" } else { "path" });
                 let mut casting = Casting::new(self.home.clone(), &self.tools.voice, config);
                 let speaker = Speaker::start(move |who, text| casting.speak(who, text), move |mut said| {
                     said["type"] = "call".into();
-                    said["path"] = of.clone().into();
+                    said[about] = of.clone().into();
                     let _ = back.send(Event::Say(said));
                 });
-                speaker.say(&path, call::cue("hello").unwrap_or_default().into());
-                self.call = Some(Call { path, speaker, sentences: Default::default(), answering: false, waiting: false });
+                speaker.say(&greets, call::cue("hello").unwrap_or_default().into());
+                self.call = Some(Call { target, group, speaker, floor: Default::default(), answers: Default::default(), asked: Default::default(), due: Default::default(), lead, waiting: None, pending: false, seen });
                 Ok(None)
             }
             "call.say" => {
-                let path = self.call.as_ref().ok_or("não há ligação")?.path.clone();
+                let on = self.call.as_ref().ok_or("não há ligação")?;
+                let (path, group) = (on.target.clone(), on.group);
                 let said = text("text").trim().to_string();
                 if said.is_empty() {
                     return Err("a mensagem está vazia".into());
+                }
+                if group {
+                    return self.say_to_group(&path, &said).map(|()| None);
                 }
                 let chat = self.chat(&path);
                 // Nothing said answers, approves or throws away what waits.
@@ -213,20 +295,20 @@ impl Server {
             }
             "call.cue" => {
                 if let (Some(on), Some(cue)) = (&self.call, call::cue(text("cue"))) {
-                    on.speaker.say(&on.path, cue.into());
+                    // Of a group, who waits says it, else the lead.
+                    let who = on.waiting.as_ref().unwrap_or(if on.group { &on.lead } else { &on.target });
+                    on.speaker.say(who, cue.into());
                 }
                 Ok(None)
             }
             // The person speaks over: what was to be said of this answer is not.
             "call.hush" => {
                 let Some(on) = &mut self.call else { return Ok(None) };
-                on.answering = false;
-                on.sentences = Default::default();
-                Ok(Some(json!({"turn": on.speaker.hush()})))
+                Ok(Some(json!({"turn": on.hush()})))
             }
             "call.end" => {
-                if let Some(on) = self.call.take() {
-                    on.speaker.hush();
+                if let Some(mut on) = self.call.take() {
+                    on.hush();
                 }
                 Ok(None)
             }
@@ -364,58 +446,121 @@ impl Server {
         call::host(&accounts::of_agent(&all, &agent.backend, &agent.provider)?.kind)
     }
 
-    pub(super) fn hear_call(&mut self, path: &str, report: &Report) {
-        let Some(on) = self.call.as_mut().filter(|c| c.path == path) else { return };
+    /// What was said in a call of a group is posted there: the members it
+    /// names answer, else whom the lead picks.
+    fn say_to_group(&mut self, room: &str, said: &str) -> Result<(), String> {
+        // Nothing said answers, approves or throws away what waits.
+        if self.chats.iter().any(|(key, c)| c.permit.is_some() && rooms::split(key).is_some_and(|(of, _)| of == room)) {
+            return Err("o agente espera uma resposta na tela".into());
+        }
+        let def = self.rooms.get(&self.home, room)?;
+        let members: Vec<String> = serde_json::from_value(def["members"].clone()).map_err(|e| e.to_string())?;
+        let (id, actions) = self.rooms.post_to(&self.home, room, said, rooms::named(&members, said))?;
+        if let Some(on) = &mut self.call {
+            on.asked.insert(id);
+            on.pending = true;
+        }
+        self.run_rooms(Ok(actions));
+        Ok(())
+    }
+
+    /// A turn of a group that is about to be given: one that comes of what was
+    /// said in the call goes as said in it.
+    pub(super) fn voice_turn(&mut self, key: &str, origin: &str, input: &str) {
+        let Some(on) = self.call.as_mut().filter(|c| c.group && c.asked.contains(origin)) else { return };
+        let Some(member) = on.member(key) else { return };
+        on.due.insert(member);
+        self.chat(key).voiced.lock().unwrap_or_else(|e| e.into_inner()).push(input.into());
+    }
+
+    pub(super) fn hear_call(&mut self, key: &str, report: &Report) {
+        let Some(on) = &mut self.call else { return };
+        let Some(who) = on.member(key) else { return };
+        let mut tell = None;
         match report {
-            Report::Spoken => {
-                on.answering = true;
-                on.sentences = Default::default();
+            // One of a group that was spoken over before it began says nothing.
+            Report::Spoken if !on.group || on.due.remove(&who) => {
+                on.answers.insert(who.clone(), Answer { answering: true, ..Default::default() });
+                tell = on.group.then(|| json!({"who": who, "working": true}));
             }
-            Report::Text(piece) if on.answering => {
-                let ready = on.sentences.feed(piece);
-                on.say(ready);
+            Report::Text(piece) => {
+                if let Some(answer) = on.answers.get_mut(&who).filter(|a| a.answering) {
+                    let ready = answer.sentences.feed(piece);
+                    on.say(&who, ready);
+                }
             }
             // A text ends where a tool is called or its message is complete.
-            Report::Tool(Some(_)) => {
-                let rest = on.sentences.finish();
-                on.say(rest);
-            }
-            Report::Message(m) if m.role == "assistant" => {
-                let rest = on.sentences.finish();
-                on.say(rest);
+            Report::Tool(Some(_)) => on.flush(&who),
+            Report::Message(m) if m.role == "assistant" => on.flush(&who),
+            // It waits for the limit of its account: the others do not.
+            Report::Note(_, text) if on.group && text.contains("limite de uso") && on.answers.get(&who).is_some_and(|a| a.answering) => {
+                on.flush(&who);
+                on.free(&who);
+                tell = Some(json!({"who": who, "notice": format!("{who}: {text}")}));
             }
             Report::End(..) => {
-                let rest = on.sentences.finish();
-                on.say(rest);
-                if std::mem::take(&mut on.answering) {
-                    let done = json!({"type": "call", "path": path, "done": true});
-                    self.write(&done);
+                on.flush(&who);
+                on.free(&who);
+                if on.answers.remove(&who).is_some_and(|a| a.answering) {
+                    tell = Some(if on.group { json!({"who": who, "working": false}) } else { json!({"who": who, "done": true}) });
                 }
             }
             _ => {}
+        }
+        if let Some(said) = tell.map(|said| on.event(said)) {
+            self.write(&said);
         }
     }
 
     /// What is answered on the screen during the call is part of it.
     pub(super) fn answered_in_call(&mut self, path: &str, text: &str) {
-        if self.call.as_ref().is_some_and(|c| c.path == path) {
+        if self.call.as_ref().is_some_and(|c| !c.group && c.target == path) {
             self.chat(path).voiced.lock().unwrap_or_else(|e| e.into_inner()).push(text.into());
         }
     }
 
-    /// Tells the call when the agent starts or stops waiting on the screen.
+    /// Tells the call when someone starts or stops waiting on the screen, and,
+    /// of a group, why one did not answer and when all is answered.
     pub(super) fn call_watch(&mut self) {
         let Some(on) = &mut self.call else { return };
-        let chat = self.chats.get(&on.path);
-        let waiting = chat.is_some_and(|c| c.permit.is_some() || c.question.is_some());
-        // Dismissed, nothing goes on and there is nothing to wait for.
-        let working = chat.is_some_and(Live::working);
-        if waiting == on.waiting {
-            return;
+        let mut told = Vec::new();
+        // A question of a member of a group is not answered on the screen: it
+        // fails the task, and the group says so.
+        let waits = |key: &str| self.chats.get(key).is_some_and(|c| c.permit.is_some() || !on.group && c.question.is_some());
+        let mut asking: Vec<String> = self.chats.keys().filter(|k| waits(k)).filter_map(|k| on.member(k)).collect();
+        asking.sort();
+        let waiting = asking.into_iter().next();
+        if waiting != on.waiting {
+            // Dismissed, nothing goes on and there is nothing to wait for.
+            let working = self.chats.iter().any(|(key, c)| on.member(key).is_some() && c.working());
+            let who = waiting.clone().or_else(|| on.waiting.take());
+            told.push(on.event(json!({"waiting": waiting.is_some(), "working": working, "who": who})));
+            on.waiting = waiting;
         }
-        on.waiting = waiting;
-        let said = json!({"type": "call", "path": on.path, "waiting": waiting, "working": working});
-        self.write(&said);
+        if on.group {
+            let (notices, seen) = self.rooms.notices(&self.home, &on.target, on.seen);
+            on.seen = seen;
+            told.extend(notices.into_iter().map(|notice| on.event(json!({ "notice": notice }))));
+            if on.pending && !self.rooms.busy(&on.target) && !on.answers.values().any(|a| a.answering) {
+                on.pending = false;
+                told.push(on.event(json!({"done": true})));
+            }
+        }
+        told.iter().for_each(|said| self.write(said));
+    }
+
+    /// The call ends by itself when who was called is no more.
+    pub(super) fn call_gone(&mut self) {
+        let Some(on) = &self.call else { return };
+        let why = match on.group {
+            true => self.rooms.get(&self.home, &on.target).is_err().then_some("o grupo foi apagado"),
+            false => self.known(&on.target).is_err().then_some("o agente foi apagado ou mudou de lugar"),
+        };
+        let Some(why) = why else { return };
+        if let Some(mut on) = self.call.take() {
+            on.hush();
+            self.write(&on.event(json!({ "ended": why })));
+        }
     }
 }
 

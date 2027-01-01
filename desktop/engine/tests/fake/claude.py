@@ -345,6 +345,12 @@ while True:
             elif asked == "quebre":
                 done(subtype="error_during_execution", is_error=True)
                 continue
+            elif asked == "esgote":
+                # The limit only comes back in days: the turn does not wait.
+                say(type="rate_limit_event", rate_limit_info={"unifiedWindows": {"five_hour": {
+                    "utilization": 1.0, "status": "rejected", "resetsAt": int(time.time()) + 200000}}})
+                done(is_error=True, terminal_reason="api_error", result="You've hit your limit")
+                continue
             elif asked == "trave":
                 use("shell", {"command": "sleep 30"})
                 while True:

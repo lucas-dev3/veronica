@@ -228,3 +228,182 @@ fn voz_01_cada_ligacao_sai_com_a_voz_de_quem_atende() {
     drop(app);
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// A group of the team, led by `lead`, on a call with ElevenLabs.
+fn grouped(name: &str, lead: &str) -> (std::path::PathBuf, App, Arc<Mutex<Vec<String>>>) {
+    let (url, asked) = eleven();
+    let root = team(name);
+    let mut app = App::open_speaking(&root, &url);
+    app.ok("call.key", json!({"key": "boa-genero"}));
+    for (path, voice) in [("esp/ana", "fem1"), ("esp/bia", "fem2"), ("esp/dora", "mas1")] {
+        app.ok("agent.update", json!({"path": path, "agent": {"voz": voice}}));
+    }
+    app.ok("channel.create", json!({"channel": {"name": "time", "members": ["esp/ana", "esp/bia", "esp/caio", "esp/dora"], "lead": lead}}));
+    (root, app, asked)
+}
+
+fn spoken(asked: &Arc<Mutex<Vec<String>>>) -> usize {
+    asked.lock().unwrap().iter().filter(|r| r.starts_with("POST /v1/text-to-speech/")).count()
+}
+
+/// What is told of the call until `ready` says it is enough.
+fn told_until(app: &mut App, ready: impl Fn(&[serde_json::Value]) -> bool) -> Vec<serde_json::Value> {
+    let mut all = Vec::new();
+    while !ready(&all) {
+        let m = app.hear();
+        if m["type"] == "call" {
+            all.push(m);
+        }
+    }
+    all
+}
+
+/// Until the group is done and `sounds` sentences after that were heard too.
+fn round(app: &mut App, sounds: usize) -> Vec<serde_json::Value> {
+    told_until(app, |all| all.iter().any(|m| m["done"] == true) && all.iter().filter(|m| m["audio"].is_string()).count() >= sounds)
+}
+
+/// Who was heard and what, in order.
+fn heard_of(all: &[serde_json::Value]) -> Vec<(String, String)> {
+    all.iter().filter(|m| m["audio"].is_string()).map(|m| (m["who"].as_str().unwrap().into(), m["text"].as_str().unwrap().into())).collect()
+}
+
+fn of(all: &[serde_json::Value], who: &str) -> String {
+    heard_of(all).into_iter().filter(|(w, _)| w == who).map(|(_, text)| text).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn grupo_01_a_fala_vai_ao_grupo_e_cada_um_responde_com_a_sua_voz() {
+    let (root, mut app, asked) = grouped("ligacao-grupo", "esp/ana");
+    app.ok("call.start", json!({"room": "time"}));
+    let hello = heard(&mut app, "audio").pop().unwrap();
+    assert_eq!((&hello["room"], &hello["who"], &hello["text"]), (&json!("time"), &json!("esp/ana"), &json!("Alô?")));
+    assert!(hello.get("path").is_none(), "{hello}");
+    // One call at a time, of any kind.
+    assert_eq!(app.error("call.start", json!({"path": "esp/caio"}))["message"], "já há uma ligação aberta");
+    assert_eq!(app.error("call.start", json!({"room": "time"}))["message"], "já há uma ligação aberta");
+
+    // Named, that one answers, in its voice, and is told to talk short.
+    app.ok("call.say", json!({"room": "time", "text": "Bia, tudo certo"}));
+    let all = round(&mut app, 1);
+    assert_eq!(heard_of(&all), [("esp/bia".to_string(), "bia fez: Bia, tudo certo".to_string())]);
+    assert_eq!(last_voice(&asked), "fem2");
+    let states: Vec<_> = all.iter().filter(|m| m["working"].is_boolean()).map(|m| (m["who"].clone(), m["working"].clone())).collect();
+    assert_eq!(states, [(json!("esp/bia"), json!(true)), (json!("esp/bia"), json!(false))]);
+    assert!(all.iter().all(|m| m["room"] == "time"), "{all:?}");
+    let received = std::fs::read_to_string(root.join("bin/recebidas.jsonl")).unwrap();
+    let turn = received.lines().map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()).find_map(|l| l["text"].as_str().filter(|t| t.starts_with("[sala time")).map(String::from)).unwrap();
+    assert!(turn.contains("[Ligação de voz: a sua resposta a esta mensagem será falada em voz alta. Responda curto"), "{turn}");
+    // What was said is a message of the group, without the note.
+    app.ok("channel.open", json!({"name": "time"}));
+    let messages = app.seen["channel"]["messages"].as_array().unwrap().clone();
+    assert_eq!((&messages[0]["kind"], &messages[0]["text"]), (&json!("user"), &json!("Bia, tudo certo")));
+
+    // Nobody named, and the lead picks nobody: the lead answers.
+    app.ok("call.say", json!({"room": "time", "text": "como vai o projeto"}));
+    let all = round(&mut app, 1);
+    assert_eq!(heard_of(&all), [("esp/ana".to_string(), "ana fez: como vai o projeto".to_string())]);
+    assert_eq!(last_voice(&asked), "fem1");
+
+    // Two named: each is heard whole, one after the other.
+    app.ok("call.say", json!({"room": "time", "text": "ana e bia. Opinem"}));
+    let all = told_until(&mut app, |all| all.iter().any(|m| m["done"] == true) && heard_of(all).iter().any(|h| h.1.ends_with("Opinem") && h.0 == "esp/ana") && heard_of(all).iter().any(|h| h.1.ends_with("Opinem") && h.0 == "esp/bia"));
+    let mut order: Vec<String> = heard_of(&all).into_iter().map(|(who, _)| who).collect();
+    assert_eq!(order.len(), 4, "{all:?}");
+    order.dedup();
+    assert_eq!(order.len(), 2, "sem intercalar: {all:?}");
+    assert_eq!(of(&all, "esp/ana"), "ana fez: ana e bia. Opinem");
+    assert_eq!(of(&all, "esp/bia"), "bia fez: ana e bia. Opinem");
+
+    // Written in the group during the call, it is not spoken.
+    let before = spoken(&asked);
+    app.ok("channel.post", json!({"name": "time", "text": "@bia escrito"}));
+    app.until("a resposta escrita", |app| app.seen["channel"].to_string().contains("bia fez: escrito"));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(spoken(&asked), before);
+
+    // The group gone, so is the call.
+    app.ok("channel.delete", json!({"name": "time"}));
+    // Told before the request is answered.
+    let ended = app.seen["call"].clone();
+    assert_eq!((&ended["room"], &ended["ended"]), (&json!("time"), &json!("o grupo foi apagado")));
+    assert_eq!(app.error("call.say", json!({"room": "time", "text": "oi"}))["message"], "não há ligação");
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn grupo_01_permissao_pausa_e_diz_qual_membro_espera() {
+    let (root, mut app, _) = grouped("ligacao-grupo-permissao", "esp/ana");
+    app.ok("channel.open", json!({"name": "time"}));
+    app.ok("call.start", json!({"room": "time"}));
+    app.ok("call.say", json!({"room": "time", "text": "rode echo dora"}));
+    let waiting = heard(&mut app, "waiting").pop().unwrap();
+    assert_eq!((&waiting["waiting"], &waiting["who"], &waiting["room"]), (&json!(true), &json!("esp/dora"), &json!("time")));
+    assert_eq!(app.error("call.say", json!({"room": "time", "text": "pode"}))["message"], "o agente espera uma resposta na tela");
+    app.until("o pedido", |app| app.seen["channel"]["permits"][0]["id"].is_string());
+    let permit = app.seen["channel"]["permits"][0].clone();
+    app.ok("permit", json!({"path": permit["path"], "id": permit["id"], "answer": "allow"}));
+    let all = told_until(&mut app, |all| all.iter().any(|m| m["done"] == true) && !of(all, "esp/dora").is_empty());
+    assert!(all.iter().any(|m| m["waiting"] == false && m["who"] == "esp/dora"), "{all:?}");
+    assert_eq!(of(&all, "esp/dora"), "dora rodou");
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn grupo_01_quem_falha_ou_esta_sem_limite_da_o_motivo_e_a_ligacao_segue() {
+    let (root, mut app, _) = grouped("ligacao-grupo-falha", "esp/ana");
+    app.ok("call.start", json!({"room": "time"}));
+    let notices = |all: &[serde_json::Value]| all.iter().filter_map(|m| m["notice"].as_str().map(String::from)).collect::<Vec<_>>();
+
+    app.ok("call.say", json!({"room": "time", "text": "quebre"}));
+    let all = told_until(&mut app, |all| all.iter().any(|m| m["done"] == true));
+    assert!(notices(&all).iter().any(|n| n.starts_with("esp/ana não concluiu")), "{all:?}");
+
+    app.ok("call.say", json!({"room": "time", "text": "esgote"}));
+    let all = told_until(&mut app, |all| all.iter().any(|m| m["done"] == true));
+    assert!(notices(&all).iter().any(|n| n.starts_with("esp/ana") && n.contains("limite de uso")), "{all:?}");
+
+    app.ok("call.say", json!({"room": "time", "text": "bia, e você"}));
+    let all = round(&mut app, 1);
+    assert_eq!(of(&all, "esp/bia"), "bia fez: bia, e você");
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn grupo_01_falar_por_cima_descarta_as_falas_sem_parar_os_agentes() {
+    let (root, mut app, asked) = grouped("ligacao-grupo-corte", "esp/ana");
+    app.ok("channel.open", json!({"name": "time"}));
+    app.ok("call.start", json!({"room": "time"}));
+    heard(&mut app, "audio");
+    app.ok("call.say", json!({"room": "time", "text": "rode sleep 2 && echo bia"}));
+    told_until(&mut app, |all| all.iter().any(|m| m["who"] == "esp/bia" && m["working"] == true));
+    assert!(app.ok("call.hush", json!({}))["turn"].as_u64().unwrap() > 0);
+    let before = spoken(&asked);
+    // The member goes on, and its answer is in the group.
+    app.until("a resposta", |app| app.seen["channel"].to_string().contains("bia rodou"));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(spoken(&asked), before);
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn grupo_01_sem_lider_a_ligacao_explica_e_o_agente_apagado_a_encerra() {
+    let (root, mut app, _) = grouped("ligacao-grupo-sem-lider", "");
+    app.ok("call.start", json!({"room": "time"}));
+    app.ok("call.say", json!({"room": "time", "text": "bom dia"}));
+    let all = told_until(&mut app, |all| all.iter().any(|m| m["done"] == true));
+    assert!(all.iter().any(|m| m["notice"].as_str().is_some_and(|n| n.contains("não tem um líder"))), "{all:?}");
+    app.ok("call.end", json!({}));
+
+    app.ok("call.start", json!({"path": "esp/caio"}));
+    app.ok("agent.delete", json!({"path": "esp/caio"}));
+    let ended = app.seen["call"].clone();
+    assert_eq!((&ended["path"], &ended["ended"]), (&json!("esp/caio"), &json!("o agente foi apagado ou mudou de lugar")));
+    assert_eq!(app.error("call.say", json!({"path": "esp/caio", "text": "oi"}))["message"], "não há ligação");
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}

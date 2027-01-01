@@ -865,6 +865,7 @@ impl Server {
                     let chat = self.chat(&turn.key);
                     *chat.aside.lock().unwrap_or_else(|e| e.into_inner()) = Some(Aside { system: turn.system, tools: turn.tools, called: turn.called });
                     self.set_careful(&turn.key, turn.careful);
+                    self.voice_turn(&turn.key, &turn.origin, &turn.input);
                     self.chat(&turn.key).deliver(turn.input);
                 }
                 rooms::Action::Cancel(key) => {
@@ -1506,6 +1507,7 @@ impl Server {
                         self.watch = self.watch.take().filter(|w| w.path != path);
                     }
                     self.dispatch();
+                    self.call_gone();
                 }
                 Ok(result)
             }
@@ -1645,6 +1647,7 @@ impl Server {
             }
         }
         self.dispatch();
+        self.call_gone();
         Ok(format!("espaço alterado: {new}"))
     }
 
@@ -1661,6 +1664,7 @@ impl Server {
             }
         }
         self.gone("channel", name, None);
+        self.call_gone();
         Ok(())
     }
 
