@@ -14,10 +14,13 @@ seção `## X.Y.Z` antes de criar a tag: sem ela a versão não é publicada.
 ### Mudou
 
 - Em contas do Claude, a conferência de término de cada resposta usa o Haiku, e não mais o modelo do agente.
+- Menos gasto em conversas longas: quando notas, skills ou bibliotecas mudam no meio da conversa, o agente é avisado na mensagem seguinte, sem gravar o histórico inteiro de novo no cache. Uma skill ou biblioteca removida pode continuar listada por até uma hora.
 
 ### Correções
 
 - Quando a chave do ElevenLabs é recusada, o app diz o motivo.
+- Uma resposta longa não é mais tomada como incompleta, o que fazia o agente trabalhar de novo à toa.
+- Uma nota essencial apagada sai das instruções do agente já no turno seguinte.
 
 ## 0.5.0
 
