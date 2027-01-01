@@ -61,7 +61,7 @@
 {/if}
 
 <style>
-  .screen { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--bg); }
+  .screen { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: var(--canvas); }
   .small { position: absolute; top: 16px; right: 24px; }
   h2 { margin: 6px 0 0; font-size: 26px; }
   p { margin: 0; max-width: 420px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -73,7 +73,7 @@
   .wave i { width: 5px; height: 100%; border-radius: 3px; background: var(--accent); transition: transform 90ms linear; }
   .keys { display: flex; gap: 12px; margin-top: 18px; }
   .off { background: #c6362f; border-color: #c6362f; color: #fff; }
-  .bar { position: fixed; z-index: 60; right: 20px; bottom: 44px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 14px; background: var(--bg); box-shadow: 0 8px 30px rgb(0 0 0 / 0.35); }
+  .bar { position: fixed; z-index: 60; right: 20px; bottom: 44px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 14px; background: var(--canvas); box-shadow: 0 8px 30px rgb(0 0 0 / 0.35); }
   .open { border: 0; background: none; color: var(--text); font-variant-numeric: tabular-nums; }
   @media (prefers-reduced-motion: reduce) { .face.ringing { animation: none; } .wave i { transition: none; } }
 </style>
