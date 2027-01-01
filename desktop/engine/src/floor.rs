@@ -32,7 +32,8 @@ impl Floor {
         Vec::new()
     }
 
-    /// The answer of `who` is over: what this frees to be said.
+    /// The answer of `who` is over, or stopped for a while: what this frees to
+    /// be said. Fed again, it waits its turn again.
     pub fn end(&mut self, who: &str) -> Vec<(String, String)> {
         let mut said = Vec::new();
         if self.holder.as_deref() != Some(who) {

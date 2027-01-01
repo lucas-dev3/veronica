@@ -490,12 +490,15 @@ impl Server {
                 }
             }
             // A text ends where a tool is called or its message is complete.
-            Report::Tool(Some(_)) => on.flush(&who),
-            Report::Message(m) if m.role == "assistant" => on.flush(&who),
-            // It waits for the limit of its account: the others do not.
-            Report::Note(_, text) if on.group && text.contains("limite de uso") && on.answers.get(&who).is_some_and(|a| a.answering) => {
+            // While it runs, or waits for a permission or for the limit of its
+            // account, the others are heard.
+            Report::Tool(Some(_)) => {
                 on.flush(&who);
                 on.free(&who);
+            }
+            Report::Message(m) if m.role == "assistant" => on.flush(&who),
+            // It waits for the limit of its account, as a tool of its turn.
+            Report::Note(_, text) if on.group && text.contains("limite de uso") && on.answers.get(&who).is_some_and(|a| a.answering) => {
                 tell = Some(json!({"who": who, "notice": format!("{who}: {text}")}));
             }
             Report::End(..) => {

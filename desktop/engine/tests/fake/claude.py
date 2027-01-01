@@ -370,6 +370,8 @@ while True:
                             "utilization": 1.0, "status": "rejected", "resetsAt": int(time.time()) + 3000}}})
                         done(is_error=True, terminal_reason="api_error", result="You've hit your limit")
                         continue
+                    if "pedido" in asked:
+                        use("shell", {"command": "echo oi"})
                     time.sleep(3)
                     answer(me + " soltou.")
                 else:

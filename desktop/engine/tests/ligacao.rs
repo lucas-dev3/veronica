@@ -542,3 +542,17 @@ fn voz_01_o_que_se_escolhe_enquanto_a_chave_e_conferida_fica() {
     drop(app);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn grupo_01_quem_espera_permissao_nao_deixa_os_outros_mudos() {
+    let (root, mut app, _) = grouped("ligacao-grupo-pedido", "esp/ana");
+    app.ok("channel.open", json!({"name": "time"}));
+    app.ok("call.start", json!({"room": "time"}));
+    // Dora speaks, then asks to run a command, and nobody answers it.
+    app.ok("call.say", json!({"room": "time", "text": "segure com pedido, dora e bia"}));
+    let all = told_until(&mut app, |all| of(all, "esp/bia").contains("bia respondeu."));
+    assert_eq!(of(&all, "esp/dora"), "dora segura.");
+    assert!(all.iter().any(|m| m["waiting"] == true && m["who"] == "esp/dora"), "{all:?}");
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
