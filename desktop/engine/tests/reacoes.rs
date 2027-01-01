@@ -51,6 +51,12 @@ impl App {
         self.seen["marks"]["marks"][conv][0]["reactions"].clone()
     }
 
+    /// The instructions of the process that read the last message.
+    fn system(&self) -> String {
+        let data = fs::read_to_string(self.root.join("bin/recebidas.jsonl")).unwrap_or_default();
+        serde_json::from_str::<Value>(data.lines().last().unwrap()).unwrap()["system"].as_str().unwrap().into()
+    }
+
     /// What the models were given, in order.
     fn given(&self) -> Vec<String> {
         let data = fs::read_to_string(self.root.join("bin/recebidas.jsonl")).unwrap_or_default();
@@ -191,6 +197,23 @@ fn o_elogio_vira_nota_e_tirar_a_reacao_apaga() {
     app.reacted("esp/ana", &first, "👍");
     app.reacted("esp/ana", &first, "🙏");
     assert_eq!(app.notes("esp/ana").len(), 1);
+}
+
+#[test]
+fn o_elogio_retirado_sai_das_instrucoes() {
+    let mut app = App::open_fake(&team("reacao-retirada-cache"));
+    let first = app.ask("esp/ana", "oi");
+    app.reacted("esp/ana", &first, "❤️");
+    // Past the life of the cache the note goes into the instructions.
+    let db = rusqlite::Connection::open(app.root.join("home/veronica.db")).unwrap();
+    db.execute("update state set marker = json_set(marker, '$.at', 0)", []).unwrap();
+    app.ask("esp/ana", "e agora");
+    assert!(app.system().contains("quero sempre assim"), "{}", app.system());
+    // The same reaction again takes it back.
+    app.reacted("esp/ana", &first, "❤️");
+    assert!(app.notes("esp/ana").is_empty());
+    app.ask("esp/ana", "de novo");
+    assert!(!app.system().contains("quero sempre assim"), "{}", app.system());
 }
 
 #[test]

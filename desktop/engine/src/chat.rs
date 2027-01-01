@@ -723,7 +723,7 @@ fn prepare(home: &Path, path: &str, aside: Option<Aside>, tools: &Tools) -> Resu
     let (reads, writes) = (given.iter().any(|t| t == "read_file"), given.iter().any(|t| t == "write_file"));
     given.retain(|t| (t != "attach_file" || reads) && (t != "get_attachment" || writes));
     let marker = session::marker(home, path);
-    let kept = listed::kept(&marker, &account.id, &given, chrono::Utc::now().timestamp()).filter(|_| account.kind == "claude-code");
+    let kept = listed::kept(&marker, &account.id, &given, &now, chrono::Utc::now().timestamp()).filter(|_| account.kind == "claude-code");
     let shown = kept.unwrap_or(&now).clone();
     if !shown[0].is_empty() {
         system.insert_str(notes_at, &format!("{}\n\n", shown[0]));

@@ -1634,6 +1634,40 @@ fn a_nota_apagada_pelo_usuario_sai_das_instrucoes_na_hora() {
     assert_eq!(read_last(&app), "oi");
 }
 
+// The instructions of the process that read the last message.
+fn system_of_last(app: &App) -> String {
+    received(app).last().unwrap()["system"].as_str().unwrap().to_string()
+}
+
+/// Ana in a session whose instructions list the note m1.
+fn with_note_in_instructions(mut app: App) -> App {
+    told(&mut app, "guarde essencial: Responder curto");
+    app.ok("conversation.clear", json!({"path": "esp/ana"}));
+    told(&mut app, "oi");
+    assert!(system_of_last(&app).contains("Responder curto"));
+    app
+}
+
+#[test]
+fn a_nota_apagada_no_meio_do_turno_sai_das_instrucoes() {
+    let mut app = with_note_in_instructions(asking("memoria-cache-meio", &["ana"]));
+    app.send("rode true");
+    app.until("esperando você");
+    app.ok("memory.forget", json!({"path": "esp/ana", "id": "m1"}));
+    answer(&mut app, "allow");
+    app.until("terminou");
+    told(&mut app, "oi");
+    assert!(!system_of_last(&app).contains("Responder curto"), "{}", system_of_last(&app));
+}
+
+#[test]
+fn a_nota_que_o_agente_esquece_sai_das_instrucoes() {
+    let mut app = with_note_in_instructions(App::start("memoria-cache-esquece"));
+    assert!(told(&mut app, "esqueça m1").contains("nota m1 apagada"));
+    told(&mut app, "oi");
+    assert!(!system_of_last(&app).contains("Responder curto"), "{}", system_of_last(&app));
+}
+
 #[test]
 fn apagar_o_agente_leva_as_notas() {
     let mut app = App::start("memoria-apagar");

@@ -189,6 +189,8 @@ while True:
         text = text[0]["text"]
     # What a message said in a call takes with it is not part of the request.
     text = text.split("\n\n[Ligação de voz")[0]
+    # Nor what it takes of the lists of the instructions.
+    text = text.split("\n\n[aviso da Veronica — não é o usuário] Mudou o que")[0]
     say(type="system", subtype="init", session_id=session, tools=tools,
         mcp_servers=[{"name": "veronica", "status": "connected"}])
     # Given again after the app closed: it is answered as the first time.

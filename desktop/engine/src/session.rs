@@ -344,15 +344,6 @@ pub fn save_marker(home: &Path, agent: &str, marker: &Marker) -> Result<(), Stri
     set_state(home, agent, "marker", Some(&data))
 }
 
-/// The next turn writes the lists of the instructions anew.
-pub fn thaw(home: &Path, agent: &str) -> Result<(), String> {
-    let mut kept = marker(home, agent);
-    if kept.listed.take().is_none() {
-        return Ok(());
-    }
-    save_marker(home, agent, &kept)
-}
-
 /// `column` of the agent's row: "marker" or "question".
 pub fn state(home: &Path, agent: &str, column: &str) -> Option<String> {
     let db = db::open(home).ok()?;
