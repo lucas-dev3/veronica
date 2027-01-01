@@ -154,3 +154,132 @@ describe("ligação", () => {
     expect(["desliga o servidor", "até mais tarde eu vejo"].some(goodbye)).toBe(false);
   });
 });
+
+/** A group called "produto", whose audios only begin when the player says so. */
+async function grouped(refused = "") {
+  const asked: [string, any][] = [];
+  const starts: (() => void)[] = [];
+  let busy = false;
+  const player: Player = {
+    ring: () => {},
+    hangup: () => {},
+    play: (_, started) => ((busy = true), void starts.push(started!)),
+    stop: () => ((busy = false), void (starts.length = 0)),
+    get busy() {
+      return busy;
+    },
+    onidle: () => {},
+    close: () => {},
+  };
+  const call = vi.fn(async (method: string, params?: any) => {
+    asked.push([method, params]);
+    if (method === "call.prepare") return { ok: true };
+    if (method === "call.hear") return { text: "como está o lançamento" };
+    if (method === "call.hush") return { turn: 1 };
+    if (method === "call.start" && refused) throw new Error(refused);
+    return undefined;
+  });
+  let feed = (_: Float32Array) => {};
+  const calling = new Calling({ room: "produto" }, call as never, player, () => {}, () => true, async (b) => ((feed = b), () => {}));
+  await calling.start();
+  const heard = (m: object) => calling.hear({ room: "produto", ...m });
+  const blocks = (seconds: number, level: number) => {
+    for (let i = 0; i < seconds * 10; i++) feed(block(level));
+  };
+  const start = () => starts.shift()!();
+  const idle = () => ((busy = false), player.onidle());
+  return { calling, asked, heard, blocks, start, idle, methods: () => asked.map((a) => a[0]) };
+}
+
+describe("ligação de grupo", () => {
+  it("chama e fala pelo grupo, e só ouve o que é dele", async () => {
+    const s = await grouped();
+    expect(s.asked.at(-1)).toEqual(["call.start", { room: "produto" }]);
+    s.calling.hear({ room: "outro", audio: "x", turn: 0 });
+    s.calling.hear({ path: "produto", audio: "x", turn: 0 });
+    expect(s.calling.view.phase).toBe("ringing");
+    s.heard({ audio: "oi", turn: 0, who: "produto/lia" });
+    s.start();
+    s.idle();
+    s.blocks(1, 0.2);
+    s.blocks(2, 0);
+    await settle();
+    expect(s.asked.find((a) => a[0] === "call.say")?.[1]).toEqual({ room: "produto", text: "como está o lançamento" });
+  });
+
+  it("quem fala é o dono do áudio que está tocando, não o do último que chegou", async () => {
+    const s = await grouped();
+    s.heard({ audio: "um", turn: 0, who: "lia" });
+    s.heard({ audio: "dois", turn: 0, who: "rui" });
+    s.start();
+    expect(s.calling.view.who).toBe("lia");
+    s.start();
+    expect(s.calling.view.who).toBe("rui");
+    s.idle();
+    expect(s.calling.view.who).toBe("");
+  });
+
+  it("guarda o estado de cada membro até o fim da resposta", async () => {
+    const s = await grouped();
+    s.heard({ who: "lia", working: true });
+    s.heard({ who: "rui", working: true });
+    expect(s.calling.view.members).toEqual({ lia: "working", rui: "working" });
+    s.heard({ who: "lia", working: false });
+    expect(s.calling.view.members).toEqual({ rui: "working" });
+    s.heard({ done: true });
+    expect(s.calling.view.members).toEqual({});
+  });
+
+  it("um membro que espera você na tela pausa o microfone e é dito qual", async () => {
+    const s = await grouped();
+    s.heard({ audio: "oi", turn: 0, who: "lia" });
+    s.idle();
+    s.heard({ waiting: true, working: true, who: "rui" });
+    expect(s.calling.view).toMatchObject({ phase: "waiting", members: { rui: "waiting" } });
+    s.blocks(1, 0.2);
+    s.blocks(2, 0);
+    await settle();
+    expect(s.methods()).not.toContain("call.hear");
+    s.heard({ waiting: false, working: true, who: "rui" });
+    expect(s.calling.view).toMatchObject({ phase: "thinking", members: { rui: "working" } });
+  });
+
+  it("interromper cala quem fala e limpa a fila", async () => {
+    const s = await grouped();
+    s.heard({ who: "rui", working: true });
+    s.heard({ audio: "um", turn: 0, who: "lia" });
+    s.heard({ audio: "dois", turn: 0, who: "rui" });
+    s.start();
+    s.calling.cut();
+    expect(s.methods()).toContain("call.hush");
+    expect(s.calling.view).toMatchObject({ phase: "listening", who: "", members: {} });
+    await settle();
+    s.heard({ audio: "velho", turn: 0, who: "rui" });
+    expect(s.calling.view.phase).toBe("listening");
+  });
+
+  it("um membro que falha mostra o motivo e a ligação segue", async () => {
+    const s = await grouped();
+    s.heard({ audio: "oi", turn: 0, who: "lia" });
+    s.heard({ who: "rui", notice: "rui: sem limite de uso" });
+    expect(s.calling.view).toMatchObject({ phase: "speaking", notice: "rui: sem limite de uso", error: "" });
+  });
+
+  it("grupo apagado encerra com o motivo, sem encerrar outra ligação", async () => {
+    const s = await grouped();
+    s.heard({ ended: "o grupo foi apagado" });
+    expect(s.calling.view).toMatchObject({ phase: "ended", error: "O grupo foi apagado." });
+    expect(s.methods()).not.toContain("call.end");
+  });
+
+  it("recusada por já haver outra ligação, não a derruba", async () => {
+    const s = await grouped("já há uma ligação aberta");
+    expect(s.calling.view).toMatchObject({ phase: "ended", error: "já há uma ligação aberta" });
+    expect(s.methods()).not.toContain("call.end");
+  });
+
+  it("recusada por outro motivo, encerra o que houver", async () => {
+    const s = await grouped("grupo desconhecido");
+    expect(s.methods()).toContain("call.end");
+  });
+});

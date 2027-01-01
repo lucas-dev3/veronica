@@ -1,4 +1,4 @@
-// A call with an agent, apart from the screen: whose turn it is, when what is
+// A call with an agent or a group, apart from the screen: whose turn it is, when what is
 // said has ended, what is played and what speaking over it does. Time is
 // counted by the sound of the microphone, that keeps coming.
 import { Dictation, loudness, RATE, record, refusal } from "./voice";
@@ -12,13 +12,25 @@ export interface View {
   error: string;
   /** How loud each side is now, for the waves. */
   level: number;
+  /** Whose voice is playing now, by path; empty, nobody's. */
+  who: string;
+  /** Of each one that is answering or waits for you on the screen. */
+  members: Record<string, Doing>;
+  /** Why something went otherwise, as the engine tells it; the call goes on. */
+  notice: string;
 }
+
+export type Doing = "working" | "waiting";
+
+/** Who is called: an agent by its path, or a group by its name. */
+export type Target = string | { room: string };
 
 /** What plays in the call, one after the other. */
 export interface Player {
   ring(): void;
   hangup(): void;
-  play(data: string): void;
+  /** `started` is told when this one begins to be heard, after those before it. */
+  play(data: string, started?: () => void): void;
   stop(): void;
   readonly busy: boolean;
   onidle: () => void;
@@ -27,13 +39,20 @@ export interface Player {
 
 /** What the engine tells of the call. */
 export interface Heard {
-  path: string;
+  /** The agent called; of a group, `room` comes in its place. */
+  path?: string;
+  room?: string;
+  /** Who speaks, works or waits, by path. */
+  who?: string;
   audio?: string;
   turn?: number;
   done?: boolean;
   waiting?: boolean;
   working?: boolean;
   error?: string;
+  notice?: string;
+  /** The call is over on the engine's side, and why. */
+  ended?: string;
 }
 
 type Call = <T = unknown>(method: string, params?: object) => Promise<T>;
@@ -51,12 +70,15 @@ const KEPT = 0.8 * RATE;
 /** Silence of the agent after which it says it is looking. */
 const WAIT = 2.5 * RATE;
 
+/** The engine refuses with this when another call is open, that is not to be ended from here. */
+const TAKEN = "já há uma ligação aberta";
+
 export function goodbye(text: string): boolean {
   return /^\s*(pode\s+)?(desligar?|(desliga|desligar|encerra|encerrar) a ligação|tchau(,?\s*tchau)?|até (mais|logo))[\s.!]*$/i.test(text);
 }
 
 export class Calling {
-  view: View = { phase: "ringing", seconds: 0, muted: false, error: "", level: 0 };
+  view: View = { phase: "ringing", seconds: 0, muted: false, error: "", level: 0, who: "", members: {}, notice: "" };
   private off?: () => void;
   /** What is being said, and the words of it so far. */
   private dictation?: { d: Dictation; said: { text: string } };
@@ -74,11 +96,13 @@ export class Calling {
   /** The voice failed: nothing more will be heard. */
   private voiceless = false;
   private onScreen = false;
+  /** There is no call of this one on the engine to end. */
+  private notOurs = false;
   /** One transcription at a time, as the engine takes it. */
   private line: Promise<unknown> = Promise.resolve();
 
   constructor(
-    private path: string,
+    private target: Target,
     private call: Call,
     private player: Player,
     private changed: (view: View) => void,
@@ -91,6 +115,27 @@ export class Calling {
   private set(changes: Partial<View>) {
     this.view = { ...this.view, ...changes };
     this.changed(this.view);
+  }
+
+  /** How the call is named to the engine. */
+  private get about() {
+    return typeof this.target === "string" ? { path: this.target } : { room: this.target.room };
+  }
+
+  private ours(m: Heard) {
+    return typeof this.target === "string" ? m.path === this.target : m.room === this.target.room;
+  }
+
+  private mark(who: string, doing?: Doing) {
+    const members = { ...this.view.members };
+    if (doing) members[who] = doing;
+    else delete members[who];
+    this.set({ members });
+  }
+
+  /** Those marked as `doing` are not any more. */
+  private unmark(doing: Doing) {
+    this.set({ members: Object.fromEntries(Object.entries(this.view.members).filter(([, d]) => d !== doing)) });
   }
 
   get ended() {
@@ -110,26 +155,40 @@ export class Calling {
       });
       if (this.ended) return off();
       this.off = off;
-      await this.call("call.start", { path: this.path });
+      await this.call("call.start", this.about);
     } catch (e) {
-      this.end((e as Error).message);
+      const { message } = e as Error;
+      this.notOurs = message.includes(TAKEN);
+      this.end(message);
     }
   }
 
   hear(m: Heard) {
-    if (this.ended || m.path !== this.path) return;
+    if (this.ended || !this.ours(m)) return;
+    if (m.ended !== undefined) {
+      this.notOurs = true;
+      return this.end(`${m.ended.charAt(0).toUpperCase()}${m.ended.slice(1)}.`);
+    }
+    if (m.notice) this.set({ notice: m.notice });
     if (m.audio !== undefined && (m.turn ?? 0) >= this.turn) {
       // No "let me see" in the middle of an answer.
       if (this.answering) this.cued = true;
-      this.player.play(m.audio);
+      const who = m.who ?? "";
+      this.player.play(m.audio, () => {
+        if (!this.ended) this.set({ who });
+      });
       this.set({ phase: this.onScreen ? "waiting" : "speaking" });
     }
+    if (m.who && m.waiting === undefined && m.working !== undefined) this.mark(m.who, m.working ? "working" : undefined);
     if (m.done) {
       this.answering = false;
+      this.unmark("working");
       if (!this.player.busy) this.idle();
     }
     if (m.waiting !== undefined) {
       this.onScreen = m.waiting;
+      this.unmark("waiting");
+      if (m.who) this.mark(m.who, m.waiting ? "waiting" : m.working ? "working" : undefined);
       if (m.waiting) {
         this.forget();
         void this.cue("screen");
@@ -153,12 +212,13 @@ export class Calling {
   private think() {
     this.waitedFor = 0;
     this.cued = false;
-    this.set({ phase: "thinking" });
+    this.set({ phase: "thinking", who: "" });
   }
 
   private idle() {
     // The ringing goes on until the agent answers.
     if (this.ended || this.view.phase === "ringing") return;
+    this.set({ who: "" });
     if (this.leaving) return this.end();
     if (this.onScreen) return this.set({ phase: "waiting" });
     if (this.answering) this.set({ phase: "thinking" });
@@ -214,7 +274,9 @@ export class Calling {
     // Until the engine says from which turn it counts, nothing old plays.
     this.turn = Number.MAX_SAFE_INTEGER;
     this.player.stop();
-    this.set({ phase: "listening" });
+    // A group goes on working, but nothing of it is said any more.
+    this.unmark("working");
+    this.set({ phase: "listening", who: "" });
     this.call<{ turn: number } | null>("call.hush").then(
       (said) => (this.turn = said?.turn ?? 0),
       () => (this.turn = 0),
@@ -263,9 +325,10 @@ export class Calling {
       return void this.cue("bye");
     }
     this.answering = true;
+    this.set({ notice: "" });
     this.think();
     try {
-      await this.call("call.say", { path: this.path, text });
+      await this.call("call.say", { ...this.about, text });
     } catch (e) {
       this.answering = false;
       this.set({ phase: this.onScreen ? "waiting" : "listening", error: (e as Error).message });
@@ -284,7 +347,7 @@ export class Calling {
     this.off = undefined;
     this.player.stop();
     this.player.hangup();
-    void this.call("call.end").catch(() => {});
-    this.set({ phase: "ended", error, level: 0 });
+    if (!this.notOurs) void this.call("call.end").catch(() => {});
+    this.set({ phase: "ended", error, level: 0, who: "", members: {} });
   }
 }

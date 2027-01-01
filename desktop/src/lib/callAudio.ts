@@ -3,7 +3,11 @@ import type { Player } from "./calling";
 
 export function callPlayer(): Player {
   const context = new AudioContext();
-  const waiting: (() => Promise<AudioBuffer | null> | AudioBuffer)[] = [];
+  interface Sound {
+    make: () => Promise<AudioBuffer | null> | AudioBuffer;
+    started?: () => void;
+  }
+  const waiting: Sound[] = [];
   let playing: AudioBufferSourceNode | undefined;
   let busy = false;
   /** Moves on at each stop: what was being decoded then is not played. */
@@ -23,14 +27,14 @@ export function callPlayer(): Player {
 
   async function next() {
     if (busy) return;
-    const make = waiting.shift();
-    if (!make) {
+    const sound = waiting.shift();
+    if (!sound) {
       if (closing) void context.close();
       return;
     }
     busy = true;
     const mine = turn;
-    const buffer = await make();
+    const buffer = await sound.make();
     if (mine !== turn) return;
     const done = () => {
       if (mine !== turn) return;
@@ -45,17 +49,18 @@ export function callPlayer(): Player {
     playing.connect(context.destination);
     playing.onended = done;
     playing.start();
+    sound.started?.();
   }
 
-  const add = (make: (typeof waiting)[number]) => {
-    waiting.push(make);
+  const add = (make: Sound["make"], started?: () => void) => {
+    waiting.push({ make, started });
     void next();
   };
 
   const player: Player = {
     ring: () => add(() => tone(1.8, [[0, 0.7], [1, 1.7]], 425)),
     hangup: () => add(() => tone(0.6, [[0, 0.15], [0.25, 0.4]], 350)),
-    play: (data) => add(() => context.decodeAudioData(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)).buffer).catch(() => null)),
+    play: (data, started) => add(() => context.decodeAudioData(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)).buffer).catch(() => null), started),
     stop() {
       turn++;
       waiting.length = 0;
