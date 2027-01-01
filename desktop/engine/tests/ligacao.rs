@@ -34,7 +34,12 @@ fn eleven() -> (String, Arc<Mutex<Vec<String>>>) {
             let lower = head.to_lowercase();
             let by_login = lower.contains("authorization: bearer ouro");
             let public = head.starts_with("GET /v1/voices") && !lower.contains("xi-api-key") && !lower.contains("authorization:");
-            let (status, said) = if head.starts_with("POST /token") {
+            let (status, said) = if head.starts_with("POST /v1/text-to-speech/sumida/") {
+                ("404 Not Found", r#"{"detail":{"type":"not_found","code":"voice_not_found"}}"#.to_string())
+            } else if head.starts_with("GET /v1/voices") && lower.contains("xi-api-key: boa-genero") {
+                let voice = |id: &str, gender: &str| json!({"voice_id": id, "name": id, "labels": {"gender": gender}});
+                ("200 OK", json!({"voices": [voice("geral", "neutral"), voice("fem1", "female"), voice("fem2", "female"), voice("mas1", "male")]}).to_string())
+            } else if head.starts_with("POST /token") {
                 // What renews the login: "podre" renews to what is refused.
                 let token = if body.contains("renova-podre") { "lata" } else { "ouro" };
                 ("200 OK", format!(r#"{{"access_token":"{token}","expires_in":3600}}"#))
@@ -167,6 +172,59 @@ fn com_o_login_da_elevenlabs_a_ligacao_fala_sem_chave() {
     app.ok("call.start", json!({"path": "esp/ana"}));
     let first = heard(&mut app, "audio");
     assert!(first.last().unwrap()["error"].is_null(), "{first:?}");
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Rings someone and hangs up: the voice asked of the service, and what was told.
+fn rung(app: &mut App, asked: &Arc<Mutex<Vec<String>>>, path: &str) -> (String, serde_json::Value) {
+    app.ok("call.start", json!({"path": path}));
+    let told = heard(app, "audio").pop().unwrap();
+    app.ok("call.end", json!({}));
+    (last_voice(asked), told)
+}
+
+fn last_voice(asked: &Arc<Mutex<Vec<String>>>) -> String {
+    let asked = asked.lock().unwrap();
+    let request = asked.iter().rfind(|r| r.starts_with("POST /v1/text-to-speech/")).unwrap();
+    request.split('/').nth(3).unwrap().into()
+}
+
+#[test]
+fn voz_01_cada_ligacao_sai_com_a_voz_de_quem_atende() {
+    let (url, asked) = eleven();
+    let root = team("ligacao-vozes");
+    let mut app = App::open_speaking(&root, &url);
+    app.ok("call.key", json!({"key": "boa-genero"}));
+    for (path, gender) in [("esp/ana", "f"), ("esp/bia", "f"), ("esp/caio", "m")] {
+        app.ok("agent.update", json!({"path": path, "agent": {"vozGenero": gender}}));
+    }
+    // Female, then each the least used of the gender; none said, the general one.
+    for (path, voice) in [("veronica", "fem1"), ("esp/ana", "fem2"), ("esp/bia", "fem1"), ("esp/caio", "mas1"), ("esp/dora", "geral"), ("esp/ana", "fem2")] {
+        let (spoke, told) = rung(&mut app, &asked, path);
+        assert_eq!((spoke.as_str(), &told["who"], &told["path"]), (voice, &json!(path), &json!(path)), "{path}");
+        assert!(told.get("notice").is_none(), "{told}");
+    }
+    assert_eq!(app.ok("agent.get", json!({"path": "esp/ana"}))["voz"], "fem2");
+    assert_eq!(app.ok("call.status", json!({}))["veronicaVoice"], "fem1");
+
+    // Chosen by the user, that one is used.
+    app.ok("agent.update", json!({"path": "esp/dora", "agent": {"voz": "mas1"}}));
+    assert_eq!(rung(&mut app, &asked, "esp/dora").0, "mas1");
+    app.ok("call.choose", json!({"field": "veronicaVoice", "value": "fem2"}));
+    assert_eq!(rung(&mut app, &asked, "veronica").0, "fem2");
+    // The sample of an agent is in its voice; a voice asked for comes first.
+    assert!(app.ok("call.sample", json!({"path": "esp/caio"}))["audio"].is_string());
+    assert_eq!(last_voice(&asked), "mas1");
+    app.ok("call.sample", json!({"path": "esp/caio", "voice": "fem1"}));
+    assert_eq!(last_voice(&asked), "fem1");
+
+    // One that is gone: the general voice, and why.
+    app.ok("agent.update", json!({"path": "esp/dora", "agent": {"voz": "sumida"}}));
+    let (spoke, told) = rung(&mut app, &asked, "esp/dora");
+    assert_eq!(spoke, "geral");
+    assert_eq!(told["notice"], "a voz escolhida não existe mais na ElevenLabs: a ligação usa a voz de Configurações, Voz");
+    assert!(told["audio"].is_string() && told.get("error").is_none(), "{told}");
     drop(app);
     let _ = std::fs::remove_dir_all(root);
 }

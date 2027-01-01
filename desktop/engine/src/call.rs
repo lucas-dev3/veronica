@@ -18,6 +18,8 @@ use crate::{apps, session};
 pub const ELEVEN: &str = "https://api.elevenlabs.io";
 pub const OPENAI: &str = "https://api.openai.com";
 const MODEL: &str = "eleven_flash_v2_5";
+/// Told when the voice asked for is not of the service.
+pub const NO_VOICE: &str = "a voz escolhida não existe mais na ElevenLabs";
 
 /// What goes with a message said in a call; it is not saved nor shown.
 pub const NOTE: &str = "\n\n[Ligação de voz: a sua resposta a esta mensagem será falada em voz alta. Responda curto, em português falado, sem listas, tabelas nem blocos de código.]";
@@ -48,6 +50,10 @@ pub struct Config {
     pub local_voice: String,
     /// Who hears: "local" (also when empty), "openai" or "eleven".
     pub ears: String,
+    /// The voice of Veronica, who has no definition to keep it: of ElevenLabs
+    /// and of Kokoro.
+    pub veronica_voice: String,
+    pub veronica_local: String,
 }
 
 impl Config {
@@ -82,6 +88,9 @@ pub fn reaches(url: &str) -> bool {
 
 fn refused(status: u16, body: &str) -> String {
     let detail = serde_json::from_str::<Value>(body).map(|v| v["detail"].clone()).unwrap_or_default();
+    if [&detail["status"], &detail["code"]].iter().any(|said| *said == "voice_not_found") {
+        return NO_VOICE.into();
+    }
     match (status, detail["status"].as_str().unwrap_or_default()) {
         (_, "quota_exceeded") => "o crédito da ElevenLabs acabou".into(),
         (_, "missing_permissions") => "a chave não tem permissão: na ElevenLabs, edite a chave e libere Voices (Read) e Text to Speech".into(),
@@ -343,28 +352,40 @@ fn plain(line: &str) -> String {
     words.join(" ")
 }
 
+/// A sound, and why it is not of the voice it should be, when it is not.
+pub type Sound = (Vec<u8>, Option<String>);
+
 /// Speaks on a thread of its own, in the order asked. `told` hears each sound.
 pub struct Speaker {
-    ask: Sender<(u64, String)>,
+    ask: Sender<(u64, String, String)>,
     /// Moves on when the person speaks over: what waited is not said.
     turn: Arc<AtomicU64>,
 }
 
 impl Speaker {
-    pub fn start(mut make: impl FnMut(&str) -> Result<Vec<u8>, String> + Send + 'static, told: impl Fn(Value) + Send + 'static) -> Speaker {
-        let (ask, asked) = mpsc::channel::<(u64, String)>();
+    /// `make` is given who says each sentence, and the sentence.
+    pub fn start(mut make: impl FnMut(&str, &str) -> Result<Sound, String> + Send + 'static, told: impl Fn(Value) + Send + 'static) -> Speaker {
+        let (ask, asked) = mpsc::channel::<(u64, String, String)>();
         let turn: Arc<AtomicU64> = Default::default();
         let now = turn.clone();
         thread::spawn(move || {
             // Refused once, it would be refused again: the call goes on in text.
             let mut broken = false;
-            for (turn, text) in asked {
+            for (turn, who, text) in asked {
                 if broken || turn != now.load(Ordering::SeqCst) {
                     continue;
                 }
-                match make(&text) {
-                    Ok(audio) if turn == now.load(Ordering::SeqCst) => told(json!({"turn": turn, "text": text, "audio": STANDARD.encode(audio)})),
-                    Ok(_) => {}
+                match make(&who, &text) {
+                    Ok((audio, notice)) => {
+                        let mut said = if turn == now.load(Ordering::SeqCst) { json!({"turn": turn, "text": text, "audio": STANDARD.encode(audio)}) } else { json!({}) };
+                        if let Some(notice) = notice {
+                            said["notice"] = notice.into();
+                        }
+                        if said != json!({}) {
+                            said["who"] = who.into();
+                            told(said);
+                        }
+                    }
                     Err(why) => {
                         broken = true;
                         told(json!({ "error": why }));
@@ -375,8 +396,8 @@ impl Speaker {
         Speaker { ask, turn }
     }
 
-    pub fn say(&self, text: String) {
-        let _ = self.ask.send((self.turn.load(Ordering::SeqCst), text));
+    pub fn say(&self, who: &str, text: String) {
+        let _ = self.ask.send((self.turn.load(Ordering::SeqCst), who.into(), text));
     }
 
     /// Lets go of what waits; says from which turn what is heard counts.
