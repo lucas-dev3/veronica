@@ -407,3 +407,31 @@ fn grupo_01_sem_lider_a_ligacao_explica_e_o_agente_apagado_a_encerra() {
     drop(app);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn na_ligacao_com_um_agente_o_que_se_diz_nao_responde_ao_que_espera_na_tela() {
+    let (url, _) = eleven();
+    let root = team("ligacao-recusa");
+    let mut app = App::open_speaking(&root, &url);
+    app.ok("call.key", json!({"key": "boa"}));
+    let refused = "o agente espera uma resposta na tela";
+
+    // A permission: dora asks before acting.
+    app.ok("open", json!({"path": "esp/dora"}));
+    app.ok("call.start", json!({"path": "esp/dora"}));
+    app.ok("call.say", json!({"path": "esp/dora", "text": "usos: [[\"shell\", {\"command\": \"echo oi\"}]]"}));
+    app.until("o pedido", |app| app.seen["conversation"]["permit"]["id"].is_string());
+    assert_eq!(app.error("call.say", json!({"path": "esp/dora", "text": "pode"}))["message"], refused);
+    // It still waits: nothing said approved it.
+    let id = app.seen["conversation"]["permit"]["id"].clone();
+    app.ok("permit", json!({"path": "esp/dora", "id": id, "answer": "deny"}));
+    app.ok("call.end", json!({}));
+
+    // A question.
+    app.ok("call.start", json!({"path": "esp/ana"}));
+    app.ok("call.say", json!({"path": "esp/ana", "text": "pergunta"}));
+    heard(&mut app, "waiting");
+    assert_eq!(app.error("call.say", json!({"path": "esp/ana", "text": "um"}))["message"], refused);
+    drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
