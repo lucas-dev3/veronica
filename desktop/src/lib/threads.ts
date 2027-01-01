@@ -55,3 +55,20 @@ export function marked(entries: (Entry | null)[], marks: Map<number, Mark>): (En
     return m.removedAt ? null : m.edited ? { ...e, text: m.edited } : e;
   });
 }
+
+/** The width of the thread beside, when the user has not chosen one. */
+export const WIDTH = 400;
+export const MIN_WIDTH = 320;
+
+export function savedWidth(text: string | null): number {
+  const n = Number(text);
+  return Number.isFinite(n) && n > 0 ? n : WIDTH;
+}
+
+/** The conversation keeps 360 of the area. */
+export const widest = (area: number) => Math.max(MIN_WIDTH, area - 360);
+
+export const width = (wanted: number, area: number) => Math.min(widest(area), Math.max(MIN_WIDTH, wanted));
+
+/** No room for both: the thread covers the conversation. */
+export const narrow = (area: number) => area <= 680;

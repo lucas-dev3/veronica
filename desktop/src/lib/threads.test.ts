@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Entry, ThreadSummary } from "./protocol";
-import { anchor, before, marked, replies, threadCommand } from "./threads";
+import { anchor, before, marked, narrow, replies, savedWidth, threadCommand, widest, width } from "./threads";
 
 const thread = (id: string, kind: "user" | "text", text: string, at?: string): ThreadSummary => ({ id, agent: "a", root: { kind, text, at }, replies: 1 });
 
@@ -49,5 +49,22 @@ describe("threadCommand", () => {
     expect(threadCommand("/thread   ")).toBe("");
     expect(threadCommand("use /thread aqui")).toBeNull();
     expect(threadCommand("/threads x")).toBeNull();
+  });
+});
+
+describe("the width of the thread", () => {
+  it("is the one saved, or 400 when it is missing or not a number", () => {
+    expect(savedWidth("520")).toBe(520);
+    expect([savedWidth(null), savedWidth(""), savedWidth("larga"), savedWidth("Infinity"), savedWidth("-5")]).toEqual([400, 400, 400, 400, 400]);
+  });
+
+  it("stays between 320 and the area less 360 for the conversation", () => {
+    expect(widest(1200)).toBe(840);
+    expect([width(500, 1200), width(100, 1200), width(2000, 1200)]).toEqual([500, 320, 840]);
+    expect([widest(681), width(600, 681)]).toEqual([321, 321]);
+  });
+
+  it("covers the conversation in an area of 680 or less", () => {
+    expect([narrow(680), narrow(681)]).toEqual([true, false]);
   });
 });
