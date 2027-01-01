@@ -1576,14 +1576,96 @@ fn a_nota_essencial_vai_nas_instrucoes_e_sobrevive_a_limpar_e_renomear() {
     let mut app = App::start("memoria-essencial");
     told(&mut app, "guarde essencial: Responder curto");
     told(&mut app, "oi");
-    assert!(prompt(&app).contains("<<<INÍCIO NOTAS>>>") && prompt(&app).contains("Responder curto"), "{}", prompt(&app));
+    // The session that goes on is told with the message; a new one has it in
+    // its instructions.
+    assert!(read_last(&app).contains("<<<INÍCIO NOTAS>>>") && read_last(&app).contains("Responder curto"), "{}", read_last(&app));
     app.ok("conversation.clear", json!({"path": "esp/ana"}));
     told(&mut app, "oi");
-    assert!(prompt(&app).contains("Responder curto"));
+    assert!(prompt(&app).contains("<<<INÍCIO NOTAS>>>") && prompt(&app).contains("Responder curto"), "{}", prompt(&app));
     app.ok("agent.update", json!({"path": "esp/ana", "agent": {"name": "nina"}}));
     assert_eq!(notes(&mut app, "esp/nina")[0]["text"], "Responder curto");
     app.ok("memory.forget", json!({"path": "esp/nina", "id": "m1"}));
     assert!(notes(&mut app, "esp/nina").is_empty());
+}
+
+// The text of the last message the fake claude read.
+fn read_last(app: &App) -> String {
+    received(app).last().unwrap()["text"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn a_nota_nova_vai_na_mensagem_e_nao_troca_as_instrucoes() {
+    let mut app = App::start("memoria-cache");
+    told(&mut app, "guarde essencial: Responder curto");
+    told(&mut app, "oi");
+    // Same instructions, same process: what the cache holds still serves.
+    assert_eq!(app.calls().len(), 1);
+    let read = read_last(&app);
+    assert!(read.starts_with("oi\n\n[aviso da Veronica") && read.contains("Responder curto"), "{read}");
+    // Told once.
+    told(&mut app, "oi de novo");
+    assert_eq!(read_last(&app), "oi de novo");
+
+    // Resumed within the life of the cache: the instructions are those of before.
+    let root = app.root.clone();
+    drop(app);
+    let mut app = App::open(root);
+    told(&mut app, "voltei");
+    assert_eq!(app.calls().len(), 2);
+    assert!(!prompt(&app).contains("Responder curto"), "{}", prompt(&app));
+
+    // Past it there is nothing to keep: the notes go in the instructions.
+    app.db("update state set marker = json_set(marker, '$.at', 0)");
+    told(&mut app, "e agora");
+    assert!(prompt(&app).contains("Responder curto"), "{}", prompt(&app));
+    assert_eq!(read_last(&app), "e agora");
+}
+
+#[test]
+fn a_nota_apagada_pelo_usuario_sai_das_instrucoes_na_hora() {
+    let mut app = App::start("memoria-cache-apagar");
+    told(&mut app, "guarde essencial: Responder curto");
+    app.ok("conversation.clear", json!({"path": "esp/ana"}));
+    told(&mut app, "oi");
+    assert!(prompt(&app).contains("Responder curto"));
+    app.ok("memory.forget", json!({"path": "esp/ana", "id": "m1"}));
+    told(&mut app, "oi");
+    assert!(!prompt(&app).contains("Responder curto"), "{}", prompt(&app));
+    assert_eq!(read_last(&app), "oi");
+}
+
+// The instructions of the process that read the last message.
+fn system_of_last(app: &App) -> String {
+    received(app).last().unwrap()["system"].as_str().unwrap().to_string()
+}
+
+/// Ana in a session whose instructions list the note m1.
+fn with_note_in_instructions(mut app: App) -> App {
+    told(&mut app, "guarde essencial: Responder curto");
+    app.ok("conversation.clear", json!({"path": "esp/ana"}));
+    told(&mut app, "oi");
+    assert!(system_of_last(&app).contains("Responder curto"));
+    app
+}
+
+#[test]
+fn a_nota_apagada_no_meio_do_turno_sai_das_instrucoes() {
+    let mut app = with_note_in_instructions(asking("memoria-cache-meio", &["ana"]));
+    app.send("rode true");
+    app.until("esperando você");
+    app.ok("memory.forget", json!({"path": "esp/ana", "id": "m1"}));
+    answer(&mut app, "allow");
+    app.until("terminou");
+    told(&mut app, "oi");
+    assert!(!system_of_last(&app).contains("Responder curto"), "{}", system_of_last(&app));
+}
+
+#[test]
+fn a_nota_que_o_agente_esquece_sai_das_instrucoes() {
+    let mut app = with_note_in_instructions(App::start("memoria-cache-esquece"));
+    assert!(told(&mut app, "esqueça m1").contains("nota m1 apagada"));
+    told(&mut app, "oi");
+    assert!(!system_of_last(&app).contains("Responder curto"), "{}", system_of_last(&app));
 }
 
 #[test]
@@ -2800,8 +2882,8 @@ fn a_mudanca_das_skills_vale_no_turno_seguinte() {
     app.send("faça read_skill {\"name\":\"agenda\"}");
     app.until_line("toolError: read_skill: a skill \"agenda\" não existe mais");
     app.until("terminou");
-    let prompt = app.calls().last().unwrap()["prompt"].as_str().unwrap().to_string();
-    assert!(!prompt.contains("- agenda:") && prompt.contains("- resumo:"), "{prompt}");
+    let told = read_last(&app);
+    assert!(told.contains("## Skills") && !told.contains("- agenda:") && told.contains("- resumo:"), "{told}");
 }
 
 #[test]

@@ -323,6 +323,16 @@ pub struct Marker {
     pub claude_session_id: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub account: String,
+    /// When the session was last written to.
+    pub at: i64,
+    /// The tools it was started with, the ones of the apps aside.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
+    /// The lists in its instructions, and those last told to it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listed: Option<crate::listed::Lists>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub told: Option<crate::listed::Lists>,
 }
 
 pub fn marker(home: &Path, agent: &str) -> Marker {
@@ -468,7 +478,7 @@ mod tests {
     fn limpar_guarda_a_conversa_nas_anteriores() {
         let home = home("limpar");
         append(&home, "ana", &Message { role: "user".into(), ..Default::default() }).unwrap();
-        save_marker(&home, "ana", &Marker { backend: "claude-code".into(), claude_session_id: "s".into(), account: "claude".into() }).unwrap();
+        save_marker(&home, "ana", &Marker { backend: "claude-code".into(), claude_session_id: "s".into(), account: "claude".into(), ..Default::default() }).unwrap();
         assert_eq!(marker(&home, "ana").claude_session_id, "s");
         clear(&home, "ana").unwrap();
         clear(&home, "ana").unwrap(); // nothing left: nothing more is kept
