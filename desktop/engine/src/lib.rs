@@ -34,6 +34,7 @@ pub mod home;
 pub mod place;
 mod library;
 mod limits;
+mod listed;
 mod marks;
 mod mcp;
 mod memory;
@@ -2094,6 +2095,8 @@ impl Server {
                 self.known(path)?;
                 if method == "memory.forget" {
                     memory::forget(&self.home, path, params["id"].as_str().unwrap_or_default())?;
+                    // What the user erased leaves the instructions at once.
+                    session::thaw(&self.home, path)?;
                     self.push();
                 }
                 memory::list(&self.home, path).map(Some)

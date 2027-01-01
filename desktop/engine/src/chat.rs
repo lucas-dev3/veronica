@@ -35,6 +35,7 @@ use crate::session::{self, Block, Marker, Message};
 use crate::skills;
 use crate::skills_install;
 use crate::library;
+use crate::listed::{self, Lists};
 use crate::marks;
 use crate::permit;
 use crate::admin;
@@ -180,7 +181,7 @@ impl Live {
         let said_aloud = voiced.clone();
         let worker = thread::spawn(move || {
             let agent = rooms::agent_of(&path).to_string();
-            let mut worker = Worker { voiced: said_aloud, home, path, agent, aside: given, tools, team, ask_user, careful: shared, from_user: started_by, delivery: false, heard, lines, report: Box::new(report), process: None, acp: None, granted: Default::default(), telling: Default::default(), ran: Default::default(), stop: Default::default(), turns: Default::default(), queue: VecDeque::new(), asked: Default::default(), checks: 0, delegated: Default::default(), pass: Default::default(), limited: None, answered: Default::default() };
+            let mut worker = Worker { voiced: said_aloud, home, path, agent, aside: given, tools, team, ask_user, careful: shared, from_user: started_by, delivery: false, heard, lines, report: Box::new(report), process: None, acp: None, granted: Default::default(), telling: Default::default(), listing: Default::default(), ran: Default::default(), stop: Default::default(), turns: Default::default(), queue: VecDeque::new(), asked: Default::default(), checks: 0, delegated: Default::default(), pass: Default::default(), limited: None, answered: Default::default() };
             worker.run();
         });
         Live {
@@ -457,6 +458,7 @@ struct Worker {
     turns: Arc<AtomicU64>,
     /// Reactions given to the model, which has said nothing since.
     telling: marks::Told,
+    listing: Listing,
     /// What waits for a turn; true when a colleague gave it.
     queue: VecDeque<(String, bool)>,
     team: TeamCall,
@@ -542,7 +544,7 @@ impl From<String> for Cut {
 
 /// What the lead's choice of who answers is asked with.
 pub fn router(home: &Path, lead: &str, tools: &Tools) -> Result<(Options, String), String> {
-    let (mut options, account) = prepare(home, lead, None, tools)?;
+    let (mut options, account, _) = prepare(home, lead, None, tools)?;
     if options.kind != "claude-code" {
         return Err("por enquanto o líder do grupo precisa ser um agente do Claude".into());
     }
@@ -554,7 +556,7 @@ pub fn router(home: &Path, lead: &str, tools: &Tools) -> Result<(Options, String
 /// `cheap` takes the place of the model on an account of Claude.
 pub fn aside_ask(home: &Path, agent: &str, system: &str, input: &str, tools: &Tools, cheap: Option<&str>) -> Result<String, String> {
     const PATIENCE: Duration = Duration::from_secs(90);
-    let (mut options, account) = prepare(home, agent, None, tools)?;
+    let (mut options, account, _) = prepare(home, agent, None, tools)?;
     (options.system, options.tools, options.apps) = (system.into(), Vec::new(), Vec::new());
     if options.kind != "claude-code" {
         return over_acp::ask_alone(home, agent, options, &account, input, tools, PATIENCE);
@@ -613,8 +615,19 @@ pub fn kept(home: &Path, path: &str) -> Result<String, String> {
     Ok(kept.join("\n\n"))
 }
 
+/// The lists of a turn: those in the instructions and the ones of today.
+#[derive(Default)]
+struct Listing {
+    shown: Lists,
+    now: Lists,
+    /// The tools they were chosen with.
+    tools: Vec<String>,
+    /// What the message takes of them to a session that has others.
+    note: String,
+}
+
 /// What the agent's file and its spaces say a process is started with.
-fn prepare(home: &Path, path: &str, aside: Option<Aside>, tools: &Tools) -> Result<(Options, String), String> {
+fn prepare(home: &Path, path: &str, aside: Option<Aside>, tools: &Tools) -> Result<(Options, String, Listing), String> {
     let all = accounts::load(home);
     let loaded = agents::load(home, &all);
     let agent = loaded.agents.into_iter().find(|a| a.path == path).ok_or_else(|| format!("agente desconhecido: {path}"))?;
@@ -640,17 +653,13 @@ fn prepare(home: &Path, path: &str, aside: Option<Aside>, tools: &Tools) -> Resu
         }
     }
     system.push_str(&agent.instructions);
-    let notes = memory::instructions(home, path, aside.is_none())?;
-    if !notes.is_empty() {
-        system.insert_str(0, &format!("{notes}\n\n"));
-    }
+    let now = [memory::instructions(home, path, aside.is_none())?, skills::guidance(home).unwrap_or_default(), library::guidance(home).unwrap_or_default()];
+    let head = system.len();
     // In the chat and in its tasks, which are given the tools aside.
     if aside.as_ref().is_none_or(|a| a.tools.iter().any(|t| boards::NAMES.contains(&t.as_str()))) {
         system.insert_str(0, &format!("{}\n\n", boards::GUIDANCE));
     }
-    if let Some(summary) = session::carry(home, path)?.filter(|_| aside.is_none()) {
-        system.push_str(&format!("\n\n{}", again::carried(&summary)));
-    }
+    let summary = session::carry(home, path)?.filter(|_| aside.is_none());
     // Outside the chat it does not talk to the others, nor changes the team.
     let talks = aside.is_none() && team::talks(&agent);
     let chief = aside.is_none() && path == BUILTIN;
@@ -659,6 +668,11 @@ fn prepare(home: &Path, path: &str, aside: Option<Aside>, tools: &Tools) -> Resu
     }
     if let Some(aside) = &aside {
         system.insert_str(0, &format!("{}\n", aside.system));
+    }
+    // Where the notes go, once the tools say which lists are shown.
+    let notes_at = system.len() - head;
+    if let Some(summary) = summary {
+        system.push_str(&format!("\n\n{}", again::carried(&summary)));
     }
     if workdir.is_empty() {
         workdir = inherited;
@@ -698,18 +712,27 @@ fn prepare(home: &Path, path: &str, aside: Option<Aside>, tools: &Tools) -> Resu
         given.push(skills_install::TOOL.into());
     }
     // Every turn of every agent, outside the chat too.
-    if let Some(listed) = skills::guidance(home) {
-        system.push_str(&format!("\n\n{listed}"));
+    if !now[1].is_empty() {
         given.push(skills::TOOL.into());
     }
-    if let Some(listed) = library::guidance(home) {
-        system.push_str(&format!("\n\n{listed}"));
+    if !now[2].is_empty() {
         given.extend(library::NAMES.map(String::from));
         given.push(library::WRITE.into());
     }
     // A file goes to a card, or comes from one, only by who reads or writes files.
     let (reads, writes) = (given.iter().any(|t| t == "read_file"), given.iter().any(|t| t == "write_file"));
     given.retain(|t| (t != "attach_file" || reads) && (t != "get_attachment" || writes));
+    let marker = session::marker(home, path);
+    let kept = listed::kept(&marker, &account.id, &given, chrono::Utc::now().timestamp()).filter(|_| account.kind == "claude-code");
+    let shown = kept.unwrap_or(&now).clone();
+    if !shown[0].is_empty() {
+        system.insert_str(notes_at, &format!("{}\n\n", shown[0]));
+    }
+    for list in shown[1..].iter().filter(|l| !l.is_empty()) {
+        system.push_str(&format!("\n\n{list}"));
+    }
+    let note = kept.and(marker.told.as_ref()).map(|told| listed::note(told, &now)).unwrap_or_default();
+    let listing = Listing { shown, now, tools: given.clone(), note };
     let options = Options {
         kind: account.kind.clone(),
         bin: match account.kind.as_str() {
@@ -727,7 +750,7 @@ fn prepare(home: &Path, path: &str, aside: Option<Aside>, tools: &Tools) -> Resu
         apps: Vec::new(),
         confirm: agent.confere_termino != Some(false),
     };
-    Ok((options, account.id.clone()))
+    Ok((options, account.id.clone(), listing))
 }
 
 impl Worker {
@@ -823,7 +846,9 @@ impl Worker {
             given += &self.tell()?;
         }
         given += self.spoken(text);
-        let (mut options, account) = prepare(&self.home, &self.agent, aside.clone(), &self.tools)?;
+        let (mut options, account, listing) = prepare(&self.home, &self.agent, aside.clone(), &self.tools)?;
+        given += &listing.note;
+        self.listing = listing;
         self.offer_apps(&mut options);
         self.delegated.store(false, Ordering::SeqCst);
         self.limited = None;
@@ -1057,6 +1082,7 @@ impl Worker {
         }
         self.acp = None;
         let mut marker = session::marker(&self.home, &self.path);
+        let mut begun = false;
         if self.process.is_none() {
             let resume = Some(marker.claude_session_id.clone()).filter(|id| !id.is_empty() && marker.account == account);
             let fresh = match self.start(options.clone(), resume.as_deref()) {
@@ -1066,10 +1092,16 @@ impl Worker {
                 }
                 other => other?,
             };
-            marker = Marker { backend: "claude-code".into(), claude_session_id: resume.filter(|_| fresh.is_empty()).unwrap_or(fresh), account };
+            begun = !fresh.is_empty();
+            marker = Marker { backend: "claude-code".into(), claude_session_id: resume.filter(|_| fresh.is_empty()).unwrap_or(fresh), account, ..marker };
         }
         let Some(mut process) = self.process.take() else { return Err(Cut::Failed("o claude não iniciou".into())) };
         process.write(&json!({"type": "user", "message": {"role": "user", "content": files::claude_content(&self.home, &self.path, given)}}))?;
+        // A session just begun had no message to take what changed.
+        let listing = &self.listing;
+        let told = if begun { &listing.shown } else { &listing.now };
+        (marker.told, marker.listed, marker.tools) = (Some(told.clone()), Some(listing.shown.clone()), listing.tools.clone());
+        marker.at = chrono::Utc::now().timestamp();
         session::save_marker(&self.home, &self.path, &marker)?;
 
         let mut turn = Turn { assembler: Assembler::default(), held: None, context: 0 };
@@ -1084,6 +1116,7 @@ impl Worker {
             }
             self.save(&last)?;
         }
+        marker.at = chrono::Utc::now().timestamp();
         session::save_marker(&self.home, &self.path, &marker)?;
         let result = match end {
             Ok(result) => {

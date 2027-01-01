@@ -323,6 +323,16 @@ pub struct Marker {
     pub claude_session_id: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub account: String,
+    /// When the session was last written to.
+    pub at: i64,
+    /// The tools it was started with, the ones of the apps aside.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
+    /// The lists in its instructions, and those last told to it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listed: Option<crate::listed::Lists>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub told: Option<crate::listed::Lists>,
 }
 
 pub fn marker(home: &Path, agent: &str) -> Marker {
@@ -332,6 +342,15 @@ pub fn marker(home: &Path, agent: &str) -> Marker {
 pub fn save_marker(home: &Path, agent: &str, marker: &Marker) -> Result<(), String> {
     let data = serde_json::to_string(marker).map_err(|e| e.to_string())?;
     set_state(home, agent, "marker", Some(&data))
+}
+
+/// The next turn writes the lists of the instructions anew.
+pub fn thaw(home: &Path, agent: &str) -> Result<(), String> {
+    let mut kept = marker(home, agent);
+    if kept.listed.take().is_none() {
+        return Ok(());
+    }
+    save_marker(home, agent, &kept)
 }
 
 /// `column` of the agent's row: "marker" or "question".
@@ -468,7 +487,7 @@ mod tests {
     fn limpar_guarda_a_conversa_nas_anteriores() {
         let home = home("limpar");
         append(&home, "ana", &Message { role: "user".into(), ..Default::default() }).unwrap();
-        save_marker(&home, "ana", &Marker { backend: "claude-code".into(), claude_session_id: "s".into(), account: "claude".into() }).unwrap();
+        save_marker(&home, "ana", &Marker { backend: "claude-code".into(), claude_session_id: "s".into(), account: "claude".into(), ..Default::default() }).unwrap();
         assert_eq!(marker(&home, "ana").claude_session_id, "s");
         clear(&home, "ana").unwrap();
         clear(&home, "ana").unwrap(); // nothing left: nothing more is kept

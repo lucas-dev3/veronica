@@ -27,7 +27,7 @@ pub(super) fn ask_alone(home: &Path, agent: &str, options: Options, account: &st
     let ask_user: AskUser = Arc::new(|_| {});
     let mut worker = Worker {
         voiced: Default::default(),
-        telling: Default::default(),
+        telling: Default::default(), listing: Default::default(),
         home: home.into(),
         // Its run folder is not the one of the finish check, which may be running.
         path: format!("{agent}#rascunho-{}", &claude::uuid()[..8]),
@@ -378,7 +378,7 @@ impl Worker {
             }
         };
         self.granted.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        session::save_marker(&self.home, &self.path, &Marker { backend: session.options.kind.clone(), claude_session_id: session.id.clone(), account: account.clone() })?;
+        session::save_marker(&self.home, &self.path, &Marker { backend: session.options.kind.clone(), claude_session_id: session.id.clone(), account: account.clone(), ..Default::default() })?;
         let mut turn = Turn { assembler: Default::default(), held: None, context: 0 };
         let mut written = String::new();
         let mut open = Vec::new();
