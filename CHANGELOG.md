@@ -7,7 +7,20 @@ seção `## X.Y.Z` antes de criar a tag: sem ela a versão não é publicada.
 
 ### Novidades
 
+- Ligação em grupo: ligue pelo topo do grupo. O líder escolhe quem responde, ou você chama pelo nome, e os agentes falam um de cada vez.
+- Cada agente com a sua voz: marque feminina ou masculina na configuração dele e o app escolhe uma voz; dá para trocar e ouvir. A voz da Veronica fica em Configurações > Voz.
+- Tela de ligação nova, com um avatar por participante e destaque em quem está falando.
 - Comece a mensagem com `/thread` e ela abre a própria thread: a pergunta fica na conversa e a resposta vem ao lado, sem interromper o que o agente está fazendo.
+
+### Mudou
+
+- O botão Ligar saiu da caixa de mensagem e foi para o topo da conversa.
+- A thread pode mudar de largura e abrir em página total.
+
+### Correções
+
+- A tela e a barra da ligação têm fundo, e não deixam a conversa aparecer por trás.
+- A ElevenLabs aparece com a logo dela.
 
 ## 0.6.1
 
