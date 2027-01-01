@@ -23,6 +23,9 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("permissoes", "permissoes"),
     ("avatar", "avatar"),
     ("avatarCor", "avatar_cor"),
+    ("vozGenero", "voz_genero"),
+    ("voz", "voz"),
+    ("vozLocal", "voz_local"),
 ];
 
 /// The file of an agent of the list: the path names files.

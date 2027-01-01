@@ -27,6 +27,12 @@ pub struct Definition {
     pub responsabilidade: String,
     pub avatar: String,
     pub avatar_cor: String,
+    /// Of the voice in a call: "f", "m" or empty, not said.
+    pub voz_genero: String,
+    /// The voice of ElevenLabs: chosen, or picked by the gender.
+    pub voz: String,
+    /// The same, of Kokoro.
+    pub voz_local: String,
     pub instructions: String,
     pub effort: String,
     pub workdir: String,
@@ -424,5 +430,70 @@ mod restricoes {
         // Who cannot be read takes all, as the engine asks.
         assert_eq!(restrictable().len(), 7);
         let _ = fs::remove_dir_all(&home);
+    }
+}
+
+#[cfg(test)]
+mod voz {
+    use super::*;
+    use serde_json::json;
+
+    fn home(name: &str) -> std::path::PathBuf {
+        let home = std::env::temp_dir().join(format!("veronica-voz-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        crate::edit::create(&home, &json!({"agent": {"name": "ana", "instructions": "i"}})).unwrap();
+        home
+    }
+
+    fn update(home: &Path, sent: Value) -> Result<String, String> {
+        crate::edit::update(home, &json!({"path": "ana", "agent": sent})).map_err(|r| r.message)
+    }
+
+    /// The gender and the two voices, as kept.
+    fn kept(home: &Path) -> (String, String, String) {
+        let d = load(home, &[]).agents.into_iter().find(|a| a.path == "ana").unwrap();
+        (d.voz_genero, d.voz, d.voz_local)
+    }
+
+    fn all(g: &str, v: &str, l: &str) -> (String, String, String) {
+        (g.into(), v.into(), l.into())
+    }
+
+    #[test]
+    fn voz_01_genero_e_vozes_sao_salvos_e_lidos() {
+        let home = home("salvos");
+        update(&home, json!({"vozGenero": "f", "voz": "v1", "vozLocal": "pf_dora"})).unwrap();
+        assert_eq!(kept(&home), all("f", "v1", "pf_dora"));
+        let shown = crate::model::get(&home, "ana").unwrap();
+        assert_eq!((&shown["vozGenero"], &shown["voz"], &shown["vozLocal"]), (&json!("f"), &json!("v1"), &json!("pf_dora")));
+        // What is not sent stays; empty, it is forgotten.
+        update(&home, json!({"description": "d"})).unwrap();
+        assert_eq!(kept(&home), all("f", "v1", "pf_dora"));
+        update(&home, json!({"voz": ""})).unwrap();
+        assert_eq!(kept(&home), all("f", "", "pf_dora"));
+        let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn voz_01_genero_invalido_e_recusado() {
+        let home = home("invalido");
+        assert_eq!(update(&home, json!({"vozGenero": "x"})), Err("gênero de voz desconhecido: \"x\"".into()));
+        assert_eq!(kept(&home), all("", "", ""));
+        let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn voz_01_trocar_o_genero_apaga_as_vozes_gravadas() {
+        let home = home("troca");
+        update(&home, json!({"vozGenero": "f", "voz": "v1", "vozLocal": "pf_dora"})).unwrap();
+        // The form sends back what it was shown: that is not a new choice.
+        update(&home, json!({"vozGenero": "f", "voz": "v1", "vozLocal": "pf_dora"})).unwrap();
+        assert_eq!(kept(&home), all("f", "v1", "pf_dora"));
+        update(&home, json!({"vozGenero": "m", "voz": "v1", "vozLocal": "pf_dora"})).unwrap();
+        assert_eq!(kept(&home), all("m", "", ""));
+        // A voice chosen along with the new gender is kept.
+        update(&home, json!({"vozGenero": "f", "voz": "v2"})).unwrap();
+        assert_eq!(kept(&home), all("f", "v2", ""));
+        let _ = fs::remove_dir_all(home);
     }
 }

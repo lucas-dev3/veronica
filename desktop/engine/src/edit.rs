@@ -109,6 +109,10 @@ fn check(home: &Path, db: &Connection, def: &Saved, space: &str, name: &str, was
     } else if !provider.is_empty() && accounts::of_agent(&accounts::load(home), backend, provider).is_none() {
         wrong.push(("provider", format!("a conta {provider:?} não existe")));
     }
+    let gender = text(def, "voz_genero");
+    if !["", "f", "m"].contains(&gender) {
+        wrong.push(("vozGenero", format!("gênero de voz desconhecido: {gender:?}")));
+    }
     let effort = text(def, "effort");
     if !effort.is_empty() && !EFFORTS.contains(&effort) {
         wrong.push(("effort", format!("esforço desconhecido: {effort:?}")));
@@ -196,6 +200,14 @@ pub fn update(home: &Path, params: &Value) -> Result<String, Refusal> {
     let space = sent["space"].as_str().unwrap_or(old_space);
     let mut def = merge(current.clone(), sent);
     def.insert("name".into(), name.into());
+    // The voices kept are of the gender it had; one chosen now stays.
+    if text(&def, "voz_genero") != text(&current, "voz_genero") {
+        for key in ["voz", "voz_local"] {
+            if def.get(key) == current.get(key) {
+                def.remove(key);
+            }
+        }
+    }
     check(home, &db, &def, space, name, Some(path))?;
     let new = join(space, name);
     db::transaction(&mut db, |tx| {
