@@ -113,7 +113,7 @@ fn o_que_se_diz_na_ligacao_e_respondido_em_voz_e_o_escrito_nao() {
     assert_eq!(app.ok("call.check", json!({"path": path})), json!({"online": true, "ready": true}));
 
     app.ok("call.start", json!({"path": path}));
-    assert_eq!(said(&heard(&mut app, "audio")), "Alô?");
+    assert!(!said(&heard(&mut app, "audio")).is_empty());
     app.ok("call.say", json!({"path": path, "text": "medidor"}));
     let answer = heard(&mut app, "done");
     assert!(!said(&answer).is_empty(), "{answer:?}");
@@ -281,7 +281,7 @@ fn grupo_01_a_fala_vai_ao_grupo_e_cada_um_responde_com_a_sua_voz() {
     let (root, mut app, asked) = grouped("ligacao-grupo", "esp/ana");
     app.ok("call.start", json!({"room": "time"}));
     let hello = heard(&mut app, "audio").pop().unwrap();
-    assert_eq!((&hello["room"], &hello["who"], &hello["text"]), (&json!("time"), &json!("esp/ana"), &json!("Alô?")));
+    assert_eq!((&hello["room"], &hello["who"]), (&json!("time"), &json!("esp/ana")));
     assert!(hello.get("path").is_none(), "{hello}");
     // One call at a time, of any kind.
     assert_eq!(app.error("call.start", json!({"path": "esp/caio"}))["message"], "já há uma ligação aberta");
@@ -475,6 +475,22 @@ fn permissao_de_mensagem_escrita_nao_deixa_a_ligacao_esperando_resposta() {
     app.ok("answer", json!({"path": "esp/ana", "answers": [{"selected": ["um"], "text": ""}]}));
     assert_eq!(follows(&mut app), true);
     drop(app);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn ligacao_a_saudacao_muda_a_cada_chamada() {
+    let (root, mut app, _asked) = grouped("ligacao-saudacao", "esp/ana");
+    app.ok("channel.open", json!({"name": "time"}));
+    let mut greeting = || {
+        app.ok("call.start", json!({"room": "time"}));
+        let text = said(&heard(&mut app, "audio"));
+        app.ok("call.end", json!({}));
+        app.seen.remove("call");
+        text
+    };
+    let all: Vec<String> = (0..4).map(|_| greeting()).collect();
+    assert!(all.windows(2).all(|two| two[0] != two[1]), "{all:?}");
     let _ = std::fs::remove_dir_all(root);
 }
 

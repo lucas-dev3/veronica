@@ -4,11 +4,11 @@
 use std::fs;
 use std::io::Write;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Value};
@@ -24,10 +24,18 @@ pub const NO_VOICE: &str = "a voz escolhida não existe mais na ElevenLabs";
 /// What goes with a message said in a call; it is not saved nor shown.
 pub const NOTE: &str = "\n\n[Ligação de voz: a sua resposta a esta mensagem será falada em voz alta. Responda curto, em português falado, sem listas, tabelas nem blocos de código.]";
 
+const GREETINGS: [&str; 6] = ["Alô?", "Oi, pode falar.", "Opa, tudo bem?", "Oi, estou ouvindo.", "E aí, no que posso ajudar?", "Pronto, pode dizer."];
+
+/// How the call is answered: never twice in a row the same.
+pub fn greeting() -> &'static str {
+    // Starts by the clock, so that opening the app does not bring back the first.
+    static NEXT: LazyLock<AtomicUsize> = LazyLock::new(|| AtomicUsize::new(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as usize)));
+    GREETINGS[NEXT.fetch_add(1, Ordering::Relaxed) % GREETINGS.len()]
+}
+
 /// What the app may ask to be said besides the answers.
 pub fn cue(name: &str) -> Option<&'static str> {
     match name {
-        "hello" => Some("Alô?"),
         "wait" => Some("Hum, deixa eu ver."),
         "screen" => Some("Preciso de uma resposta sua na tela."),
         "bye" => Some("Até mais."),

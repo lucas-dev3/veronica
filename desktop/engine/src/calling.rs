@@ -275,7 +275,7 @@ impl Server {
                     said[about] = of.clone().into();
                     let _ = back.send(Event::Say(said));
                 });
-                speaker.say(&greets, call::cue("hello").unwrap_or_default().into());
+                speaker.say(&greets, call::greeting().into());
                 self.call = Some(Call { target, group, speaker, floor: Default::default(), answers: Default::default(), asked: Default::default(), due: Default::default(), lead, waiting: None, pending: false, seen });
                 Ok(None)
             }
