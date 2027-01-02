@@ -3,6 +3,13 @@
 O texto de cada versão é o que o app mostra a quem vai atualizar. Escreva a
 seção `## X.Y.Z` antes de criar a tag: sem ela a versão não é publicada.
 
+## 0.7.1
+
+### Correções
+
+- A saudação muda a cada ligação, em vez de sempre "Alô?".
+- A 0.7.0 não chegou a ser publicada: o que está nas notas dela vem nesta versão.
+
 ## 0.7.0
 
 ### Novidades
